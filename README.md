@@ -257,3 +257,11 @@ never stored. Localhost/lab scanning needs VENOM_ALLOW_LOCAL_LAB_TARGETS=1
 polish, AI core states, telemetry, tactical pentest layout, mobile drawer fix.
 Audit: AUDIT_042.md. Hardware (laptop/Windows/Android/mic/wake-word/live keys)
 still NOT TESTED — physical validation next. Feature freeze after this.
+
+## 0.4.3 Bugfix (2026-12-24, physical-test finding)
+- pytest dev-only hai: runtime `requirements.txt` se hataya, `requirements-dev.txt` me gaya.
+  Pehli baar Arch laptop par pip index se pytest na milne par poora setup fail ho gaya tha.
+- Launcher/start scripts: pip install 3 attempts retry, setup marker sirf success ke
+  baad — aadha/failed install agli baar khud resume hota hai, clear error message.
+- AppImage har run par app files sync karta hai (data/venv/keys preserve), taaki naya
+  AppImage purane failed install ko khud theek kar de.

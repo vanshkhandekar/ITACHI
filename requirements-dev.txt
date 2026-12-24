@@ -1,0 +1,3 @@
+-r requirements.txt
+# dev / tests only — NOT needed to run ITACHI
+pytest>=8.0

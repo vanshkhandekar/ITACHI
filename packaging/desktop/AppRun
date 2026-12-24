@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+HERE="$(dirname "$(readlink -f "$0")")"
+export ITACHI_HOME="${ITACHI_HOME:-$HOME/.local/share/itachi}"
+# Har run par app files sync karo (install.sh data/venv/keys preserve karta hai)
+# taaki naya AppImage purane aadhe/failed install ko khud theek kar de.
+mkdir -p "$ITACHI_HOME"
+(cd "$HERE/usr/share/itachi" && HOME="$HOME" ./install.sh >/dev/null 2>&1) || true
+exec "$HOME/.local/bin/itachi" "$@"

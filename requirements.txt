@@ -6,6 +6,4 @@ cryptography>=42
 edge-tts>=7.0
 python-multipart>=0.0.9
 playwright>=1.40  # browser agent; then: playwright install chromium
-# dev / tests
-pytest>=8.0
 pypdf>=5.0  # PDF extraction (BSD-3)
