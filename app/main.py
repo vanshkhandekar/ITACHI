@@ -24,7 +24,8 @@ from pydantic import BaseModel, Field
 from . import (__version__, agents as agent_mod, automation, browser_agent,
                computer_use, config, crypto, cyber, db, doctor, gateway,
                orchestration, permissions, personal, planner, presets,
-               providers, reports, resources, skills, supabase_adapter,
+               pentest, providers, reports, resources, skills,
+               supabase_adapter,
                tools, vision, voice, voice_cloud, backend040)
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
@@ -1887,6 +1888,44 @@ def cyber_download_report(rid: str, fmt: str = "pdf"):
     if not Path(path).is_file():
         raise HTTPException(404, "Report file missing on disk")
     return FileResponse(path, filename=Path(path).name)
+
+
+# --------------------------------- 0.4.1 one-click website pentest
+@app.get("/api/pentest/authorizations")
+def pentest_authorizations():
+    return {"authorizations": pentest.list_authorizations()}
+
+
+@app.delete("/api/pentest/authorizations/{domain}")
+def pentest_revoke(domain: str):
+    return pentest.revoke_authorization(domain)
+
+
+@app.post("/api/pentest/start")
+def pentest_start(body: dict):
+    return _cyber_err(lambda: pentest.start_scan(
+        body.get("url", ""),
+        ownership_confirmed=bool(body.get("ownership_confirmed")),
+        active_approved=bool(body.get("active_approved")),
+        intrusive_approved=bool(body.get("intrusive_approved")),
+        rate_rps=float(body.get("rate_rps", 2)),
+        test_accounts=body.get("test_accounts"),
+        sync=bool(body.get("sync"))))
+
+
+@app.get("/api/pentest/scans")
+def pentest_scans():
+    return {"scans": pentest.list_scans()}
+
+
+@app.get("/api/pentest/scans/{scan_id}")
+def pentest_scan(scan_id: str):
+    return _cyber_err(lambda: pentest.get_scan(scan_id))
+
+
+@app.post("/api/pentest/scans/{scan_id}/{action}")
+def pentest_control(scan_id: str, action: str):
+    return _cyber_err(lambda: pentest.control_scan(scan_id, action))
 
 
 @app.get("/api/orchestration/agents")

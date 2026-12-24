@@ -53,6 +53,11 @@ def _report_data(target_id: str) -> dict:
         (target_id,))
     remediations = cyber.list_remediations(target_id)
     tools = [t for t in cyber.detect_tools() if t["installed"]]
+    from . import pentest as _pentest
+    score, verdict = _pentest.security_score(findings)
+    for f in findings:
+        f["owasp"] = _pentest.owasp_for(f["check_id"])
+    summary = {**summary, "security_score": score, "verdict": verdict}
     return {"target": target, "findings": findings, "summary": summary,
             "executions": executions, "remediations": remediations,
             "tools": tools,
@@ -94,7 +99,7 @@ def render_html(data: dict, title: str) -> str:
 <th>CWE</th><td>{esc(f['cwe'] or 'n/a')}</td></tr>
 <tr><th>Affected</th><td colspan="3">{esc(f['affected'])}</td></tr>
 <tr><th>Agent / check</th><td colspan="3">{esc(f['agent_id'])} /
-{esc(f['check_id'])}</td></tr>
+{esc(f['check_id'])} · OWASP {esc(f.get('owasp',''))}</td></tr>
 <tr><th>Evidence (redacted)</th><td colspan="3"><pre>
 {esc(json.dumps(f['evidence'], indent=2))}</pre></td></tr>
 <tr><th>Remediation</th><td colspan="3">{esc(f['remediation'])}</td></tr>
@@ -138,6 +143,8 @@ padding:8px;font-size:12px}}
 <h2>Scope</h2><p>{esc(_scope_text(t))}</p>
 <h2>Methodology</h2><p>{esc(METHODOLOGY)}</p>
 <h2>Executive summary</h2>
+<p><b>Security score: {s.get('security_score','n/a')}/100</b> ·
+Final verdict: {esc(s.get('verdict',''))}</p>
 <p>Overall risk: <span class="sev" style="background:
 {SEV_COLORS[s['overall_risk']]}">{esc(s['overall_risk'])}</span> ·
 {s['total']} finding(s): {len(open_f)} open, {len(fixed)} fixed.
@@ -258,6 +265,8 @@ def _pdf_lines(data: dict, title: str) -> list:
     add(METHODOLOGY)
     add("")
     add("Executive summary", 13, True)
+    add(f"Security score: {s.get('security_score','n/a')}/100   "
+        f"Final verdict: {s.get('verdict','')}")
     add(f"Overall risk: {s['overall_risk']}   Findings: {s['total']}   "
         f"By severity: {json.dumps(s['by_severity'])}   "
         f"By status: {json.dumps(s['by_status'])}")
@@ -272,7 +281,8 @@ def _pdf_lines(data: dict, title: str) -> list:
             f"CVSS: {f['cvss'] if f['cvss'] is not None else 'n/a'}  "
             f"CWE: {f['cwe'] or 'n/a'}")
         add(f"Affected: {f['affected']}")
-        add(f"Agent/check: {f['agent_id']} / {f['check_id']}")
+        add(f"Agent/check: {f['agent_id']} / {f['check_id']}  "
+            f"OWASP: {f.get('owasp','')}")
         add("Evidence (redacted): " +
             json.dumps(f["evidence"])[:600])
         add(f"Remediation: {f['remediation']}")

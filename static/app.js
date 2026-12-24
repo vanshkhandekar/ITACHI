@@ -58,7 +58,7 @@ const pageLoaders = {
   browser: loadBrowser, files: loadFiles, system: loadSystem,
   security: loadSecurity, settings: loadSettings,
   focus: loadFocus, vision: loadVision, "computer-use": loadComputerUse,
-  cyber: loadCyber, orchestration: loadOrchestration, skills: loadSkills,
+  cyber: loadCyber, pentest: loadPentest, orchestration: loadOrchestration, skills: loadSkills,
 };
 function showPage(name) {
   document.body.dataset.page = name;  // live-bg intensity per page
@@ -2296,4 +2296,90 @@ async function runSkillTool(id, tool) {
 async function loadMcpTools() {
   const r = await post("/api/skills/mcp", {jsonrpc: "2.0", id: 1, method: "tools/list"});
   $("mcpOut").textContent = JSON.stringify(r.result, null, 2);
+}
+
+// ---- 0.4.1 one-click website pentest ----
+let pentestScanId = null, pentestTimer = null;
+async function loadPentest() {
+  const [auth, scans] = await Promise.all([
+    api("/api/pentest/authorizations"), api("/api/pentest/scans")]);
+  $("pentestAuth").innerHTML = auth.authorizations.length ?
+    auth.authorizations.map((a) => `<div>${esc(a.domain)}
+      <button onclick="revokePentestAuth('${esc(a.domain)}')">Revoke</button></div>`).join("")
+    : "Abhi koi domain authorized nahi hai — pehle scan par ownership confirm karna hoga.";
+  $("pentestHistory").innerHTML = scans.scans.length ?
+    "<table><tr><th>URL</th><th>Status</th><th>Score</th><th>Findings</th><th></th></tr>" +
+    scans.scans.map((x) => `<tr><td>${esc(x.url)}</td><td>${esc(x.status)}</td>
+      <td>${x.score ?? "—"}</td><td>${x.findings_count}</td>
+      <td><button onclick="viewPentest('${x.id}')">View</button></td></tr>`).join("") + "</table>"
+    : "Koi scan history nahi hai.";
+  if (pentestScanId) await pollPentest();
+}
+async function revokePentestAuth(domain) {
+  await del("/api/pentest/authorizations/" + encodeURIComponent(domain));
+  toast("Authorization revoked: " + domain); loadPentest();
+}
+async function startPentest() {
+  const url = val("pentestUrl").trim();
+  if (!url) { toast("Pehle website URL paste karo"); return; }
+  $("pentestStartBtn").disabled = true;
+  try {
+    const r = await post("/api/pentest/start", {url,
+      ownership_confirmed: $("pentestOwn").checked,
+      active_approved: $("pentestActive").checked,
+      intrusive_approved: $("pentestIntrusive").checked,
+      rate_rps: parseFloat(val("pentestRate")) || 2});
+    pentestScanId = r.id;
+    toast("Security audit shuru: " + r.domain);
+    clearInterval(pentestTimer);
+    pentestTimer = setInterval(pollPentest, 1500);
+    await pollPentest();
+  } catch (e) { toast(e.message); }
+  $("pentestStartBtn").disabled = false;
+}
+async function viewPentest(id) { pentestScanId = id; await pollPentest(); }
+async function pentestControl(action) {
+  if (!pentestScanId) { toast("Koi scan selected nahi hai"); return; }
+  await post(`/api/pentest/scans/${pentestScanId}/${action}`);
+  toast("Scan " + action); await pollPentest();
+}
+async function pollPentest() {
+  if (!pentestScanId) return;
+  const s = await api("/api/pentest/scans/" + pentestScanId);
+  $("pentestStatus").innerHTML =
+    `<b>${esc(s.url)}</b> · status <b>${esc(s.status)}</b> · phase ${esc(s.phase)}` +
+    ` · progress ${s.progress}%` +
+    (s.score !== null && s.score !== undefined ?
+      ` · <b>score ${s.score}/100</b> · ${esc(s.verdict)}` : "") +
+    (s.error ? ` · <span class="badge bad">${esc(s.error)}</span>` : "");
+  $("pentestAgents").innerHTML = s.agents.length ?
+    s.agents.map((a) => `<div>${a.status === "done" ? "✅" :
+      a.status === "failed" ? "❌" : a.status === "cancelled" ? "⛔" : "⏳"}
+      <b>${esc(a.label)}</b> <span class="muted">(${esc(a.agent)} · ${esc(a.status)})</span>
+      ${a.error ? `<span class="badge bad">${esc(a.error)}</span>` : ""}</div>`).join("")
+    : "Agents taiyaar ho rahe hain…";
+  $("pentestFindings").innerHTML = s.findings.length ?
+    "<table><tr><th>Severity</th><th>Finding</th><th>Status</th><th>OWASP</th><th>Affected</th></tr>" +
+    s.findings.map((f) => `<tr><td>${esc(f.severity)}</td><td>${esc(f.title)}</td>
+      <td>${esc(f.status)}</td><td>${esc(f.owasp || "")}</td>
+      <td class="small">${esc(f.affected)}</td></tr>`).join("") + "</table>"
+    : "Abhi tak koi finding nahi.";
+  $("pentestReport").innerHTML = s.report_id ?
+    `Report taiyaar hai — <a href="/api/cyber/reports/${s.report_id}/download?fmt=pdf">PDF download</a>` +
+    ` · <a href="/api/cyber/reports/${s.report_id}/download?fmt=html">HTML download</a>` +
+    ` · score <b>${s.score}/100</b> · ${esc(s.verdict)}`
+    : "Scan complete hone par HTML + PDF report yaha milegi.";
+  if (["done", "failed", "cancelled"].includes(s.status)) {
+    clearInterval(pentestTimer); pentestTimer = null;
+    if (s.status === "done") loadPentestHistoryOnly();
+  }
+}
+async function loadPentestHistoryOnly() {
+  const scans = await api("/api/pentest/scans");
+  $("pentestHistory").innerHTML = scans.scans.length ?
+    "<table><tr><th>URL</th><th>Status</th><th>Score</th><th>Findings</th><th></th></tr>" +
+    scans.scans.map((x) => `<tr><td>${esc(x.url)}</td><td>${esc(x.status)}</td>
+      <td>${x.score ?? "—"}</td><td>${x.findings_count}</td>
+      <td><button onclick="viewPentest('${x.id}')">View</button></td></tr>`).join("") + "</table>"
+    : "Koi scan history nahi hai.";
 }

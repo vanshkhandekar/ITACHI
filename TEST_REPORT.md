@@ -380,3 +380,15 @@ Labels: REAL / AUTOMATED / MOCKED / PARTIAL / NOT TESTED — never merged.
 - CI workflows implemented (linux/windows/macos) NOT run on GitHub (no push) = IMPLEMENTED not AUTOMATED-in-CI.
 - Backup/restore script 6/6 PASS synthetic; backend startup 1.38s idle RSS 64.3MB CPU 0.2% VM measured.
 - Research addendum RESEARCH_040.md; gap matrix GAP_MATRIX_040.md; onboarding/install docs.
+
+## 0.4.1 One-Click Website Pentest (2026-12-24)
+- AUTOMATED VM PASS (tests/test_pentest.py, 6 tests): authorization gate,
+  one-click E2E on local vulnerable server (XSS CONFIRMED, SQLi LIKELY,
+  CSRF/open-redirect/exposed .env/CORS/API findings, IDOR UNVERIFIED,
+  score+verdict, HTML+PDF report download), clean server zero false
+  CONFIRMED high/critical, passive-default intrusive skip, out-of-scope
+  refusal pre-network, pause/resume/cancel, rate-limit spacing measured.
+- UI: Chromium desktop+mobile PASS, zero console errors
+  (screenshots/pentest-desktop.png, pentest-mobile.png).
+- NOT TESTED: real internet target, authenticated/IDOR cross-account,
+  physical laptop/Windows/Android. Automated != real-world pentest.

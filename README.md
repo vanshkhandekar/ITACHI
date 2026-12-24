@@ -234,3 +234,15 @@ voice VAD/simulated harness, security hardening (rate limit, redaction,
 diagnostic bundle, data export/delete), platform CI configs, simulated-device
 companion tests, onboarding/install docs. Release: release/itachi-unified-0.4.0.tar.gz.
 Hardware gates unchanged: laptop/Windows/Wayland/mic/wake-word NOT TESTED.
+
+## 0.4.1 One-Click Website Pentest (2026-12-24, final feature)
+Dashboard sidebar "Website Pentest": paste URL -> START SECURITY AUDIT.
+Per-domain ownership confirmation + persisted scope allowlist, enforced
+deterministically outside the LLM; passive default, active/intrusive
+probes separate explicit approval, rate-limited (max 5 rps), destructive/
+data-mod/brute-force/DoS/real-user-data disabled. Reuses the 13 cyber
+agents; adds safe SQLi/XSS/CSRF/SSRF/redirect probes, IDOR labelled
+UNVERIFIED without two test accounts, DNS/port/config/outdated checks,
+verification re-probe, security score + verdict + OWASP mapping, live
+agent progress with pause/resume/cancel, automatic HTML+PDF report.
+After this: feature freeze, physical validation focus.
