@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app import config, db, providers  # noqa: E402
 from app.main import app  # noqa: E402
 
-client = TestClient(app)
+client = TestClient(app, base_url="http://127.0.0.1")
 SECRET = "gsk-testsecretkey1234567890abcd"
 
 

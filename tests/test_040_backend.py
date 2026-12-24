@@ -29,7 +29,7 @@ from app import backend040, crypto, db, gateway, providers  # noqa: E402
 from app.main import app  # noqa: E402
 import app.main as main_mod  # noqa: E402
 
-client = TestClient(app)
+client = TestClient(app, base_url="http://127.0.0.1")
 FAKE_KEY = "gsk-t040fakefakefake1234"
 
 

@@ -18,6 +18,7 @@ from pathlib import Path
 _tmp = tempfile.mkdtemp(prefix="venom-test3b-")
 os.environ.setdefault("VENOM_DATA_DIR", _tmp)
 os.environ.setdefault("VENOM_DB_PATH", str(Path(_tmp) / "test.db"))
+os.environ.setdefault("VENOM_ALLOW_LOCAL_LAB_TARGETS", "1")  # authorized local-lab tests (0.4.2)
 os.environ.setdefault("VENOM_ALLOWED_DIR", str(Path(_tmp) / "files"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -27,7 +28,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app import cyber, db, orchestration, reports, resources, skills  # noqa: E402
 from app.main import app  # noqa: E402
 
-client = TestClient(app)
+client = TestClient(app, base_url="http://127.0.0.1")
 HITS = {"vuln": 0, "clean": 0}
 
 

@@ -24,6 +24,7 @@ from pathlib import Path
 _tmp = tempfile.mkdtemp(prefix="venom-accept-")
 os.environ.setdefault("VENOM_DATA_DIR", _tmp)
 os.environ.setdefault("VENOM_DB_PATH", str(Path(_tmp) / "test.db"))
+os.environ.setdefault("VENOM_ALLOW_LOCAL_LAB_TARGETS", "1")  # authorized local-lab tests (0.4.2)
 os.environ.setdefault("VENOM_ALLOWED_DIR", str(Path(_tmp) / "files"))
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -36,7 +37,7 @@ from app import (agents, automation, browser_agent, config, cyber, db,  # noqa: 
                  tools, voice, voice_cloud)
 from app.main import app  # noqa: E402
 
-client = TestClient(app)
+client = TestClient(app, base_url="http://127.0.0.1")
 
 
 @pytest.fixture(scope="module", autouse=True)

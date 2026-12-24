@@ -24,6 +24,7 @@ Authorized-assessment only, by construction:
   Nothing is auto-installed; install is explicit-approval gated.
 """
 import hashlib
+import ipaddress
 import json
 import math
 import os
@@ -35,11 +36,11 @@ import subprocess
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urljoin, urlparse
+from urllib.parse import unquote, urljoin, urlparse, urlunparse
 
 import httpx
 
-from . import db
+from . import config, db
 
 SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFORMATIONAL"]
 STATUSES = ["CONFIRMED", "LIKELY", "UNVERIFIED", "FALSE POSITIVE",
@@ -190,11 +191,20 @@ def register_target(name: str, base_url: str = "", local_path: str = "",
             raise ValueError("base_url must be http(s)://host[:port][/path]")
         if u.username or u.password:
             raise ValueError("Credentials in target URL are not accepted")
-        hosts = allowed_hosts or [u.hostname]
+        hosts = [_norm_host(h) for h in (allowed_hosts or [u.hostname])]
+        if any(not h or "/" in h or ":" in h.replace("::", "")
+               and not _is_ip_literal(h.strip("[]")) for h in hosts):
+            raise ValueError("allowed_hosts must be plain hostnames/IPs "
+                             "(or *.domain)")
         ports = allowed_ports or [u.port or (443 if u.scheme == "https"
                                              else 80)]
-        paths = allowed_paths or [u.path or "/"]
-        if u.hostname not in LOOPBACK and not authorization.strip():
+        if any(not (1 <= int(p) <= 65535) for p in ports):
+            raise ValueError("allowed_ports must be 1..65535")
+        paths = [_norm_path(p) for p in (allowed_paths or [u.path or "/"])]
+        _h = _norm_host(u.hostname)
+        _is_loop = _h in LOOPBACK or (_is_ip_literal(_h) and
+                                      ipaddress.ip_address(_h).is_loopback)
+        if not _is_loop and not authorization.strip():
             raise ValueError(
                 "Non-loopback target requires a stated authorization "
                 "basis (own infrastructure / approved client / staging "
@@ -263,72 +273,290 @@ def update_target(tid: str, allow_active=None, authorization=None) -> dict:
     return get_target(tid)
 
 
+def _norm_host(host: str) -> str:
+    h = (host or "").strip().strip("[]").lower().rstrip(".")
+    try:
+        return h.encode("idna").decode("ascii")
+    except (UnicodeError, ValueError):
+        return h
+
+
 def _host_allowed(host: str, allowed: list) -> bool:
-    host = (host or "").lower()
+    host = _norm_host(host)
+    if not host:
+        return False
     for pat in allowed:
-        pat = str(pat).lower()
+        pat = _norm_host(str(pat))
         if pat.startswith("*."):
-            if host.endswith(pat[1:]) and host != pat[2:]:
-                return True
+            suffix = pat[1:]  # ".example.com"
+            # Wildcard = exactly one extra label, never the apex and
+            # never multi-level (a.b.example.com is out of scope).
+            if host.endswith(suffix):
+                label = host[:-len(suffix)]
+                if label and "." not in label:
+                    return True
         elif host == pat:
             return True
     return False
 
 
+class TLSVerificationError(ScopeError):
+    """Certificate did not verify. Reported, never silently bypassed."""
+
+
+# Cloud metadata endpoints: blocked unconditionally, lab flag or not.
+_METADATA_IPS = {ipaddress.ip_address(a) for a in
+                 ("169.254.169.254", "169.254.170.2", "fd00:ec2::254",
+                  "100.100.100.200")}
+
+
+def _ip_block_reason(ip) -> str:
+    """'' if the address may be contacted under current policy."""
+    if ip in _METADATA_IPS:
+        return "cloud metadata address"
+    if ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+        return "multicast/reserved/unspecified address"
+    if ip.is_global:
+        return ""
+    # loopback / private / link-local / CGNAT / documentation ranges
+    if config.allow_local_lab_targets() and (ip.is_loopback or ip.is_private):
+        return ""
+    return ("non-public address (loopback/private/link-local); set "
+            "VENOM_ALLOW_LOCAL_LAB_TARGETS=1 only for authorized "
+            "local-lab targets")
+
+
+def resolve_validated(host: str, port: int) -> list:
+    """Resolve ALL addresses for host and validate every one.
+
+    DNS-rebinding defence: if ANY answer is blocked (mixed public +
+    private answers included) the whole name is refused, and callers
+    connect to one of these exact IPs (pinning) instead of re-resolving.
+    """
+    host = _norm_host(host)
+    # Ambiguous numeric forms (2130706433, 0x7f000001, 0177.0.0.1) are
+    # parsed differently by different stacks: refuse outright.
+    if re.fullmatch(r"(0[xX][0-9a-fA-F]+|\d+)(\.(0[xX][0-9a-fA-F]+|\d+))*",
+                    host) and not _is_ip_literal(host):
+        raise ScopeError(f"Refused ambiguous numeric host {host!r}")
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except (socket.gaierror, UnicodeError) as e:
+        raise ScopeError(f"DNS resolution failed for {host}: {e}") from e
+    ips = []
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0])
+        except ValueError:
+            continue
+        # IPv4-mapped IPv6 must be judged as the embedded IPv4.
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        if ip not in ips:
+            ips.append(ip)
+    if not ips:
+        raise ScopeError(f"DNS resolution returned no addresses for {host}")
+    for ip in ips:
+        reason = _ip_block_reason(ip)
+        if reason:
+            raise ScopeError(
+                f"Refused {host} -> {ip}: {reason}. No network call "
+                "was made.")
+    return ips
+
+
+def _is_ip_literal(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
+def connect_pinned(host: str, port: int, timeout: float = 8.0,
+                   ssl_context=None):
+    """TCP (optionally TLS) connect to a validated, pinned IP.
+    TLS SNI / hostname verification still use the original hostname."""
+    ips = resolve_validated(host, port)
+    last = None
+    for ip in ips:
+        try:
+            sock = socket.create_connection((str(ip), port),
+                                            timeout=timeout)
+        except OSError as e:
+            last = e
+            continue
+        if ssl_context is not None:
+            try:
+                return ssl_context.wrap_socket(sock,
+                                               server_hostname=host)
+            except ssl.SSLCertVerificationError as e:
+                sock.close()
+                raise TLSVerificationError(
+                    f"TLS certificate verification failed for "
+                    f"{host}:{port}: {e}") from e
+            except Exception:
+                sock.close()
+                raise
+        return sock
+    raise last or OSError(f"connect failed for {host}:{port}")
+
+
+def _norm_path(path: str) -> str:
+    # Decode %-escapes (incl. %2e%2e, %2f) before judging scope so an
+    # encoded traversal cannot slip past a prefix check.
+    decoded = unquote(path or "/")
+    if "\\" in decoded or "\x00" in decoded:
+        raise ScopeError(f"Refused suspicious path {path!r}")
+    parts = []
+    for seg in decoded.split("/"):
+        if seg in ("", "."):
+            continue
+        if seg == "..":
+            if parts:
+                parts.pop()
+            else:
+                raise ScopeError(
+                    f"Refused path escaping scope root: {path!r}")
+        else:
+            parts.append(seg)
+    return "/" + "/".join(parts)
+
+
 def assert_in_scope(target: dict, url: str) -> None:
     """Deterministic scope gate. Raises ScopeError BEFORE any network
     call. This is the single choke point for web checks."""
+    if any(ord(c) < 0x20 or c == " " for c in url) or "\\" in url:
+        raise ScopeError(f"Refused malformed URL: {url!r}")
     u = urlparse(url)
     if u.scheme not in ("http", "https") or not u.hostname:
         raise ScopeError(f"Refused (not an http/https URL): {url}")
+    if u.username or u.password:
+        raise ScopeError("Refused URL with embedded credentials")
+    try:
+        port = u.port or (443 if u.scheme == "https" else 80)
+    except ValueError:
+        raise ScopeError(f"Refused invalid port in URL: {url}")
     if not _host_allowed(u.hostname, target["allowed_hosts"]):
         raise ScopeError(
             f"Refused out-of-scope host {u.hostname} — allowlist is "
             f"{target['allowed_hosts']}. No network call was made.")
-    port = u.port or (443 if u.scheme == "https" else 80)
     if target["allowed_ports"] and port not in target["allowed_ports"]:
         raise ScopeError(
             f"Refused out-of-scope port {port} — allowlist is "
             f"{target['allowed_ports']}. No network call was made.")
-    path = u.path or "/"
-    if not any(path == p or path.startswith(
-            p if p.endswith("/") else p + "/")
-            for p in target["allowed_paths"]):
+    path = _norm_path(u.path or "/")
+    allowed = [_norm_path(p) for p in target["allowed_paths"]]
+    if not any(path == p or p == "/" or path.startswith(p + "/")
+               for p in allowed):
         raise ScopeError(
             f"Refused out-of-scope path {path} — allowlist is "
             f"{target['allowed_paths']}. No network call was made.")
 
 
+_MAX_RESPONSE_BYTES = 2_000_000
+
+
+def _tls_verify_for(ips) -> tuple[bool, str]:
+    """verify=True always, except the explicitly labelled lab case:
+    local-lab flag AND self-signed flag AND every resolved address is
+    loopback/private."""
+    if (config.allow_local_lab_targets()
+            and config.allow_lab_self_signed_tls()
+            and all(ip.is_loopback or ip.is_private for ip in ips)):
+        return False, ("LAB-ONLY: TLS verification disabled by explicit "
+                       "VENOM_ALLOW_LAB_SELF_SIGNED_TLS=1")
+    return True, ""
+
+
 def fetch(target: dict, url: str, method: str = "GET",
-          headers: dict | None = None, timeout: float = 10.0):
-    """Scope-checked HTTP. Redirects are followed manually (max 3) and
-    every hop is re-checked; an out-of-scope redirect is reported in
-    the result, never followed."""
+          headers: dict | None = None, timeout: float = 10.0,
+          max_bytes: int = _MAX_RESPONSE_BYTES):
+    """Scope-checked, DNS-validated, IP-pinned HTTP.
+
+    - Scope (host/port/path) re-checked on the initial URL and every
+      redirect hop; out-of-scope or https->http downgrade redirects are
+      reported, never followed.
+    - All DNS answers validated (SSRF/rebinding); the TCP connection
+      goes to a validated IP while Host header and TLS SNI/cert
+      verification keep the original hostname.
+    - TLS verify=True by default (see _tls_verify_for for the labelled
+      lab exception). Invalid certs raise TLSVerificationError.
+    - Response body capped at max_bytes (truncation noted in hops).
+    """
+    method = method.upper()
+    if method not in ("GET", "HEAD", "OPTIONS"):
+        raise ScopeError(f"Refused method {method}: cyber fetch is "
+                         "read-only (GET/HEAD/OPTIONS)")
     assert_in_scope(target, url)
     if db.emergency_stopped():
         raise ScopeError("Emergency stop is ON — cyber checks are blocked")
-    hops = []
-    current = url
-    with httpx.Client(timeout=timeout, follow_redirects=False,
-                      verify=False, trust_env=False,  # never proxy target traffic
-                      headers={"User-Agent": "ITACHI-Cyber/3b "
-                                             "(authorized assessment)"}
-                      ) as client:
-        for _ in range(4):
-            assert_in_scope(target, current)
-            r = client.request(method, current, headers=headers or {})
-            hops.append({"url": current, "status": r.status_code})
-            loc = r.headers.get("location")
-            if r.status_code in (301, 302, 303, 307, 308) and loc \
-                    and method == "GET":
-                nxt = urljoin(current, loc)
-                try:
-                    assert_in_scope(target, nxt)
-                except ScopeError:
-                    return r, hops, f"redirect out of scope not followed: {nxt}"
-                current = nxt
-                continue
-            return r, hops, ""
+    hops, current = [], url
+    for _ in range(4):
+        assert_in_scope(target, current)
+        u = urlparse(current)
+        host = _norm_host(u.hostname)
+        port = u.port or (443 if u.scheme == "https" else 80)
+        ips = resolve_validated(host, port)
+        verify, tls_note = _tls_verify_for(ips)
+        ip = ips[0]
+        pinned_host = f"[{ip}]" if ip.version == 6 else str(ip)
+        pinned = urlunparse(u._replace(
+            netloc=f"{pinned_host}:{port}", fragment=""))
+        hdrs = {"User-Agent": "ITACHI-Cyber/3b (authorized assessment)",
+                "Host": host if port in (80, 443) else f"{host}:{port}"}
+        hdrs.update(headers or {})
+        hdrs["Host"] = host if port in (80, 443) else f"{host}:{port}"
+        extensions = {"sni_hostname": host} if u.scheme == "https" else {}
+        try:
+            with httpx.Client(timeout=timeout, follow_redirects=False,
+                              verify=verify, trust_env=False) as client:
+                with client.stream(method, pinned, headers=hdrs,
+                                   extensions=extensions) as resp:
+                    body = b""
+                    truncated = False
+                    for chunk in resp.iter_bytes():
+                        body += chunk
+                        if len(body) > max_bytes:
+                            body, truncated = body[:max_bytes], True
+                            break
+                    r = httpx.Response(
+                        resp.status_code,
+                        headers=[(k.decode("latin-1"), v.decode("latin-1"))
+                                 for k, v in resp.headers.raw],
+                        content=body, request=resp.request)
+        except httpx.ConnectError as e:
+            cause = e.__cause__ or e
+            if isinstance(cause, ssl.SSLCertVerificationError) or \
+                    "certificate verify failed" in str(e).lower():
+                raise TLSVerificationError(
+                    f"TLS certificate verification failed for "
+                    f"{host}:{port}: {cause}") from e
+            raise
+        hop = {"url": current, "status": r.status_code,
+               "pinned_ip": str(ip), "tls_verify": verify}
+        if tls_note:
+            hop["tls_note"] = tls_note
+        if truncated:
+            hop["truncated_at_bytes"] = max_bytes
+        hops.append(hop)
+        loc = r.headers.get("location")
+        if r.status_code in (301, 302, 303, 307, 308) and loc \
+                and method == "GET":
+            nxt = urljoin(current, loc)
+            if urlparse(current).scheme == "https" and \
+                    urlparse(nxt).scheme == "http":
+                return r, hops, ("https->http downgrade redirect not "
+                                 f"followed: {nxt}")
+            try:
+                assert_in_scope(target, nxt)
+                # DNS for the redirect target is validated at the top
+                # of the next loop iteration, before connecting.
+            except ScopeError:
+                return r, hops, f"redirect out of scope not followed: {nxt}"
+            current = nxt
+            continue
+        return r, hops, ""
     return r, hops, "redirect limit reached"
 
 
@@ -521,7 +749,16 @@ def _base(target: dict) -> str:
 def check_headers_cookies(target, run_id=""):
     """Passive: one GET of the base URL. Returns (findings, obs)."""
     url = _base(target)
-    r, hops, note = fetch(target, url)
+    try:
+        r, hops, note = fetch(target, url)
+    except TLSVerificationError as e:
+        f = record_finding(
+            target["id"], "cyber-web", "tls-untrusted",
+            "TLS certificate does not verify (invalid/self-signed/"
+            "expired/mismatched)", url, {"error": str(e)[:300]},
+            status="CONFIRMED", confidence=0.95, run_id=run_id)
+        return [f], {"url": url, "tls_error": str(e)[:300],
+                     "coverage": "failed: TLS verification"}
     h = {k.lower(): v for k, v in r.headers.items()}
     findings, obs = [], {"url": url, "status": r.status_code, "hops": hops,
                          "headers_present": sorted(h)}
@@ -571,22 +808,31 @@ def check_headers_cookies(target, run_id=""):
         if "set-cookie" in h:
             raw_cookies = [h["set-cookie"]]
     obs["cookies"] = [c.split("=")[0] for c in raw_cookies]
+    _auth_cookie = re.compile(
+        r"(?i)(session|sess|auth|token|sid|jwt|login|csrf|xsrf|remember)")
     for cookie in raw_cookies:
         name = cookie.split("=")[0].strip()
+        # Parse attributes properly: "httponly" inside a cookie VALUE
+        # must not count as the HttpOnly flag.
+        attrs = {part.strip().split("=")[0].strip().lower()
+                 for part in cookie.split(";")[1:]}
         low = cookie.lower()
-        if "httponly" not in low:
+        # Flag-strength findings only for auth/session-like cookies;
+        # a missing HttpOnly on an analytics cookie is noise (FP).
+        sensitive_cookie = bool(_auth_cookie.search(name))
+        if sensitive_cookie and "httponly" not in attrs:
             findings.append(record_finding(
                 target["id"], "cyber-web", "cookie-no-httponly",
                 f"Cookie '{name}' missing HttpOnly", f"{url} cookie:{name}",
                 {"cookie": name, "flags_present":
                  [f for f in ("httponly", "secure", "samesite")
-                  if f in low]}, run_id=run_id))
-        if "samesite" not in low:
+                  if f in attrs]}, run_id=run_id))
+        if sensitive_cookie and "samesite" not in attrs:
             findings.append(record_finding(
                 target["id"], "cyber-web", "cookie-no-samesite",
                 f"Cookie '{name}' missing SameSite",
                 f"{url} cookie:{name}", {"cookie": name}, run_id=run_id))
-        if "secure" not in low:
+        if sensitive_cookie and "secure" not in attrs:
             # On plain-HTTP loopback this is expected lab behaviour:
             # LIKELY, not CONFIRMED. On HTTPS / real hosts: CONFIRMED.
             confirmed = is_https or host not in LOOPBACK
@@ -732,10 +978,13 @@ def check_tls(target, run_id=""):
             target["allowed_ports"] and port not in target["allowed_ports"]):
         raise ScopeError(f"Refused TLS check out of scope: {host}:{port}")
     findings, obs = [], {"host": host, "port": port}
+    # Inspection handshake is unverified ONLY to read cert details;
+    # trust is judged by the verified handshake below / fetch().
     ctx = ssl._create_unverified_context()
     try:
-        with socket.create_connection((host, port), timeout=8) as sock:
-            with ctx.wrap_socket(sock, server_hostname=host) as ss:
+        with connect_pinned(host, port, timeout=8,
+                            ssl_context=ctx) as ss:
+            if True:
                 obs["tls_version"] = ss.version()
                 obs["cipher"] = ss.cipher()[0] if ss.cipher() else ""
                 der = ss.getpeercert(binary_form=True)
@@ -771,7 +1020,9 @@ def check_tls(target, run_id=""):
                 f"{host}:{port}", {"not_after": obs["cert_not_after"],
                                    "days_remaining": days},
                 run_id=run_id))
-        if obs["self_signed"] and host not in LOOPBACK:
+        if obs["self_signed"] and not (
+                config.allow_local_lab_targets()
+                and config.allow_lab_self_signed_tls()):
             findings.append(record_finding(
                 target["id"], "cyber-network", "tls-untrusted",
                 "Self-signed TLS certificate on a non-loopback host",
@@ -783,12 +1034,12 @@ def check_tls(target, run_id=""):
     # reported as observation, not a finding.
     try:
         vctx = ssl.create_default_context()
-        with socket.create_connection((host, port), timeout=8) as sock:
-            with vctx.wrap_socket(sock, server_hostname=host):
-                obs["verified_handshake"] = "ok"
+        with connect_pinned(host, port, timeout=8, ssl_context=vctx):
+            obs["verified_handshake"] = "ok"
     except Exception as e:
         obs["verified_handshake"] = f"failed: {str(e)[:160]}"
-        if host not in LOOPBACK and not any(
+        if not (config.allow_local_lab_targets()
+                and config.allow_lab_self_signed_tls()) and not any(
                 f["check_id"] == "tls-untrusted" for f in findings):
             findings.append(record_finding(
                 target["id"], "cyber-network", "tls-untrusted",
@@ -806,15 +1057,16 @@ def check_network(target, run_id=""):
         raise ScopeError(f"Refused network check out of scope: {host}")
     obs = {"host": host, "ports": []}
     try:
-        obs["resolved"] = sorted({ai[4][0] for ai in
-                                  socket.getaddrinfo(host, None)})
+        obs["resolved"] = [str(ip) for ip in resolve_validated(
+            host, target["allowed_ports"][0]
+            if target["allowed_ports"] else 80)]
     except Exception as e:
-        obs["dns_error"] = str(e)[:160]
+        obs["dns_error"] = str(e)[:200]
+        return [], obs
     for port in target["allowed_ports"]:
         entry = {"port": port, "open": False}
         try:
-            with socket.create_connection((host, int(port)),
-                                          timeout=4) as s:
+            with connect_pinned(host, int(port), timeout=4) as s:
                 entry["open"] = True
                 s.settimeout(1.5)
                 try:
@@ -842,10 +1094,10 @@ def check_recon(target, run_id=""):
     if not _host_allowed(host, target["allowed_hosts"]):
         raise ScopeError(f"Refused recon out of scope: {host}")
     try:
-        obs["resolved"] = sorted({ai[4][0] for ai in
-                                  socket.getaddrinfo(host, None)})
+        obs["resolved"] = [str(ip) for ip in resolve_validated(
+            host, u.port or (443 if u.scheme == "https" else 80))]
     except Exception as e:
-        obs["dns_error"] = str(e)[:160]
+        obs["dns_error"] = str(e)[:200]
     for rel in ("robots.txt", "sitemap.xml"):
         url = urljoin(_base(target), rel)
         try:
@@ -1476,10 +1728,15 @@ def verify_findings(target_id: str, finding_ids=None) -> dict:
                                "status unchanged, NOT verified"
             continue
         if reproduced:
-            db.execute("UPDATE cyber_findings SET status='CONFIRMED',"
-                       "confidence=MAX(confidence,0.95),verified_at=? "
-                       "WHERE id=?", (db.now(), f["id"]))
-            results[f["id"]] = "reproduced with fresh evidence → CONFIRMED"
+            # Reproduction confirms presence, not exploitability:
+            # LIKELY/UNVERIFIED findings keep their ceiling.
+            keep = f["status"] if f["status"] in (
+                "LIKELY", "UNVERIFIED") else "CONFIRMED"
+            db.execute("UPDATE cyber_findings SET status=?,"
+                       "verified_at=? WHERE id=?",
+                       (keep, db.now(), f["id"]))
+            results[f["id"]] = (f"reproduced with fresh evidence → "
+                                f"{keep}")
         else:
             new = "FALSE POSITIVE" if f["confidence"] < 0.9 else "FIXED"
             db.execute("UPDATE cyber_findings SET status=?,verified_at=?,"
@@ -1505,7 +1762,9 @@ def retest_findings(target_id: str, finding_ids=None) -> dict:
             results[f["id"]] = "could not retest (scope/mode)"
             continue
         if reproduced:
-            new = "REGRESSION" if was_fixed else "CONFIRMED"
+            new = ("REGRESSION" if was_fixed else
+                   f["status"] if f["status"] in ("LIKELY", "UNVERIFIED")
+                   else "CONFIRMED")
             db.execute("UPDATE cyber_findings SET status=?,verified_at=?,"
                        "retest_result=? WHERE id=?",
                        (new, db.now(), "still present on retest",

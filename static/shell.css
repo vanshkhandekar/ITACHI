@@ -176,3 +176,227 @@ body.offline #offlineBanner{display:block}
 .msg.user{background:linear-gradient(135deg,#a30f24,#5f0a16);color:#ffe9ec;border:1px solid rgba(224,30,55,.5)}
 @media(max-width:900px){#tbMode{display:none}#topbar .tb-group label{display:none}
   #paletteBtn kbd{display:none}}
+
+/* ================= ITACHI 0.4.2 signature UI — tactical command center ==
+   Matte black/charcoal + crimson, glass panels over the red-moon scene.
+   Loaded last: refines, removes nothing. Animations are transform/opacity
+   only (GPU-friendly) and fully disabled under prefers-reduced-motion. */
+:root{
+  --ink:#070405; --charcoal:#100a0d; --charcoal2:#171014;
+  --text:#f6edef; --muted-strong:#d8c3c8; --faint-strong:#b79ba2;
+  --line:rgba(224,30,55,.30); --line-soft:rgba(224,30,55,.16);
+  --glass:linear-gradient(180deg,rgba(26,17,21,.92),rgba(13,8,10,.94));
+  --glass-soft:linear-gradient(180deg,rgba(24,15,19,.86),rgba(12,7,9,.90));
+  --amber2:#ffb02e; --ok:#3ddc84;
+}
+body{color:var(--text)}
+.muted{color:var(--muted-strong)}
+.small{color:var(--faint-strong)}
+::selection{background:rgba(224,30,55,.55);color:#fff}
+html{scrollbar-color:#5f1622 var(--ink)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#3d1420;border-radius:6px;border:2px solid var(--ink)}
+::-webkit-scrollbar-thumb:hover{background:#6d1a2a}
+input::placeholder,textarea::placeholder{color:#a98b92;opacity:1}
+
+/* tame the moon behind content; it stays visible at the edges */
+#bgVeil{background:radial-gradient(1100px 700px at 50% 30%,rgba(5,2,4,.18),rgba(4,2,3,.62) 78%),
+  linear-gradient(180deg,rgba(3,2,4,.42),rgba(5,2,4,.30) 42%,rgba(0,0,0,.72))}
+
+/* ---------- typography / hierarchy ---------- */
+h2{font-size:26px;letter-spacing:.6px;line-height:1.15}
+.pagehead p{color:var(--muted-strong);font-size:14px}
+.eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:3px;text-transform:uppercase;
+  color:#ff8b96;margin-bottom:6px}
+.card>h3,.hud-panel>h3{font-size:12.5px;text-transform:uppercase;letter-spacing:2px;color:#ffc2c9}
+.panel-no{font-family:var(--mono);color:var(--brand2);margin-right:8px;letter-spacing:0}
+label{color:var(--faint-strong)}
+.checkline{text-transform:none;letter-spacing:.1px;color:var(--muted-strong);line-height:1.5;cursor:pointer}
+.checkline input{accent-color:var(--brand);width:18px;height:18px;flex:none;cursor:pointer}
+.ver-tag{font-family:var(--mono);font-size:10.5px;letter-spacing:1px;color:#ffb3ba;
+  border:1px solid var(--line);border-radius:5px;padding:1px 6px;vertical-align:3px;
+  background:rgba(224,30,55,.12)}
+
+/* ---------- glass panels ---------- */
+.card,.hud-panel{background:var(--glass);border:1px solid var(--line);
+  backdrop-filter:blur(8px) saturate(1.12);box-shadow:0 14px 38px rgba(0,0,0,.55),
+  inset 0 1px 0 rgba(255,180,190,.07)}
+.hud-frame{background:radial-gradient(680px 440px at 50% 36%,rgba(224,30,55,.10),transparent 65%),
+  linear-gradient(180deg,rgba(18,11,14,.78),rgba(9,5,7,.86));backdrop-filter:blur(6px);
+  border-color:var(--line)}
+/* subtle HUD scanning: rotating conic sweep + slow scanline (transform only) */
+.hud-frame::before{content:"";position:absolute;inset:-12%;pointer-events:none;z-index:0;
+  background:conic-gradient(from 0deg,transparent 0deg,rgba(224,30,55,.055) 42deg,transparent 90deg);
+  animation:hudSweep 26s linear infinite;will-change:transform}
+.hud-frame::after{content:"";position:absolute;left:0;right:0;top:0;height:90px;pointer-events:none;z-index:0;
+  background:linear-gradient(180deg,transparent,rgba(255,42,60,.05),transparent);
+  animation:hudScan 9s ease-in-out infinite alternate;will-change:transform}
+.hud-frame>*:not(.hud-corner){position:relative;z-index:1}
+@keyframes hudSweep{to{transform:rotate(360deg)}}
+@keyframes hudScan{from{transform:translateY(-90px)}to{transform:translateY(560px)}}
+#sidebar{background:linear-gradient(180deg,rgba(14,8,11,.94),rgba(8,4,6,.96));
+  border-right:1px solid var(--line-soft);backdrop-filter:blur(12px)}
+nav#tabs button{position:relative;transition:background .15s,color .15s,transform .15s}
+nav#tabs button:hover{transform:translateX(3px)}
+nav#tabs button.active{background:linear-gradient(90deg,rgba(224,30,55,.22),rgba(224,30,55,.03) 75%);
+  border-color:var(--line);color:#fff}
+nav#tabs button.active::before{content:"";position:absolute;left:-1px;top:18%;bottom:18%;
+  width:3px;border-radius:3px;background:var(--brand2);box-shadow:0 0 10px var(--brand2)}
+button{background:linear-gradient(180deg,#221419,#150c10);border-color:#46242f}
+button:hover{border-color:var(--brand);box-shadow:0 4px 16px rgba(224,30,55,.22)}
+button:disabled{opacity:.42;box-shadow:none}
+input,select,textarea{background:rgba(8,4,6,.88);border-color:#46242f;color:var(--text)}
+.badge{background:rgba(10,5,7,.9);color:var(--muted-strong);border-color:#46242f}
+.stat-num{font-family:var(--mono);letter-spacing:-.5px}
+
+/* ---------- topbar: one intentional row on desktop ---------- */
+#topbar{flex-wrap:nowrap;background:linear-gradient(180deg,rgba(22,13,17,.94),rgba(11,6,8,.94));
+  border-color:var(--line);box-shadow:0 12px 32px rgba(0,0,0,.5)}
+#topbar select{max-width:168px}
+#topbar .tb-group{flex:none}
+#tbWorkspace{width:118px}
+#tbModel{width:158px}
+#tbConnection{white-space:nowrap;flex:none}
+.core-chip b{min-width:0}
+#paletteBtn{white-space:nowrap}
+@media(max-width:1540px){#tbMode{display:none}#topbar .tb-group label{display:none}}
+@media(max-width:1180px){#tbWorkspaceName{display:none}}
+
+/* ---------- AI core state chip + rail ---------- */
+.core-chip{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;
+  border:1px solid var(--line);background:rgba(10,5,7,.9);font-family:var(--mono);
+  font-size:12px;letter-spacing:1.5px;white-space:nowrap}
+.core-chip-label{color:var(--faint-strong);font-size:10.5px}
+.core-chip b{color:#fff;min-width:74px}
+.core-ring{width:15px;height:15px;border-radius:50%;flex:none;
+  border:2px solid rgba(255,139,150,.35);border-top-color:var(--brand2);
+  animation:coreSpin 5s linear infinite;will-change:transform}
+@keyframes coreSpin{to{transform:rotate(360deg)}}
+.core-chip[data-state="listening"] .core-ring,.core-chip[data-state="thinking"] .core-ring{
+  border-top-color:var(--amber2);animation-duration:1.1s}
+.core-chip[data-state="speaking"] .core-ring{animation-duration:.7s;
+  box-shadow:0 0 12px rgba(255,42,60,.8)}
+.core-chip[data-state="executing"] .core-ring{border-top-color:#ffd166;animation-duration:1.6s}
+.core-chip[data-state="scanning"]{border-color:rgba(255,42,60,.75);
+  box-shadow:0 0 16px rgba(224,30,55,.35)}
+.core-chip[data-state="scanning"] .core-ring{animation-duration:.9s}
+.core-chip[data-state="error"]{border-color:rgba(255,77,94,.9);background:rgba(90,8,20,.55)}
+.core-chip[data-state="error"] b{color:#ffb3ba}
+.core-rail{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;max-width:640px}
+.core-rail span{font-family:var(--mono);font-size:10px;letter-spacing:1.6px;padding:5px 9px;
+  border:1px solid var(--line-soft);color:var(--faint-strong);background:rgba(10,5,7,.72);
+  clip-path:polygon(7px 0,100% 0,calc(100% - 7px) 100%,0 100%);transition:color .2s,background .2s}
+.core-rail span.on{color:#fff;background:linear-gradient(135deg,var(--brand2),#8f0d20);
+  border-color:transparent;box-shadow:0 0 14px rgba(224,30,55,.5);font-weight:700}
+.core-rail-note{max-width:560px;text-align:center;line-height:1.5}
+
+/* ---------- telemetry strip ---------- */
+#telemetryStrip{display:flex;align-items:center;gap:14px;overflow-x:auto;scrollbar-width:none;
+  padding:8px 14px;margin:0 0 14px;border:1px solid var(--line-soft);border-radius:10px;
+  background:linear-gradient(90deg,rgba(224,30,55,.10),rgba(10,5,7,.88) 22%,rgba(10,5,7,.88));
+  backdrop-filter:blur(10px);font-family:var(--mono);white-space:nowrap}
+#telemetryStrip::-webkit-scrollbar{display:none}
+#telemetryStrip.stale{border-color:rgba(255,176,46,.55)}
+.tel-brand{font-size:10.5px;letter-spacing:3px;color:#ff8b96;font-weight:700}
+.tel{display:inline-flex;align-items:baseline;gap:7px;font-size:12.5px}
+.tel label{margin:0;font-size:10px;letter-spacing:1.6px;color:var(--faint-strong)}
+.tel b{color:#fff;font-weight:650}
+.tel-updated{margin-left:auto;font-size:11px;color:var(--faint-strong)}
+
+/* ---------- tables / severity ---------- */
+table th{color:#ffb3ba;background:rgba(224,30,55,.07);letter-spacing:1.2px}
+table tr{transition:background .12s}
+table tbody tr:hover,table tr:hover{background:rgba(224,30,55,.05)}
+.sev-chip{display:inline-block;font-family:var(--mono);font-size:11px;font-weight:700;
+  letter-spacing:1px;text-transform:uppercase;padding:3px 9px;border-radius:5px;border:1px solid}
+.sev-critical{color:#fff;background:#8f0d20;border-color:#ff2a3c}
+.sev-high{color:#ffb3ba;background:rgba(224,30,55,.22);border-color:rgba(255,42,60,.7)}
+.sev-medium{color:#ffd9a0;background:rgba(255,176,46,.14);border-color:rgba(255,176,46,.65)}
+.sev-low{color:#bfe9d2;background:rgba(61,220,132,.10);border-color:rgba(61,220,132,.5)}
+.sev-info{color:#d8c3c8;background:rgba(255,255,255,.06);border-color:#5a3a44}
+
+/* ---------- pentest tactical layout ---------- */
+.pentest-grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(280px,1fr);gap:14px;align-items:start}
+.pentest-grid .card{margin:0 0 14px}
+.pentest-side{display:flex;flex-direction:column}
+.pentest-grid-2{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr)}
+#pentestUrl{font-family:var(--mono);font-size:15px;padding:13px 14px}
+#pentestScopeStatus{margin-top:12px;padding:10px 13px;border-radius:9px;font-size:13.5px;
+  line-height:1.55;border:1px solid var(--line-soft);background:rgba(10,5,7,.8);color:var(--muted-strong)}
+#pentestScopeStatus.scope-ok{border-color:rgba(61,220,132,.55);color:#c9f5dd;background:rgba(61,220,132,.07)}
+#pentestScopeStatus.scope-pending{border-color:rgba(255,176,46,.6);color:#ffe2b3;background:rgba(255,176,46,.07)}
+#pentestScopeStatus.scope-warn,#pentestScopeStatus.scope-bad{
+  border-color:rgba(255,42,60,.65);color:#ffc2c9;background:rgba(224,30,55,.09)}
+.pentest-controls{margin-top:16px}
+.pentest-controls #pentestStartBtn{flex:2;min-height:48px;font-size:14.5px;letter-spacing:1.2px}
+.pentest-controls button{flex:1;min-height:48px}
+.pentest-progress{margin-top:12px;height:7px}
+#pentestStatus{font-family:var(--mono);font-size:13px;line-height:1.6;color:var(--muted-strong)}
+.sev-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin-bottom:10px}
+.sev{display:flex;flex-direction:column;align-items:center;gap:2px;padding:11px 2px 8px;
+  border:1px solid var(--line-soft);border-radius:9px;background:rgba(10,5,7,.75);opacity:.62}
+.sev b{font-family:var(--mono);font-size:21px;line-height:1;color:#fff}
+.sev label{margin:0;font-size:9.5px;letter-spacing:1.4px}
+.sev.has{opacity:1}
+.sev.has.sev-critical{border-color:#ff2a3c;background:rgba(143,13,32,.4)}
+.sev.has.sev-high{border-color:rgba(255,42,60,.7);background:rgba(224,30,55,.16)}
+.sev.has.sev-medium{border-color:rgba(255,176,46,.65);background:rgba(255,176,46,.12)}
+.sev.has.sev-low{border-color:rgba(61,220,132,.5);background:rgba(61,220,132,.08)}
+#pentestCoverage b{color:#fff}
+#pentestAgents>div{padding:8px 10px;border:1px solid var(--line-soft);border-radius:9px;
+  margin:7px 0;background:rgba(10,5,7,.65);line-height:1.55}
+#pentestReport a{font-weight:700}
+
+/* ---------- mobile: intentional layout, drawer stacking fix ----------
+   Bug found 0.4.2: #layout (z-index:1) trapped the fixed sidebar below
+   #drawerScrim (z-index:80), so the open drawer could not be tapped.
+   Dropping the layout stacking context while the drawer is open lets the
+   sidebar (z 90) sit above the scrim while main stays dimmed beneath it. */
+@media(max-width:900px){
+  body.drawer-open #layout{z-index:auto}
+  #sidebar{z-index:90}
+  #topbar{flex-wrap:wrap;gap:8px;padding:10px}
+  #drawerBtn{order:1}
+  #tbWorkspaceName{display:none}
+  .core-chip{order:3;margin-left:auto}
+  .core-chip b{min-width:0}
+  #tbConnection{order:4}
+  #topbar .tb-group{order:5}
+  #topbar select{max-width:150px}
+  #paletteBtn{order:6}
+  #contextToggle{order:7}
+  #topbar>button:last-child{order:8}
+  .pentest-target .row>div{flex:1 1 100%}
+  #topbar .tb-spacer{display:none}
+  #telemetryStrip{gap:14px;padding:8px 12px;margin-bottom:12px}
+  h2{font-size:21px}
+  .hud-topbar{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .hud-clock{grid-column:1/-1;order:-1;text-align:center}
+  .hud-pill{justify-content:center;text-align:center}
+  .hud-dock{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;
+    padding-bottom:6px;scrollbar-width:none}
+  .hud-dock::-webkit-scrollbar{display:none}
+  .hud-dock button{flex:none}
+  .grid{grid-template-columns:1fr 1fr;gap:10px}
+  .pentest-grid,.pentest-grid-2{grid-template-columns:1fr}
+  .pentest-controls #pentestStartBtn{flex:1 1 100%}
+  .sev-grid{gap:5px}
+  .sev b{font-size:18px}
+  .core-rail span{font-size:9px;padding:4px 7px;letter-spacing:1.1px}
+  .card{padding:15px 14px}
+  table{font-size:12.5px}
+}
+@media(max-width:480px){
+  .grid{grid-template-columns:1fr 1fr}
+  #tbConnection{font-size:11.5px}
+  .core-chip{padding:5px 9px;font-size:11px}
+  .core-chip-label{display:none}
+}
+
+/* ---------- reduced motion: kill every decorative animation ---------- */
+@media(prefers-reduced-motion:reduce){
+  .hud-frame::before,.hud-frame::after,.core-ring,.dot,.micring,
+  .orb .ring,.orb .core,.bars i{animation:none!important}
+  nav#tabs button:hover,button:hover{transform:none}
+  .hud-dock button:hover{transform:none}
+}

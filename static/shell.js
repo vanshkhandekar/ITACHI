@@ -1,4 +1,4 @@
-/* ITACHI 0.4.0 professional shell + chat UX.
+/* ITACHI 0.4.2 signature UI (0.4.0 professional shell + chat UX.
    Loaded after app.js; reuses its real APIs/helpers (api/post/put, toast,
    showPage, setActiveMode, toggleMic...). Overrides sendChat/addMsg/
    quickCommand with tab-isolated versions. No decorative controls: anything
@@ -793,7 +793,7 @@ const PAGES = [["dashboard", "Main Dashboard"], ["chat", "AI Chat"], ["voice", "
   ["models", "AI Model Manager"], ["studio", "Voice Studio"], ["memory", "Memory Manager"],
   ["automation", "Automation Center"], ["pc", "PC Control"], ["computer-use", "Computer Use"],
   ["browser", "Browser Agent"], ["files", "File Management"], ["system", "System Monitoring"],
-  ["security", "Security Center"], ["cyber", "Cybersecurity"], ["orchestration", "Orchestration"],
+  ["security", "Security Center"], ["cyber", "Cybersecurity"], ["pentest", "Website Pentest"], ["orchestration", "Orchestration"],
   ["skills", "Skills & Plugins"], ["settings", "Settings & Integrations"]];
 function paletteCommands() {
   const cmds = [
@@ -967,3 +967,188 @@ function initShell() {
 if (document.readyState === "loading")
   document.addEventListener("DOMContentLoaded", initShell);
 else initShell();
+
+/* ================= 0.4.2 tactical layer =================
+   Core state, telemetry strip and pentest readouts. Everything here is
+   DERIVED from existing real hooks/APIs — nothing is simulated:
+   - orb/voice state: body[data-orb] set by setOrb() in app.js
+   - EXECUTING: busyTabs (chat/agent work in flight, this browser)
+   - SCANNING: pentest status text rendered from /api/pentest/scans/<id>
+   - ERROR: backend unreachable (topbar connection badge) or browser offline
+   - telemetry: /api/status + /api/activity (15s, visible tab only)
+   - pentest severity/coverage/scope: read from the live DOM that app.js
+     renders from the pentest APIs, so they can never disagree with it. */
+const CORE_STATES = ["IDLE", "LISTENING", "THINKING", "SPEAKING",
+                     "EXECUTING", "SCANNING", "ERROR"];
+let coreState = "IDLE";
+function pentestScanState() {
+  const el = $("pentestStatus");
+  const t = el ? el.textContent : "";
+  const m = t.match(/status\s+(queued|running|paused|done|failed|cancelled)/i);
+  return m ? m[1].toLowerCase() : null;
+}
+function deriveCoreState() {
+  const conn = $("tbConnection");
+  const backendDown = conn && /unreachable/i.test(conn.textContent);
+  if (backendDown || !navigator.onLine) return "ERROR";
+  const scan = pentestScanState();
+  if (scan === "running" || scan === "queued" || scan === "paused")
+    return "SCANNING";
+  const orb = (document.body.dataset.orb || "idle").toUpperCase();
+  if (orb === "LISTENING" || orb === "SPEAKING") return orb;
+  if (typeof busyTabs !== "undefined" && busyTabs.size > 0) return "EXECUTING";
+  if (orb === "THINKING") return "THINKING";
+  return "IDLE";
+}
+function renderCoreState() {
+  const next = deriveCoreState();
+  if (next === coreState && $("coreStateText") &&
+      $("coreStateText").textContent === next) return;
+  coreState = next;
+  document.body.dataset.core = next.toLowerCase();
+  const txt = $("coreStateText"); if (txt) txt.textContent = next;
+  const chip = $("coreStateChip");
+  if (chip) chip.dataset.state = next.toLowerCase();
+  document.querySelectorAll("#coreRail [data-core]").forEach((el) =>
+    el.classList.toggle("on", el.dataset.core === next));
+}
+
+/* ---------- telemetry strip (real backend values only) ---------- */
+async function refreshTelemetry() {
+  if (document.hidden || !$("telemetryStrip")) return;
+  try {
+    const [s, act] = await Promise.all([api("/api/status"), api("/api/activity")]);
+    const sys = s.system || {};
+    const cores = sys.cpu_cores || [];
+    const cpu = cores.length
+      ? Math.round(cores.reduce((a, c) => a + c.busy_pct, 0) / cores.length) + "%"
+      : (sys.load_avg_1m != null && sys.cpu_count
+          ? Math.round(Math.min(100, sys.load_avg_1m / sys.cpu_count * 100)) + "% (load)" : "—");
+    const ram = (sys.ram_total_mb && sys.ram_available_mb != null)
+      ? Math.round(100 * (1 - sys.ram_available_mb / sys.ram_total_mb)) + "% · " +
+        (Math.round(sys.ram_available_mb / 102.4) / 10) + " GB free" : "—";
+    const net = sys.network || {};
+    const set = (id, v) => { const e = $(id); if (e) e.textContent = v; };
+    set("telCpu", cpu); set("telRam", ram);
+    set("telDisk", sys.disk_free_gb != null ? sys.disk_free_gb + " GB" : "—");
+    set("telNet", net.rx_kbps == null ? "— (first sample)"
+      : net.rx_kbps + " / " + (net.tx_kbps ?? "—") + " KB/s");
+    const conc = (act && act.concurrency) || {};
+    set("telAgents", conc.agents ? conc.agents.active + "/" + conc.agents.cap +
+        " · chats " + conc.chats.active + "/" + conc.chats.cap : "—");
+    set("telTasks", s.pending_tasks != null ? String(s.pending_tasks) : "—");
+    set("telProviders", s.providers_enabled + "/" + s.providers_configured + " on");
+    set("telUpdated", "updated " + new Date().toLocaleTimeString());
+    $("telemetryStrip").classList.remove("stale");
+  } catch (e) {
+    const u = $("telUpdated");
+    if (u) u.textContent = "backend unreachable — values may be stale";
+    const strip = $("telemetryStrip"); if (strip) strip.classList.add("stale");
+  }
+  renderCoreState();
+}
+
+/* ---------- pentest tactical readouts (derived from live DOM) ---------- */
+function pentestDomainOf(url) {
+  try { return new URL(/^[a-z]+:\/\//i.test(url) ? url : "https://" + url).hostname; }
+  catch (e) { return ""; }
+}
+function renderPentestScope() {
+  const out = $("pentestScopeStatus"); if (!out) return;
+  const url = ($("pentestUrl") || {}).value || "";
+  const domain = pentestDomainOf(url.trim());
+  const authText = ($("pentestAuth") || {}).textContent || "";
+  const own = $("pentestOwn") && $("pentestOwn").checked;
+  const active = $("pentestActive") && $("pentestActive").checked;
+  const intrusive = $("pentestIntrusive") && $("pentestIntrusive").checked;
+  const probes = intrusive ? "passive + active + intrusive-safe"
+    : active ? "passive + active" : "passive only";
+  let cls, msg;
+  if (!url.trim()) { cls = "scope-idle";
+    msg = "Scope: target URL daalo — authorized-domain status yaha dikhega."; }
+  else if (!domain) { cls = "scope-bad";
+    msg = "Scope: URL samajh nahi aaya — pura address likho, jaise https://example.com"; }
+  else if (domain && authText.includes(domain)) { cls = "scope-ok";
+    msg = "Scope: " + domain + " authorized allowlist me hai · probes: " + probes +
+          " · rate " + (($("pentestRate") || {}).value || "2") + " req/s"; }
+  else if (own) { cls = "scope-pending";
+    msg = "Scope: " + domain + " pehli baar authorize hoga (ownership confirm tick hai) · probes: " + probes; }
+  else { cls = "scope-warn";
+    msg = "Scope: " + domain + " abhi authorized nahi — pehle scan ke liye ownership confirm tick karo, warna backend start refuse karega."; }
+  out.className = cls; out.textContent = msg;
+}
+function renderPentestDerived() {
+  // severity counts from the findings table app.js rendered
+  const sev = {critical: 0, high: 0, medium: 0, low: 0, info: 0};
+  const rows = document.querySelectorAll("#pentestFindings table tr");
+  rows.forEach((tr, i) => {
+    if (i === 0) return;
+    const cell = tr.querySelector("td");
+    if (!cell) return;
+    const key = cell.textContent.trim().toLowerCase();
+    if (key in sev) sev[key]++;
+    if (!cell.querySelector(".sev-chip")) {  // chip-wrap once, text preserved
+      const chip = document.createElement("span");
+      chip.className = "sev-chip sev-" + (key in sev ? key : "info");
+      chip.textContent = cell.textContent.trim();
+      cell.textContent = ""; cell.appendChild(chip);
+    }
+  });
+  document.querySelectorAll("#pentestSeverity .sev").forEach((el) => {
+    const key = [...el.classList].find((c) => c.startsWith("sev-") && c !== "sev");
+    const b = el.querySelector("b");
+    if (key && b) b.textContent = sev[key.slice(4)] ?? 0;
+    el.classList.toggle("has", !!(key && sev[key.slice(4)] > 0));
+  });
+  // coverage from live agents list + progress in status line
+  const agentsText = ($("pentestAgents") || {}).textContent || "";
+  const done = (agentsText.match(/✅/g) || []).length;
+  const failed = (agentsText.match(/❌|⛔/g) || []).length;
+  const waiting = (agentsText.match(/⏳/g) || []).length;
+  const total = done + failed + waiting;
+  const statusText = ($("pentestStatus") || {}).textContent || "";
+  const prog = statusText.match(/progress\s+(\d+)%/);
+  const cov = $("pentestCoverage");
+  if (cov) {
+    cov.innerHTML = total
+      ? "<b>" + done + "/" + total + " agents complete</b>" +
+        (failed ? " · " + failed + " failed/cancelled" : "") +
+        (waiting ? " · " + waiting + " running/queued" : "") +
+        (prog ? "<br>Scan progress <b>" + prog[1] + "%</b> (backend-reported)" : "")
+      : "Koi scan selected nahi — coverage agents ke complete hone par badhegi.";
+  }
+  const bar = $("pentestProgressBar");
+  if (bar) bar.style.width = (prog ? prog[1] : total && done === total ? 100 : 0) + "%";
+  // control enablement follows real scan state; Start stays as app.js left it
+  const scan = pentestScanState();
+  const setBtn = (id, on) => { const b = $(id); if (b) b.disabled = !on; };
+  setBtn("pentestPauseBtn", scan === "running");
+  setBtn("pentestResumeBtn", scan === "paused");
+  setBtn("pentestCancelBtn", scan === "running" || scan === "paused" || scan === "queued");
+  renderPentestScope();
+  renderCoreState();
+}
+function initTactical() {
+  if (!$("coreStateChip")) return;
+  new MutationObserver(renderCoreState).observe(document.body,
+    {attributes: true, attributeFilter: ["data-orb"]});
+  const conn = $("tbConnection");
+  if (conn) new MutationObserver(renderCoreState).observe(conn,
+    {childList: true, characterData: true, subtree: true});
+  ["pentestStatus", "pentestAgents", "pentestFindings", "pentestAuth"]
+    .forEach((id) => { const el = $(id);
+      if (el) new MutationObserver(renderPentestDerived).observe(el,
+        {childList: true, characterData: true, subtree: true}); });
+  ["pentestUrl", "pentestRate", "pentestOwn", "pentestActive", "pentestIntrusive"]
+    .forEach((id) => { const el = $(id);
+      if (el) el.addEventListener("input", renderPentestScope),
+              el.addEventListener("change", renderPentestScope); });
+  addEventListener("online", renderCoreState);
+  addEventListener("offline", renderCoreState);
+  renderCoreState(); renderPentestDerived(); refreshTelemetry();
+  setInterval(refreshTelemetry, 15000);
+  setInterval(renderCoreState, 2000);  // busyTabs has no DOM hook; cheap check
+}
+if (document.readyState === "loading")
+  document.addEventListener("DOMContentLoaded", initTactical);
+else initTactical();

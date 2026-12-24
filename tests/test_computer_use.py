@@ -29,7 +29,7 @@ from app import (agents, browser_agent, computer_use as cu, config, db,  # noqa:
                  tools, vision_ground)
 from app.main import app  # noqa: E402
 
-client = TestClient(app)
+client = TestClient(app, base_url="http://127.0.0.1")
 
 CONTRACT_ACTIONS = [
     "ui_tree", "ui_click", "ui_type", "ui_key", "ui_scroll", "ui_drag",

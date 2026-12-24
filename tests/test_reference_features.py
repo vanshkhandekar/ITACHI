@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app import config, db, planner, tools  # noqa: E402
 from app.main import app  # noqa: E402
 
-client = TestClient(app)
+client = TestClient(app, base_url="http://127.0.0.1")
 FAKE_KEY = "gsk-fakefakefakefake1234567890"
 
 

@@ -54,7 +54,8 @@ def _report_data(target_id: str) -> dict:
     remediations = cyber.list_remediations(target_id)
     tools = [t for t in cyber.detect_tools() if t["installed"]]
     from . import pentest as _pentest
-    score, verdict = _pentest.security_score(findings)
+    # coverage unknown at report level -> never claim GOOD
+    score, verdict = _pentest.security_score(findings, coverage={'complete': False})
     for f in findings:
         f["owasp"] = _pentest.owasp_for(f["check_id"])
     summary = {**summary, "security_score": score, "verdict": verdict}

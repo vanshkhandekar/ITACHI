@@ -6,6 +6,7 @@ that can be disabled when JARVIS auth already guards the routes. See
 MERGE_GUIDE.md.
 """
 import asyncio
+import ipaddress
 import os
 import hashlib
 import hmac
@@ -14,6 +15,7 @@ import json
 import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlparse
 
 from fastapi import (FastAPI, File, Form, Header, HTTPException, Request,
                      UploadFile)
@@ -33,7 +35,10 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    # Fail closed: non-loopback bind without a token refuses startup.
+    config.validate_bind_safety()
     db.init_db()
+    pentest.recover_interrupted_scans()
     cyber.ensure_agents()      # Step 3b: 13 cyber specialist agents
     skills.ensure_builtins()   # Step 3b: builtin skills (disabled)
     # Task recovery: resume persisted computer-use tasks after restart
@@ -51,15 +56,29 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="ITACHI", version=__version__, lifespan=lifespan)
 
 
-_auth_failures: dict[str, list[float]] = {}  # ip -> failure timestamps
-# 0.4.0 rate limiting: generous defaults for local single-user use,
-# tighter on expensive endpoints. Env-tunable; tests may lower these.
+# 0.4.0 rate limiting, 0.4.2: memory-bounded (LRU-capped buckets),
+# sensitive prefixes include cyber/pentest/device/permissions.
 RATE_LIMIT_PER_MIN = int(os.environ.get("VENOM_RATE_LIMIT_PER_MIN", "600"))
 RATE_LIMIT_SENSITIVE_PER_MIN = int(os.environ.get(
     "VENOM_RATE_LIMIT_SENSITIVE_PER_MIN", "120"))
-_rate_buckets: dict[str, list[float]] = {}
+RATE_LIMIT_MAX_KEYS = int(os.environ.get("VENOM_RATE_LIMIT_MAX_KEYS",
+                                         "4096"))
+from collections import OrderedDict as _OrderedDict
+_rate_buckets: "_OrderedDict[str, list[float]]" = _OrderedDict()
+_auth_failures: "_OrderedDict[str, list[float]]" = _OrderedDict()
 _SENSITIVE_PREFIXES = ("/api/chat", "/api/files/upload", "/api/voice/tts",
-                       "/api/voice/stt", "/api/orchestrate")
+                       "/api/voice/stt", "/api/orchestrate",
+                       "/api/pentest", "/api/cyber", "/api/devices",
+                       "/api/permissions", "/api/companion")
+
+
+def _bounded_bucket(store, key, window, now):
+    bucket = [t for t in store.get(key, []) if now - t < window]
+    store[key] = bucket
+    store.move_to_end(key)
+    while len(store) > RATE_LIMIT_MAX_KEYS:
+        store.popitem(last=False)  # evict least-recently-used IP
+    return bucket
 
 
 def _rate_limited(ip: str, path: str) -> bool:
@@ -69,43 +88,105 @@ def _rate_limited(ip: str, path: str) -> bool:
         return False
     key = f"{ip}:{'sensitive' if sensitive else 'general'}"
     now = time.time()
-    bucket = [t for t in _rate_buckets.get(key, []) if now - t < 60]
+    bucket = _bounded_bucket(_rate_buckets, key, 60, now)
     if len(bucket) >= limit:
-        _rate_buckets[key] = bucket
         return True
     bucket.append(now)
-    _rate_buckets[key] = bucket
+    return False
+
+
+def _client_is_loopback(request: Request) -> bool:
+    host = request.client.host if request.client else ""
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        # Non-IP client identifiers only occur in-process (TestClient);
+        # real TCP peers always present an IP. X-Forwarded-For is
+        # deliberately NOT trusted here.
+        return True
+
+
+def _host_header_ok(request: Request) -> bool:
+    """DNS-rebinding defence for the loopback dashboard: the Host
+    header must be loopback (or the configured bind host)."""
+    host = (request.headers.get("host") or "").rsplit(":", 1)[0] \
+        .strip("[]").lower().rstrip(".")
+    if not host:
+        return False
+    if config.is_loopback_host(host):
+        return True
+    if host == (config.HOST or "").lower().strip("[]") or \
+            host in config.allowed_hosts():
+        return True
+    # With a token + non-loopback bind, an IP-literal Host is the LAN
+    # address itself (rebinding attacks carry a domain Host, which
+    # stays refused unless allowlisted).
+    if config.AUTH_TOKEN and not config.is_loopback_host(config.HOST):
+        try:
+            ipaddress.ip_address(host)
+            return True
+        except ValueError:
+            return False
     return False
 
 
 @app.middleware("http")
 async def security_middleware(request: Request, call_next):
-    """Optional bearer token (constant-time compare, failure rate-limit) +
-    security headers. Token disabled when VENOM_AUTH_TOKEN is empty (local
-    dev on 127.0.0.1, or merged behind JARVIS auth). Companion endpoints
-    use device tokens instead. No CORS middleware is installed, so the API
-    is same-origin only by default."""
-    if config.AUTH_TOKEN and request.url.path.startswith("/api/") \
-            and not request.url.path.startswith("/api/companion/"):
-        ip = request.client.host if request.client else "unknown"
-        now = time.time()
-        recent = [t for t in _auth_failures.get(ip, []) if now - t < 300]
-        _auth_failures[ip] = recent
-        if len(recent) >= 20:
+    """Auth + rate limiting + security headers, fail-closed (0.4.2).
+
+    - Host header must be loopback/configured (DNS-rebinding defence).
+    - Cross-origin state-changing requests are refused (Origin check).
+    - Without VENOM_AUTH_TOKEN, only loopback clients may use /api/;
+      a non-loopback client is refused even if the server was bound
+      beyond loopback by some other route. Companion endpoints use
+      device tokens instead (still rate-limited + failure-throttled
+      in _companion_device). No CORS middleware: same-origin only."""
+    path = request.url.path
+    if path.startswith("/api/"):
+        if not _host_header_ok(request):
             return JSONResponse(
-                {"detail": "Too many failed auth attempts - wait 5 minutes."},
-                status_code=429)
-        supplied = request.headers.get("authorization", "")
-        if not hmac.compare_digest(supplied, f"Bearer {config.AUTH_TOKEN}"):
-            recent.append(now)
-            db.log("warn", "security", f"Failed API auth from {ip}")
-            return JSONResponse({"detail": "Unauthorized - set Authorization: Bearer <VENOM_AUTH_TOKEN>"},
-                                status_code=401)
-    if request.url.path.startswith("/api/") and not request.url.path.startswith("/api/companion/"):
+                {"detail": "Refused: unrecognized Host header"},
+                status_code=403)
+        origin = request.headers.get("origin")
+        if origin and request.method not in ("GET", "HEAD", "OPTIONS"):
+            ohost = (urlparse(origin).hostname or "").lower()
+            if not (config.is_loopback_host(ohost)
+                    or ohost == (config.HOST or "").lower()
+                    or ohost in config.allowed_hosts()
+                    or ohost == (request.headers.get("host") or "")
+                    .rsplit(":", 1)[0].strip("[]").lower()):
+                return JSONResponse(
+                    {"detail": "Refused: cross-origin request"},
+                    status_code=403)
         ip = request.client.host if request.client else "unknown"
-        if _rate_limited(ip, request.url.path):
+        if not path.startswith("/api/companion/"):
+            if not config.AUTH_TOKEN and not _client_is_loopback(request):
+                return JSONResponse(
+                    {"detail": "Refused: VENOM_AUTH_TOKEN is not set, "
+                               "so the API is loopback-only. Set a "
+                               "token before network exposure."},
+                    status_code=403)
+            if config.AUTH_TOKEN:
+                now = time.time()
+                recent = _bounded_bucket(_auth_failures, ip, 300, now)
+                if len(recent) >= 20:
+                    return JSONResponse(
+                        {"detail": "Too many failed auth attempts - "
+                                   "wait 5 minutes."}, status_code=429)
+                supplied = request.headers.get("authorization", "")
+                if not hmac.compare_digest(
+                        supplied, f"Bearer {config.AUTH_TOKEN}"):
+                    recent.append(now)
+                    db.log("warn", "security",
+                           f"Failed API auth from {ip}")
+                    return JSONResponse(
+                        {"detail": "Unauthorized - set Authorization: "
+                                   "Bearer <VENOM_AUTH_TOKEN>"},
+                        status_code=401)
+        if _rate_limited(ip, path):
             return JSONResponse(
-                {"detail": "Rate limit exceeded — wait a minute and retry."},
+                {"detail": "Rate limit exceeded — wait a minute and "
+                           "retry."},
                 status_code=429, headers={"Retry-After": "60"})
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -355,8 +436,40 @@ def list_providers():
         "SELECT * FROM providers ORDER BY is_primary DESC, fallback_order, created_at")]
 
 
+def _validate_provider_url(base_url: str) -> str:
+    """Provider endpoints receive API keys: require http(s), no
+    embedded credentials, never cloud-metadata/reserved hosts, and
+    HTTPS for public hosts (keys must not travel in plaintext).
+    Loopback/private http is allowed for local models (Ollama etc.)
+    because the user explicitly configured it."""
+    u = urlparse(base_url or "")
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise HTTPException(400, "base_url must be http(s)://host[/path]")
+    if u.username or u.password:
+        raise HTTPException(400, "base_url must not embed credentials")
+    host = u.hostname.lower().rstrip(".")
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+    if ip is not None and (ip.is_multicast or ip.is_reserved
+                           or ip.is_unspecified
+                           or str(ip) in ("169.254.169.254",
+                                          "169.254.170.2",
+                                          "100.100.100.200")):
+        raise HTTPException(400, "base_url host is not allowed")
+    is_local = config.is_loopback_host(host) or (
+        ip is not None and ip.is_private)
+    if u.scheme == "http" and not is_local:
+        raise HTTPException(
+            400, "base_url for a public host must use https "
+                 "(API keys are sent to this endpoint)")
+    return base_url.rstrip("/")
+
+
 @app.post("/api/providers")
 def create_provider(body: ProviderIn):
+    body.base_url = _validate_provider_url(body.base_url)
     pid = db.new_id()
     if body.is_primary:
         db.execute("UPDATE providers SET is_primary=0")
@@ -388,6 +501,7 @@ def _add_key(provider_id: str, api_key: str, label: str) -> str:
 @app.put("/api/providers/{pid}")
 def update_provider(pid: str, body: ProviderIn):
     get_provider_or_404(pid)
+    body.base_url = _validate_provider_url(body.base_url)
     if body.is_primary:
         db.execute("UPDATE providers SET is_primary=0 WHERE id!=?", (pid,))
     if body.scope not in ("personal", "cyber", "both"):
@@ -1152,6 +1266,14 @@ def _companion_device(authorization: str | None) -> dict:
     token_hash = hashlib.sha256(authorization[7:].encode()).hexdigest()
     device = db.row("SELECT * FROM devices WHERE token_hash=?", (token_hash,))
     if not device:
+        # Failure throttling keyed by token hash (never the token).
+        recent = _bounded_bucket(_auth_failures,
+                                 "companion:" + token_hash[:16],
+                                 300, time.time())
+        recent.append(time.time())
+        if len(recent) >= 20:
+            raise HTTPException(429, "Too many failed companion auth "
+                                     "attempts - wait 5 minutes")
         raise HTTPException(401, "Invalid companion token")
     if device.get("token_expires_at") and db.now() > device["token_expires_at"]:
         raise HTTPException(401, "Companion token expired — re-pair the device")
@@ -1357,10 +1479,11 @@ def get_settings():
     return {"allowed_dir": str(config.ALLOWED_DIR),
             "auth_enabled": bool(config.AUTH_TOKEN),
             "bind_host": config.HOST,
-            "exposure_warning": ("" if config.HOST in ("127.0.0.1", "localhost")
+            "exposure_warning": ("" if config.is_loopback_host(config.HOST)
                                  or config.AUTH_TOKEN else
                                  "Bound beyond localhost WITHOUT auth token — "
-                                 "set VENOM_AUTH_TOKEN before LAN exposure!"),
+                                 "startup is refused in this state; set "
+                                 "VENOM_AUTH_TOKEN"),
             "supabase": supabase_adapter.status(),
             "version": __version__,
             "resource_mode": resources.current_mode(),
@@ -1881,6 +2004,8 @@ def cyber_list_reports():
 
 @app.get("/api/cyber/reports/{rid}/download")
 def cyber_download_report(rid: str, fmt: str = "pdf"):
+    if fmt not in ("pdf", "html"):
+        raise HTTPException(400, "fmt must be pdf or html")
     row = db.row("SELECT * FROM cyber_reports WHERE id=?", (rid,))
     if not row:
         raise HTTPException(404, "Unknown report")
@@ -2068,8 +2193,8 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 if __name__ == "__main__":
     import uvicorn
-    if config.HOST not in ("127.0.0.1", "localhost") and not config.AUTH_TOKEN:
-        print("WARNING: VENOM_HOST is beyond localhost but VENOM_AUTH_TOKEN "
-              "is empty — anyone on the network can control ITACHI. "
-              "Set VENOM_AUTH_TOKEN first.")
+    try:
+        config.validate_bind_safety()
+    except RuntimeError as e:
+        raise SystemExit(f"FATAL: {e}")
     uvicorn.run(app, host=config.HOST, port=config.PORT)

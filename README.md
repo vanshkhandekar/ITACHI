@@ -246,3 +246,14 @@ UNVERIFIED without two test accounts, DNS/port/config/outdated checks,
 verification re-probe, security score + verdict + OWASP mapping, live
 agent progress with pause/resume/cancel, automatic HTML+PDF report.
 After this: feature freeze, physical validation focus.
+
+## 0.4.2 Final Hardening + Signature UI (2026-12-24)
+Security: SSRF/DNS-rebinding defence with IP pinning + Host/SNI, TLS verify by
+default, false-positive downgrades (XSS/SSRF/IDOR/API/CSRF), non-loopback auth
+fail-closed, persisted scan jobs + restart recovery, concurrency/budgets,
+coverage-aware score (never GOOD on incomplete coverage), test credentials
+never stored. Localhost/lab scanning needs VENOM_ALLOW_LOCAL_LAB_TARGETS=1
+(explicit opt-in; metadata ranges always blocked). UI: tactical command-center
+polish, AI core states, telemetry, tactical pentest layout, mobile drawer fix.
+Audit: AUDIT_042.md. Hardware (laptop/Windows/Android/mic/wake-word/live keys)
+still NOT TESTED — physical validation next. Feature freeze after this.

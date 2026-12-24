@@ -622,7 +622,7 @@ async def run_tests(path_str: str = ".", timeout_s: int = 120) -> dict:
     if not target.exists():
         return {"ok": False, "error": f"Not found: {path_str}"}
     cwd = target if target.is_dir() else target.parent
-    argv = [_sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
+    argv = [_sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider"]  # -B: no stale .pyc after same-size edits
     if target.is_file():
         argv.append(target.name)
     proc = await asyncio.create_subprocess_exec(

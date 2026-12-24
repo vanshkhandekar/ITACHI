@@ -19,7 +19,7 @@
   <button id="sidebarToggle" class="tb-btn" aria-expanded="true" aria-controls="sidebar" title="Collapse sidebar (Ctrl+B)">&#9776; <span class="nav-label">Collapse</span></button>
   <div id="brand">
     <svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><circle cx="24.0" cy="24.0" r="19.200000000000003" fill="#050103"/><circle cx="24.0" cy="24.0" r="18.14" fill="#d9041d"/><circle cx="24.0" cy="24.0" r="10.94" fill="none" stroke="#050103" stroke-width="1.00"/><g fill="#050103"><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(-90 24.0 24.0)"/><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(30 24.0 24.0)"/><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(150 24.0 24.0)"/></g><circle cx="24.0" cy="24.0" r="3.55" fill="#050103"/></svg>
-    <div><h1>ITACHI</h1><div class="tag">Your Intelligence. Your Control.<br>No Limits.</div></div>
+    <div><h1>ITACHI <span class="ver-tag" title="Signature UI refinement">0.4.2</span></h1><div class="tag">Your Intelligence. Your Control.<br>No Limits.</div></div>
   </div>
   <nav id="tabs" aria-label="Primary">
       <button data-page="dashboard" class="active" onclick="showPage('dashboard')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span class="nav-label">Main Dashboard</span></button>
@@ -81,12 +81,28 @@
       <option value="">Auto (profile routing)</option></select></div>
   <span class="badge" id="tbMode" title="Active mode/profile from backend">Mode: checking…</span>
   <span class="badge" id="tbConnection" role="status" title="Backend connection state"><i class="dot grey"></i>checking…</span>
+  <span class="core-chip" id="coreStateChip" role="status" aria-live="polite"
+    title="AI core state, derived from real hooks: orb/voice state, running chat/agent work, pentest scan status, backend reachability">
+    <i class="core-ring" aria-hidden="true"></i><span class="core-chip-label">CORE</span>
+    <b id="coreStateText">IDLE</b></span>
   <div class="tb-spacer"></div>
   <button class="tb-btn" id="paletteBtn" title="Command palette">Search / Commands <kbd>Ctrl K</kbd></button>
   <button class="tb-btn" id="contextToggle" aria-expanded="false" aria-controls="contextPanel" title="Toggle context panel (Ctrl+.)">Context</button>
   <button class="tb-btn" onclick="showPage('settings')" title="Profile &amp; settings">Profile</button>
 </header>
 <div id="offlineBanner" role="alert">You are offline (browser reports no network). Drafts and tabs are saved locally; sending will retry when you reconnect.</div>
+<div id="telemetryStrip" aria-label="Live telemetry from backend"
+  title="Real telemetry: /api/status + /api/activity, refreshed every 15s while this tab is visible. A dash means the backend did not report that value.">
+  <span class="tel-brand">TELEMETRY</span>
+  <span class="tel"><label>CPU</label><b id="telCpu">—</b></span>
+  <span class="tel"><label>RAM</label><b id="telRam">—</b></span>
+  <span class="tel"><label>DISK FREE</label><b id="telDisk">—</b></span>
+  <span class="tel"><label>NET ↓/↑</label><b id="telNet">—</b></span>
+  <span class="tel"><label>AGENTS ACTIVE</label><b id="telAgents">—</b></span>
+  <span class="tel"><label>TASKS PENDING</label><b id="telTasks">—</b></span>
+  <span class="tel"><label>PROVIDERS</label><b id="telProviders">—</b></span>
+  <span class="tel tel-updated" id="telUpdated">waiting for backend…</span>
+</div>
 <!-- 1 MAIN DASHBOARD — HUD COCKPIT -->
 <section class="page active" id="page-dashboard">
   <div class="hud-frame" id="hudFrame">
@@ -122,6 +138,10 @@
         <div class="orbwrap">
           <canvas id="orbCanvas" width="520" height="520" aria-label="ITACHI orb"></canvas>
           <div class="orbstatus"><i class="dot green" id="orbDot"></i><span id="orbLabel">ITACHI is idle — ready</span></div>
+          <div class="core-rail" id="coreRail" role="status" aria-label="AI core state">
+            <span data-core="IDLE">IDLE</span><span data-core="LISTENING">LISTENING</span><span data-core="THINKING">THINKING</span><span data-core="SPEAKING">SPEAKING</span><span data-core="EXECUTING">EXECUTING</span><span data-core="SCANNING">SCANNING</span><span data-core="ERROR">ERROR</span>
+          </div>
+          <div class="small core-rail-note">State is derived from real hooks — voice/orb, running chat &amp; agent work, pentest scan, backend reachability. EXECUTING = chat/agent task in flight.</div>
           <div class="row" style="width:min(520px,92%)">
             <div style="flex:3"><input id="hudInput" placeholder="Talk or type… English / Hindi / Hinglish"
               onkeydown="if(event.key==='Enter')hudSend()"></div>
@@ -662,33 +682,70 @@
   <div class="card"><h3>External tools — detect/health/version only, never auto-installed</h3><div id="cyberTools" class="muted">Loading…</div></div>
 </section>
 
-<!-- 0.4.1 ONE-CLICK WEBSITE PENTEST -->
+<!-- 0.4.1 ONE-CLICK WEBSITE PENTEST — 0.4.2 tactical layout, same IDs/APIs -->
 <section class="page" id="page-pentest">
-  <div class="pagehead"><div><h2>Website Security Scanner / Pentest</h2>
+  <div class="pagehead"><div><div class="eyebrow">Tactical · Authorized assessment only</div>
+  <h2>Website Security Scanner / Pentest</h2>
   <p>URL paste karo, audit chalega. Sirf apni ya authorized website. Passive checks default hain; active/intrusive probes ke liye alag approval lagega. Destructive, brute-force, DoS aur data-modification tests hamesha disabled hain.</p></div>
   <div class="spacer"></div><button onclick="loadPentest()">Refresh</button></div>
-  <div class="card"><h3>One-click security audit</h3>
-    <div class="row"><div style="flex:2"><label>Website URL</label>
-      <input id="pentestUrl" placeholder="https://example.com" style="width:100%"></div>
-    <div><label>Rate limit (requests/sec, max 5)</label>
-      <input id="pentestRate" type="number" value="2" min="0.2" max="5" step="0.2"></div></div>
-    <label class="checkline"><input type="checkbox" id="pentestOwn">
-      Main confirm karta hu ye meri website hai ya mere paas isko test karne ki written authorization hai (pehli baar per domain)</label>
-    <label class="checkline"><input type="checkbox" id="pentestActive">
-      Active checks approve karta hu (exposed files, open ports — rate-limited, sirf isi domain par)</label>
-    <label class="checkline"><input type="checkbox" id="pentestIntrusive">
-      Intrusive safe probes approve karta hu (SQLi/XSS/SSRF detection — non-destructive, koi data change nahi)</label>
-    <div class="btnrow"><button class="act" id="pentestStartBtn" onclick="startPentest()">START SECURITY AUDIT</button>
-    <button onclick="pentestControl('pause')">Pause</button>
-    <button onclick="pentestControl('resume')">Resume</button>
-    <button onclick="pentestControl('cancel')">Cancel</button></div>
-    <div id="pentestStatus" class="muted" style="margin-top:10px">Authorized domains aur scan history neeche dikhega.</div>
+
+  <div class="pentest-grid">
+    <div class="card pentest-target"><h3><span class="panel-no">01</span> Target &amp; scope</h3>
+      <div class="row"><div style="flex:2"><label for="pentestUrl">Website URL</label>
+        <input id="pentestUrl" placeholder="https://example.com" style="width:100%"
+          autocomplete="off" spellcheck="false" inputmode="url"></div>
+      <div><label for="pentestRate">Rate limit (requests/sec, max 5)</label>
+        <input id="pentestRate" type="number" value="2" min="0.2" max="5" step="0.2"></div></div>
+      <div id="pentestScopeStatus" role="status" aria-live="polite">Scope: target URL daalo — authorized-domain status yaha dikhega.</div>
+      <label class="checkline"><input type="checkbox" id="pentestOwn">
+        Main confirm karta hu ye meri website hai ya mere paas isko test karne ki written authorization hai (pehli baar per domain)</label>
+      <label class="checkline"><input type="checkbox" id="pentestActive">
+        Active checks approve karta hu (exposed files, open ports — rate-limited, sirf isi domain par)</label>
+      <label class="checkline"><input type="checkbox" id="pentestIntrusive">
+        Intrusive safe probes approve karta hu (SQLi/XSS/SSRF detection — non-destructive, koi data change nahi)</label>
+      <div class="btnrow pentest-controls">
+        <button class="act" id="pentestStartBtn" onclick="startPentest()">START SECURITY AUDIT</button>
+        <button id="pentestPauseBtn" onclick="pentestControl('pause')" disabled title="Enabled while a scan is running">Pause</button>
+        <button id="pentestResumeBtn" onclick="pentestControl('resume')" disabled title="Enabled while a scan is paused">Resume</button>
+        <button class="danger" id="pentestCancelBtn" onclick="pentestControl('cancel')" disabled title="Enabled while a scan is running or paused">Cancel</button>
+      </div>
+      <div id="pentestStatus" class="muted" style="margin-top:10px" role="status" aria-live="polite">Authorized domains aur scan history neeche dikhega.</div>
+      <div class="progress pentest-progress" aria-hidden="true"><i id="pentestProgressBar" style="width:0%"></i></div>
+    </div>
+
+    <div class="pentest-side">
+      <div class="card"><h3><span class="panel-no">02</span> Severity overview</h3>
+        <div id="pentestSeverity" class="sev-grid">
+          <span class="sev sev-critical"><b>0</b><label>Critical</label></span>
+          <span class="sev sev-high"><b>0</b><label>High</label></span>
+          <span class="sev sev-medium"><b>0</b><label>Medium</label></span>
+          <span class="sev sev-low"><b>0</b><label>Low</label></span>
+          <span class="sev sev-info"><b>0</b><label>Info</label></span>
+        </div>
+        <div class="small">Counts are read live from the findings table below — no scan, no numbers invented.</div>
+      </div>
+      <div class="card"><h3><span class="panel-no">03</span> Coverage</h3>
+        <div id="pentestCoverage" class="muted">Koi scan selected nahi — coverage agents ke complete hone par badhegi.</div>
+      </div>
+      <div class="card"><h3><span class="panel-no">04</span> Report</h3>
+        <div id="pentestReport" class="muted">Scan complete hone par HTML + PDF report yaha milegi.</div>
+      </div>
+    </div>
   </div>
-  <div class="card"><h3>Live agent progress</h3><div id="pentestAgents" class="muted">Koi scan nahi chal raha.</div></div>
-  <div class="card"><h3>Findings (live)</h3><div id="pentestFindings" class="muted">Scan ke baad findings yaha aayenge.</div></div>
-  <div class="card"><h3>Report</h3><div id="pentestReport" class="muted">Scan complete hone par HTML + PDF report yaha milegi.</div></div>
-  <div class="card"><h3>Authorized domains (scope allowlist)</h3><div id="pentestAuth" class="muted">Loading…</div></div>
-  <div class="card"><h3>Scan history</h3><div id="pentestHistory" class="muted">Loading…</div></div>
+
+  <div class="pentest-grid pentest-grid-2">
+    <div class="card"><h3><span class="panel-no">05</span> Live agents</h3>
+      <div id="pentestAgents" class="muted">Koi scan nahi chal raha.</div></div>
+    <div class="card pentest-findings-card"><h3><span class="panel-no">06</span> Findings (live)</h3>
+      <div id="pentestFindings" class="muted">Scan ke baad findings yaha aayenge.</div></div>
+  </div>
+
+  <div class="pentest-grid pentest-grid-2">
+    <div class="card"><h3>Authorized domains (scope allowlist)</h3>
+      <div id="pentestAuth" class="muted">Loading…</div></div>
+    <div class="card"><h3>Scan history</h3>
+      <div id="pentestHistory" class="muted">Loading…</div></div>
+  </div>
 </section>
 
 <!-- STEP 3B ORCHESTRATION -->

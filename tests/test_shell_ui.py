@@ -120,3 +120,46 @@ def test_no_decorative_or_fake_controls():
     for btn in re.findall(r'id="(\w+Btn|\w+Toggle)"', HTML):
         assert btn in JS or f'onclick' in HTML, btn
     assert "TODO" not in JS and "lorem" not in JS.lower()
+
+
+def test_042_core_states_wired_to_real_hooks():
+    for state in ("IDLE", "LISTENING", "THINKING", "SPEAKING",
+                  "EXECUTING", "SCANNING", "ERROR"):
+        assert state in HTML and state in JS, state
+    assert 'id="coreStateChip"' in HTML and 'id="coreRail"' in HTML
+    # derived, not simulated: orb attr, busy chat work, scan status, backend
+    assert 'attributeFilter: ["data-orb"]' in JS
+    assert "busyTabs.size" in JS and "pentestScanState" in JS
+    assert "unreachable" in JS
+
+
+def test_042_telemetry_is_real_backend_data():
+    assert 'id="telemetryStrip"' in HTML
+    assert 'api("/api/status")' in JS and 'api("/api/activity")' in JS
+    assert "refreshTelemetry" in JS and "document.hidden" in JS
+    assert "stale" in JS  # honest failure label, never fake numbers
+
+
+def test_042_pentest_tactical_layout():
+    for el in ("pentestUrl", "pentestScopeStatus", "pentestStartBtn",
+               "pentestPauseBtn", "pentestResumeBtn", "pentestCancelBtn",
+               "pentestSeverity", "pentestCoverage", "pentestAgents",
+               "pentestFindings", "pentestReport", "pentestAuth",
+               "pentestHistory", "pentestProgressBar"):
+        assert f'id="{el}"' in HTML, el
+    assert "renderPentestScope" in JS and "renderPentestDerived" in JS
+    assert "sev-chip" in JS and "sev-critical" in CSS
+    # controls follow real scan state
+    assert 'scan === "running"' in JS and 'scan === "paused"' in JS
+    # pentest reachable from command palette too
+    assert '"pentest", "Website Pentest"' in JS
+
+
+def test_042_motion_contrast_and_drawer_fix():
+    assert "hudSweep" in CSS and "coreSpin" in CSS
+    assert CSS.count("prefers-reduced-motion") >= 2
+    assert ".hud-frame::before" in CSS and "animation:none!important" in CSS
+    # mobile drawer stacking-context bug fix
+    assert "body.drawer-open #layout{z-index:auto}" in CSS
+    # focus ring + stronger muted text for contrast
+    assert "--focus-ring" in CSS and "--muted-strong:#d8c3c8" in CSS
