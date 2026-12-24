@@ -1,0 +1,80 @@
+# ITACHI CI — CI-NOT-HARDWARE.
+# A green run here proves code builds/tests on GitHub-hosted VMs only.
+# It does NOT prove: real Windows UIA, KDE Wayland portal, tray/keyring on
+# the user's laptop, real microphone, or physical-device performance.
+# Those stay NOT TESTED until physical validation (see GAP_MATRIX_040.md).
+name: CI (CI-not-hardware)
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python backend (${{ matrix.os }}, py${{ matrix.python }}) [CI-not-hardware]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - name: Install backend deps (no Playwright browser download in CI)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install fastapi "uvicorn[standard]" httpx pydantic cryptography edge-tts python-multipart pytest pyyaml
+      - name: Unit/integration tests (mocked providers labelled MOCKED in-suite)
+        env:
+          VENOM_DATA_DIR: ${{ runner.temp }}/itachi-data
+        run: python -m pytest tests/ -q
+      - name: Backup/restore + rollback script
+        run: python scripts/test_backup_restore.py
+      - name: Resource measurement (informational, CI VM numbers)
+        run: python scripts/measure_resources.py --seconds 3 --json-out resource-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: resource-report-${{ matrix.os }}-py${{ matrix.python }}
+          path: resource-report.json
+          if-no-files-found: ignore
+
+  go:
+    name: Go companion (${{ matrix.os }}) [CI-not-hardware]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        working-directory: companion-go
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: companion-go/go.mod
+          cache-dependency-path: companion-go/go.sum
+      - name: go vet
+        run: go vet ./...
+      - name: go test (incl. simulated-device harness, SIMULATED)
+        run: go test ./... -count=1 -timeout 300s
+      - name: Build native binary
+        run: go build -trimpath -o itachi-companion-ci .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: itachi-companion-${{ matrix.os }}-ci-not-hardware
+          path: companion-go/itachi-companion-ci*
+          if-no-files-found: error

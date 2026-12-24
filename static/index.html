@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ITACHI — Your Intelligence. Your Control. No Limits.</title>
+<link rel="manifest" href="/static/manifest.json">
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/shell.css">
+</head>
+<body data-orb="idle" data-page="dashboard">
+<a class="skip-link" href="#mainArea">Skip to main content</a>
+<div id="drawerScrim" aria-hidden="true"></div>
+<!-- Original live background scene (canvas-drawn, no external image) -->
+<canvas id="liveBg" aria-hidden="true"></canvas><div id="bgVeil" aria-hidden="true"></div>
+<div id="layout">
+<aside id="sidebar" aria-label="Sidebar">
+  <button id="sidebarToggle" class="tb-btn" aria-expanded="true" aria-controls="sidebar" title="Collapse sidebar (Ctrl+B)">&#9776; <span class="nav-label">Collapse</span></button>
+  <div id="brand">
+    <svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><circle cx="24.0" cy="24.0" r="19.200000000000003" fill="#050103"/><circle cx="24.0" cy="24.0" r="18.14" fill="#d9041d"/><circle cx="24.0" cy="24.0" r="10.94" fill="none" stroke="#050103" stroke-width="1.00"/><g fill="#050103"><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(-90 24.0 24.0)"/><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(30 24.0 24.0)"/><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(150 24.0 24.0)"/></g><circle cx="24.0" cy="24.0" r="3.55" fill="#050103"/></svg>
+    <div><h1>ITACHI</h1><div class="tag">Your Intelligence. Your Control.<br>No Limits.</div></div>
+  </div>
+  <nav id="tabs" aria-label="Primary">
+      <button data-page="dashboard" class="active" onclick="showPage('dashboard')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span class="nav-label">Main Dashboard</span></button>
+      <button data-page="chat" onclick="showPage('chat')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01"/></svg><span class="nav-label">AI Chat</span></button>
+      <button data-page="voice" onclick="showPage('voice')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span class="nav-label">Voice Assistant</span></button>
+      <button data-page="focus" onclick="showPage('focus')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7" stroke-dasharray="3 3"/><circle cx="12" cy="12" r="10" stroke-opacity=".5"/></svg><span class="nav-label">Deep Focus</span></button>
+      <button data-page="vision" onclick="showPage('vision')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="3"/></svg><span class="nav-label">ITACHI Vision</span></button>
+      <button data-page="agents" onclick="showPage('agents')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c1.5-3.5 4-5 7-5s5.5 1.5 7 5"/><circle cx="19" cy="6" r="2"/></svg><span class="nav-label">Agents</span></button>
+      <button data-page="models" onclick="showPage('models')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg><span class="nav-label">AI Model Manager</span></button>
+      <button data-page="studio" onclick="showPage('studio')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4"/></svg><span class="nav-label">Voice Studio</span></button>
+      <button data-page="memory" onclick="showPage('memory')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span class="nav-label">Memory Manager</span></button>
+      <button data-page="automation" onclick="showPage('automation')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg><span class="nav-label">Automation Center</span></button>
+      <button data-page="pc" onclick="showPage('pc')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/></svg><span class="nav-label">PC Control</span></button>
+      <button data-page="computer-use" onclick="showPage('computer-use')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="m9 9 3 3-3 3M13 15h4"/></svg><span class="nav-label">Computer Use</span></button>
+      <button data-page="browser" onclick="showPage('browser')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/></svg><span class="nav-label">Browser Agent</span></button>
+      <button data-page="files" onclick="showPage('files')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="nav-label">File Management</span></button>
+      <button data-page="system" onclick="showPage('system')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a8 8 0 1 1 16 0"/><path d="M12 14l4-4"/><circle cx="12" cy="14" r="1.4"/></svg><span class="nav-label">System Monitoring</span></button>
+      <button data-page="security" onclick="showPage('security')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4.5"/></svg><span class="nav-label">Security Center</span></button>
+      <button data-page="cyber" onclick="showPage('cyber')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M8 12h8M12 8v8"/></svg><span class="nav-label">Cybersecurity</span></button>
+      <button data-page="orchestration" onclick="showPage('orchestration')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><path d="M8.5 7.5 10.5 15M15.5 7.5 13.5 15M9 6h6"/></svg><span class="nav-label">Orchestration</span></button>
+      <button data-page="skills" onclick="showPage('skills')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7a2 2 0 0 1 2-2h13v13H6a2 2 0 0 1-2-2z"/><path d="M4 15a2 2 0 0 1 2-2h13"/></svg><span class="nav-label">Skills & Plugins</span></button>
+      <button data-page="settings" onclick="showPage('settings')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg><span class="nav-label">Settings & Integrations</span></button>
+  </nav>
+  <div id="sideFoot">
+    <div class="small" style="margin-bottom:6px">Mode (model profile)</div>
+    <div class="btnrow" id="modeSelector" style="margin:0 0 10px">
+      <button data-mode="personal" onclick="setActiveMode('personal')">Personal</button>
+      <button data-mode="cyber" onclick="setActiveMode('cyber')">Cyber</button>
+      <button data-mode="hybrid" onclick="setActiveMode('hybrid')">Hybrid</button>
+    </div>
+    <div class="small" style="margin-bottom:6px">Resource mode</div>
+    <select id="resourceModeSel" onchange="setResourceMode(this.value)" style="width:100%;margin-bottom:10px">
+      <option value="low">Low Resource</option>
+      <option value="balanced">Balanced</option>
+      <option value="advanced">Advanced</option>
+    </select>
+    <button style="width:100%;margin-bottom:12px" onclick="showPage('automation')">Notifications <span id="notifCount" class="badge warn" style="display:none"></span></button>
+    <button class="danger" id="emergencyStopBtn" style="width:100%;margin-bottom:12px;font-weight:700" onclick="emergencyStopAll()">■ EMERGENCY STOP</button>
+    <div class="legend" style="flex-direction:column;align-items:flex-start;gap:7px">
+      <span><i class="dot green"></i>Connected</span>
+      <span><i class="dot yellow"></i>Configuration required</span>
+      <span><i class="dot red"></i>Disconnected</span>
+      <span><i class="dot grey"></i>Not tested</span>
+    </div>
+    <p class="small" style="margin-top:12px"><span id="healthBadge" class="badge">checking…</span></p>
+  </div>
+</aside>
+<main id="mainArea" tabindex="-1">
+<header id="topbar" aria-label="Workspace bar">
+  <button id="drawerBtn" class="tb-btn" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">&#9776;</button>
+  <div class="tb-group"><span id="tbWorkspaceName">ITACHI</span>
+    <label for="tbWorkspace">Workspace</label>
+    <select id="tbWorkspace" title="Workspace = model profile (Personal / Cyber / Hybrid). Switching calls the real gateway mode API.">
+      <option value="personal">Personal</option><option value="cyber">Cyber</option><option value="hybrid">Hybrid</option>
+    </select></div>
+  <div class="tb-group"><label for="tbModel">Model</label>
+    <select id="tbModel" title="Per-tab model override. Applied to this tab's agent routing on send (real provider assignment).">
+      <option value="">Auto (profile routing)</option></select></div>
+  <span class="badge" id="tbMode" title="Active mode/profile from backend">Mode: checking…</span>
+  <span class="badge" id="tbConnection" role="status" title="Backend connection state"><i class="dot grey"></i>checking…</span>
+  <div class="tb-spacer"></div>
+  <button class="tb-btn" id="paletteBtn" title="Command palette">Search / Commands <kbd>Ctrl K</kbd></button>
+  <button class="tb-btn" id="contextToggle" aria-expanded="false" aria-controls="contextPanel" title="Toggle context panel (Ctrl+.)">Context</button>
+  <button class="tb-btn" onclick="showPage('settings')" title="Profile &amp; settings">Profile</button>
+</header>
+<div id="offlineBanner" role="alert">You are offline (browser reports no network). Drafts and tabs are saved locally; sending will retry when you reconnect.</div>
+<!-- 1 MAIN DASHBOARD — HUD COCKPIT -->
+<section class="page active" id="page-dashboard">
+  <div class="hud-frame" id="hudFrame">
+    <div class="hud-corner tl"></div><div class="hud-corner tr"></div>
+    <div class="hud-corner bl"></div><div class="hud-corner br"></div>
+    <div class="hud-topbar">
+      <span class="hud-pill" id="pillMic"><i class="dot grey"></i>Microphone closed</span>
+      <span class="hud-clock" id="hudClock">--:--</span>
+      <span class="hud-pill" id="pillCore"><i class="dot grey"></i>Core checking…</span>
+      <span class="hud-pill" id="pillLaptop"><i class="dot red"></i>Laptop disconnected</span>
+      <span class="hud-pill" id="pillMode"><i class="dot grey"></i>Mode: …</span>
+    </div>
+    <div class="hud-grid">
+      <div class="hud-col">
+        <div class="hud-panel" style="--d:.05s"><h3>System Status</h3><div id="hudMeters" class="muted">Loading real metrics…</div></div>
+        <div class="hud-panel" style="--d:.15s"><h3>Processor Cores</h3>
+          <div id="hudCores" class="coresky"></div>
+          <div class="small" id="hudCoresNote">Per-core busy % · /proc/stat</div></div>
+        <div class="hud-panel" style="--d:.25s"><h3>Voice Assistant</h3>
+          <div class="voicepanel">
+            <button class="micring" id="hudMic" onclick="toggleMic()" aria-label="Microphone">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+            </button>
+            <canvas id="waveCanvas" width="220" height="44"></canvas>
+            <div class="small" id="hudVoiceState">Mic closed · tap ring or say "Hey Itachi"</div>
+            <div class="btnrow" style="justify-content:center">
+              <button onclick="toggleWake()" id="wakeBtnHud">Hey Itachi: OFF</button>
+              <button onclick="stopSpeaking()">Interrupt</button>
+            </div>
+          </div></div>
+      </div>
+      <div class="hud-center">
+        <div class="orbwrap">
+          <canvas id="orbCanvas" width="520" height="520" aria-label="ITACHI orb"></canvas>
+          <div class="orbstatus"><i class="dot green" id="orbDot"></i><span id="orbLabel">ITACHI is idle — ready</span></div>
+          <div class="row" style="width:min(520px,92%)">
+            <div style="flex:3"><input id="hudInput" placeholder="Talk or type… English / Hindi / Hinglish"
+              onkeydown="if(event.key==='Enter')hudSend()"></div>
+            <div style="flex:1"><button class="act" style="width:100%" onclick="hudSend()">Send</button></div>
+          </div>
+          <div id="hudReply" class="hud-reply muted">Tool commands work without a key: "system status", "remember: …", paste a URL.</div>
+          <div class="btnrow" style="justify-content:center">
+            <button class="act" onclick="showPage('focus')">Deep Focus</button>
+            <button onclick="showPage('vision')">ITACHI Vision</button>
+            <button onclick="planMyDay()">Plan my day</button>
+            <button onclick="loadDashboard()">Refresh</button>
+          </div>
+          <span id="dashEmergency"></span>
+        </div>
+      </div>
+      <div class="hud-col">
+        <div class="hud-panel" style="--d:.1s"><h3>Today</h3><div id="hudToday" class="muted">Loading timeline…</div>
+          <div id="hudPlan"></div></div>
+        <div class="hud-panel" style="--d:.2s"><h3>Storage</h3><div id="hudStorage" class="muted">Loading…</div></div>
+        <div class="hud-panel" style="--d:.3s"><h3>Integrations</h3><div id="dashIntegrations" style="margin-top:6px"></div></div>
+      </div>
+    </div>
+    <nav class="hud-dock" id="hudDock" aria-label="Quick navigation">
+      <button onclick="showPage('voice')"><span>Talk</span></button>
+      <button onclick="showPage('chat')"><span>Type</span></button>
+      <button onclick="showPage('automation')"><span>Today</span></button>
+      <button onclick="showPage('system')"><span>System</span></button>
+      <button onclick="showPage('studio')"><span>Voice</span></button>
+      <button onclick="showPage('agents')"><span>Agents</span></button>
+      <button class="dock-active" onclick="showPage('focus')"><span>Focus</span></button>
+      <button onclick="showPage('security')"><span>Controls</span></button>
+    </nav>
+  </div>
+  <div class="grid" id="dashCards"><div class="card muted">Loading live status…</div></div>
+  <div class="row">
+    <div class="card" style="flex:2"><h3>Agent activity / live progress</h3>
+      <div id="dashActivity" class="muted">Loading real activity…</div>
+      <div class="btnrow"><button onclick="loadActivity()">Refresh activity</button></div></div>
+    <div class="card" style="flex:1"><h3>Resource monitor</h3>
+      <div id="dashResources" class="muted">Loading measured resources…</div></div>
+  </div>
+  <div class="legend" style="justify-content:center">
+    <span><i class="dot green"></i>Connected</span><span><i class="dot yellow"></i>Configuration required</span>
+    <span><i class="dot red"></i>Disconnected</span><span><i class="dot grey"></i>Not tested</span>
+  </div>
+</section>
+
+<!-- 2 AI CHAT -->
+<section class="page" id="page-chat">
+  <div class="pagehead"><div><h2>AI Chat</h2>
+  <p>Multiple isolated conversations as tabs. Each tab keeps its own history, attachments, mode, model override and draft — nothing leaks between tabs. Tool commands (system status, remember…, paste a URL) work without a provider.</p></div>
+  <div class="spacer"></div><span id="chatProviderBadge"></span></div>
+  <div class="card" id="chatCard">
+    <div id="tabStrip" role="tablist" aria-label="Conversations"></div>
+    <div id="chatLog" role="log" aria-live="polite" aria-label="Conversation messages"></div>
+    <button id="scrollLatest" type="button" aria-label="Scroll to latest message">&#8595; Latest</button>
+    <div class="intent-chips" id="intentChips" role="group" aria-label="Quick actions"></div>
+    <div id="intentNote" aria-live="polite"></div>
+    <div id="composerWrap">
+      <div id="attachTray" aria-label="Attachments"></div>
+      <label class="sr-only" for="chatInput">Message ITACHI</label>
+      <textarea id="chatInput" rows="2" placeholder="Ask ITACHI… (English / Hindi / Hinglish) — Enter to send, Shift+Enter for new line. Drop or paste files/images here."></textarea>
+      <input type="file" id="chatFileInput" multiple class="sr-only" aria-label="Attach files"
+        accept="image/*,.txt,.md,.csv,.json,.log,.py,.js,.ts,.html,.css,.pdf,.docx,.xlsx,.pptx">
+      <div class="composer-bar">
+        <button type="button" id="attachBtn" title="Attach files (drag-drop and paste also work)">&#128206; Attach</button>
+        <button type="button" id="micBtn" onclick="toggleMic()" title="Voice input (browser speech recognition)">Mic</button>
+        <button type="button" id="wakeBtn" onclick="toggleWake()" title="Wake word">Hey Itachi: OFF</button>
+        <label class="sr-only" for="chatAgent">Agent</label>
+        <select id="chatAgent" title="Specialist agent for this tab"></select>
+        <label class="checkline" style="margin:0"><input type="checkbox" id="speakReplies"> Speak replies</label>
+        <div class="spacer"></div>
+        <button type="button" id="stopGenBtn" class="danger" style="display:none" title="Stop generation (Esc)">&#9632; Stop</button>
+        <button type="button" class="act" id="sendBtn" onclick="sendChat()">Send</button>
+      </div>
+    </div>
+    <div class="chips">
+      <button class="chip" onclick="quickCommand('system status')">system status</button>
+      <button class="chip" onclick="quickCommand('list files')">list files</button>
+      <button class="chip" onclick="quickCommand('tasks')">my tasks</button>
+      <button class="chip" onclick="document.getElementById('chatInput').focus()">remember: …</button>
+    </div>
+    <p class="muted" id="voiceStatus">Voice: browser speech recognition/synthesis where supported; typed input always works. Shortcuts: <kbd>Ctrl K</kbd> commands · <kbd>Ctrl T</kbd> new tab · <kbd>Ctrl B</kbd> sidebar · <kbd>Ctrl .</kbd> context · <kbd>Esc</kbd> stop/close.</p>
+  </div>
+</section>
+
+<!-- 3 VOICE ASSISTANT -->
+<section class="page" id="page-voice">
+  <div class="pagehead"><div><h2>Voice Assistant</h2>
+  <p>Voice-first control. Fish Audio is the primary cloud voice; browser/local voice is the automatic fallback. Model and voice selection are completely independent.</p></div>
+  <div class="spacer"></div><span id="voiceFishBadge"></span></div>
+  <div class="card"><div class="orbwrap">
+    <canvas id="voiceCanvas" width="420" height="420" aria-label="ITACHI voice orb"></canvas>
+    <div class="orbstatus" id="voiceOrbLabel">Tap Mic and speak — Hindi, English ya Hinglish</div>
+    <div class="bars"><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="btnrow" style="justify-content:center">
+      <button class="act" onclick="toggleMic()">Mic</button>
+      <button onclick="toggleWake()" id="wakeBtn2">Hey Itachi: OFF</button>
+      <button onclick="stopSpeaking()">Interrupt (barge-in)</button>
+      <button onclick="micTest()">Mic test</button>
+      <span id="micLevel" class="badge">mic idle</span>
+    </div>
+  </div></div>
+  <div class="grid">
+    <div class="card"><h3>Active voice</h3><div id="voiceActive" style="margin-top:10px" class="muted">Loading…</div>
+      <div class="btnrow"><button onclick="showPage('studio')">Open Voice Studio</button>
+      <button onclick="previewServer()">Preview default voice</button></div>
+      <audio id="ttsAudio" controls></audio></div>
+    <div class="card"><h3>Transcript</h3><div id="voiceTranscript" class="muted" style="margin-top:10px">
+      Nothing heard yet. Browser speech recognition needs Chrome/Android and mic permission;
+      on unsupported browsers this stays empty and typing still works.</div></div>
+  </div>
+</section>
+
+<!-- DEEP FOCUS -->
+<section class="page" id="page-focus">
+  <div class="focuswrap" id="focusWrap">
+    <div class="hud-corner tl"></div><div class="hud-corner tr"></div>
+    <div class="hud-corner bl"></div><div class="hud-corner br"></div>
+    <div class="hud-topbar">
+      <span class="hud-pill" id="focusPillMic"><i class="dot grey"></i>Microphone closed</span>
+      <span class="hud-clock" id="focusClock">--:--</span>
+      <span class="hud-pill" id="focusPillCore"><i class="dot grey"></i>Core checking…</span>
+    </div>
+    <canvas id="focusCanvas" width="640" height="640" aria-label="ITACHI deep focus orb"></canvas>
+    <div class="orbstatus" id="focusLabel">Deep Focus — ITACHI is listening for you</div>
+    <div id="focusReply" class="hud-reply muted">Talk or type. Tool commands work without a key; AI chat needs a configured provider.</div>
+    <div class="row" style="width:min(560px,94%)">
+      <div style="flex:3"><input id="focusInput" placeholder="Ask ITACHI…"
+        onkeydown="if(event.key==='Enter')focusSend()"></div>
+      <div style="flex:1"><button class="act" style="width:100%" onclick="focusSend()">Send</button></div>
+    </div>
+    <div class="btnrow" style="justify-content:center">
+      <button class="act" onclick="focusMic()">Mic</button>
+      <button onclick="stopSpeaking()">Interrupt</button>
+      <button class="danger" onclick="setEmergency(true)">Emergency stop</button>
+      <button onclick="showPage('dashboard')">Exit focus</button>
+    </div>
+    <div id="focusStates" class="legend" style="justify-content:center"></div>
+  </div>
+</section>
+
+<!-- ITACHI VISION -->
+<section class="page" id="page-vision">
+  <div class="pagehead"><div><h2>ITACHI Vision</h2>
+  <p>Screen/image understanding — <b>explicit trigger only</b>. No continuous watching, no background upload. Ask-first, screenshot analysed in memory and not stored by default.</p></div>
+  <div class="spacer"></div><span id="visionBadge"></span></div>
+  <div class="card">
+    <div id="visionStatus" class="muted">Checking vision state…</div>
+    <label>Question (optional)</label>
+    <input id="visionQuestion" placeholder="What is on this screen? Koi error dikh raha hai?">
+    <label>Upload an image / screenshot</label>
+    <input id="visionFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp">
+    <label class="checkline"><input type="checkbox" id="visionAskFirst" checked> Ask-first (confirm before ITACHI looks)</label>
+    <label class="checkline"><input type="checkbox" id="visionSave"> Save text summary to memory (image itself is never stored)</label>
+    <div class="btnrow">
+      <button class="act" onclick="visionAnalyzeUpload()">Analyse uploaded image</button>
+      <button onclick="visionCompanionScreenshot()">Screenshot my laptop &amp; analyse</button>
+      <button onclick="loadVision()">Refresh status</button>
+    </div>
+    <p class="muted">Laptop screenshot needs the paired Arch companion online. Without a vision-capable provider key you still get real OCR (if tesseract installed) + image metadata, with AI description honestly BLOCKED.</p>
+    <div id="visionResult" style="margin-top:12px"></div>
+  </div>
+</section>
+
+<!-- 4 AGENTS -->
+<section class="page" id="page-agents">
+  <div class="pagehead"><div><h2>Agents</h2>
+  <p>12 specialist agents, each with real tools. Assign a model and a voice per agent — independently.</p></div>
+  <div class="spacer"></div><button onclick="loadAgents()">Refresh</button></div>
+  <div class="grid" id="agentList"><div class="card muted">Loading agents…</div></div>
+</section>
+
+<!-- 5 MODEL MANAGER -->
+<section class="page" id="page-models">
+  <div class="pagehead"><div><h2>AI Model Manager</h2>
+  <p>Add any provider — Groq, Gemini, OpenAI, Anthropic, OpenRouter, DeepSeek, Together, Cerebras, Ollama, LM Studio or a custom OpenAI-compatible endpoint. Keys are encrypted and masked. Changing the model never changes the voice.</p></div></div>
+  <div class="card"><h3>Chat AI = multiple APIs, by need</h3>
+    <p class="muted">Add <b>many providers</b> (Groq, Gemini, OpenRouter, Cerebras, custom…)
+    and <b>many keys per provider</b> (rotation). Set <b>fallback order</b> so a failed
+    provider automatically falls to the next. In <b>Agents</b>, assign a different
+    provider + model per agent (main / coding / research / vision…).
+    Free keys worth getting first: <b>Groq</b> (fast, no card), <b>Gemini</b> via
+    AI Studio (no card), <b>OpenRouter</b> <code>:free</code> models (no card).
+    Cerebras is a card-gated $5/30-day trial, not a permanent free tier.
+    Limits change often — verify at signup (details in REFERENCE_ITACHI.md).</p></div>
+  <div class="card"><h3>Add provider</h3>
+    <div class="row">
+      <div><label>Preset</label><select id="provPreset" onchange="applyPreset()"></select></div>
+      <div><label>Name</label><input id="provName"></div>
+      <div><label>Kind</label><select id="provKind">
+        <option value="openai_compatible">OpenAI-compatible</option>
+        <option value="gemini">Gemini native</option>
+        <option value="anthropic">Anthropic native</option></select></div>
+    </div>
+    <div class="row">
+      <div style="flex:2"><label>Base URL</label><input id="provBase" placeholder="https://api.groq.com/openai/v1"></div>
+      <div><label>Model ID</label><input id="provModel"></div>
+      <div><label>API key</label><input id="provKey" type="password" autocomplete="off" placeholder="paste key (encrypted)"></div>
+    </div>
+    <div class="row">
+      <div><label>Temperature</label><input id="provTemp" type="number" step="0.1" value="0.7"></div>
+      <div><label>Max tokens</label><input id="provTokens" type="number" value="1024"></div>
+      <div><label>Fallback order</label><input id="provOrder" type="number" value="99"></div>
+    </div>
+    <label class="checkline"><input type="checkbox" id="provPrimary"> Primary provider</label>
+    <label class="checkline"><input type="checkbox" id="provEnabled" checked> Enabled</label>
+    <div class="btnrow"><button class="act" onclick="addProvider()">Add provider</button></div>
+    <p class="muted" id="provPresetNotes"></p>
+  </div>
+  <div class="card"><h3>Model Gateway — profiles, routing, usage</h3>
+    <p class="muted">Personal / Cyber / Hybrid / Custom profiles decide which
+    providers answer. A credential can be <b>referenced</b> by many profiles —
+    the secret is never copied. Disabled providers are never routed to.
+    Empty profile = legacy chain (agent assignment → primary → fallback order);
+    once a profile has members, only its members are tried.</p>
+    <div id="gatewayProfiles" class="muted">Loading profiles…</div>
+    <div class="row" style="margin-top:12px">
+      <div><label>New custom profile name</label><input id="newProfileName" placeholder="e.g. Cheap &amp; fast"></div>
+      <div><label>Selection</label><select id="newProfileSelection">
+        <option value="auto">Auto (health/latency order)</option>
+        <option value="manual">Manual (primary + fallbacks only)</option></select></div>
+      <div><label>&nbsp;</label><button class="act" style="width:100%" onclick="createProfile()">Create profile</button></div>
+    </div>
+    <div class="btnrow">
+      <button onclick="gatewayHealthCheck()">Health-check all providers</button>
+      <button onclick="loadGateway()">Refresh gateway</button>
+      <span id="gatewayHealthOut" class="small"></span>
+    </div>
+    <h3 style="margin-top:18px">Usage (tokens · latency · cost)</h3>
+    <div id="gatewayUsage" class="muted">Loading usage…</div>
+    <div class="row" style="margin-top:12px">
+      <div><label>Pricing: provider</label><select id="priceProvider"></select></div>
+      <div><label>Model ID</label><input id="priceModel"></div>
+      <div><label>Input $ / 1M tokens</label><input id="priceIn" type="number" step="0.01" min="0"></div>
+      <div><label>Output $ / 1M tokens</label><input id="priceOut" type="number" step="0.01" min="0"></div>
+      <div><label>&nbsp;</label><button style="width:100%" onclick="savePricing()">Save pricing</button></div>
+    </div>
+    <p class="muted small">Cost stays <b>unknown (—)</b> until pricing is set here; ITACHI never invents prices. Free tier = 0 / 0.</p>
+    <h3 style="margin-top:18px">Per-agent model assignment</h3>
+    <p class="muted small">Cyber agents are registered placeholders until the cybersecurity engine phase — assignments are stored now and will apply then.</p>
+    <div id="gatewayAgents" class="muted">Loading agents…</div>
+  </div>
+  <div id="providerList"></div>
+</section>
+
+<!-- 6 VOICE STUDIO -->
+<section class="page" id="page-studio">
+  <div class="pagehead"><div><h2>Voice Studio — Fish Audio</h2>
+  <p><b>Voice ke liye ek hi API: Fish Audio.</b> Ek Fish key, usi ke andar alag-alag
+  voices (reference_id) = alag profiles. Browser voice sirf automatic
+  <b>fallback</b> hai jab Fish key na ho ya fail ho — wo koi API option nahi.
+  Sunna (STT) browser speech recognition se hota hai. Voice badalne se AI model
+  kabhi nahi badalta.</p></div>
+  <div class="spacer"></div><span id="studioFishBadge"></span></div>
+  <div class="card"><h3>Fish voice profile (independent of AI model)</h3>
+    <div class="row">
+      <div><label>Profile name</label><input id="vpName" placeholder="ITACHI Fish Hindi"></div>
+      <div><label>Fish voice reference_id</label><input id="vpVoice" placeholder="reference_id (Voices button se discover karo)"></div>
+      <div><label>Language</label><select id="vpLang">
+        <option value="hi">Hindi</option><option value="hinglish">Hinglish</option>
+        <option value="en">English</option></select></div>
+    </div>
+    <div class="row">
+      <div><label>Fish Audio API key (encrypted, masked)</label><input id="vpKey" type="password" autocomplete="off" placeholder="Fish Audio API key"></div>
+      <div><label>Fish model</label><select id="vpModel">
+        <option value="s3-pro">s3-pro</option>
+        <option value="s3-pro-free">s3-pro-free (testing)</option></select></div>
+      <div><label>Speed (0.5–2)</label><input id="vpSpeed" type="number" step="0.1" value="1"></div>
+      <div><label>Emotion (Fish [bracket] tags text me)</label><input id="vpEmotion" value="neutral"></div>
+    </div>
+    <label class="checkline"><input type="checkbox" id="vpDefault"> Default voice (used when no profile chosen)</label>
+    <div class="btnrow"><button class="act" onclick="addVoiceProfile()">Save Fish voice profile</button></div>
+    <p class="muted" id="voicePresetNotes">Ek hi Fish key sab profiles me use ho sakti hai — har profile me wahi key dalo, voice reference_id alag rakho.</p>
+  </div>
+  <div class="card"><h3>Preview</h3>
+    <input id="previewText" value="Hello, I am ITACHI. Your intelligence, your control, no limits.">
+    <div class="btnrow">
+      <button onclick="previewServer()">Preview (Fish default profile)</button>
+      <button onclick="previewBrowser()">Preview (browser fallback voice)</button>
+    </div>
+    <audio id="studioAudio" controls></audio>
+  </div>
+  <div id="voiceList"></div>
+</section>
+
+<!-- 7 MEMORY -->
+<section class="page" id="page-memory">
+  <div class="pagehead"><div><h2>Memory Manager</h2>
+  <p>Long-term memory: facts, preferences, project notes, research reports. Local SQLite is the source of truth; Supabase sync is optional.</p></div>
+  <div class="spacer"></div><span id="supaBadge"></span></div>
+  <div class="card"><h3>Add memory</h3>
+    <div class="row">
+      <div><label>Title</label><input id="memTitle"></div>
+      <div><label>Kind</label><select id="memKind"><option>fact</option><option>preference</option>
+        <option>instruction</option><option>project</option><option>report</option></select></div>
+      <div><label>Tags</label><input id="memTags"></div>
+    </div>
+    <label>Content</label><textarea id="memContent" rows="3"></textarea>
+    <div class="btnrow"><button class="act" onclick="addMemory()">Save memory</button>
+      <button onclick="exportMemory()">Export JSON</button>
+      <button onclick="syncSupabase()">Sync to Supabase</button></div>
+  </div>
+  <div class="card"><h3>Memory controls</h3>
+    <div class="row">
+      <div><label>Extraction mode</label><select id="retentionMode">
+        <option value="approved">Approved only (candidates wait for you)</option>
+        <option value="explicit">Explicit only ("remember …")</option>
+        <option value="off">Off — never extract</option></select></div>
+      <div><label>Auto-expire after days (0 = never; pinned never expire)</label>
+        <input id="retentionDays" type="number" min="0" value="0"></div>
+      <div><label>&nbsp;</label><button class="act" style="width:100%" onclick="saveRetention()">Save retention</button></div>
+      <div><label>&nbsp;</label><button style="width:100%" onclick="runRetention()">Run expiry now</button></div>
+    </div>
+    <div id="candidateList" style="margin-top:12px"></div>
+    <label style="margin-top:14px">Custom instructions (injected into chat; stripped for providers with data-sharing off)</label>
+    <textarea id="customInstructions" rows="3" placeholder="e.g. Always reply in Hinglish, short answers."></textarea>
+    <label class="checkline"><input type="checkbox" id="customInstructionsOn" checked> Enabled</label>
+    <div class="btnrow"><button class="act" onclick="saveCustomInstructions()">Save custom instructions</button></div>
+    <div class="row" style="margin-top:14px">
+      <div style="flex:3"><label>Search conversation history</label>
+        <input id="convSearch" placeholder="Search past chats…" onkeydown="if(event.key==='Enter')searchConversations()"></div>
+      <div><label>&nbsp;</label><button style="width:100%" onclick="searchConversations()">Search history</button></div>
+    </div>
+    <div id="convResults" style="margin-top:10px"></div>
+  </div>
+  <div class="card"><div class="row"><div style="flex:3"><input id="memSearch" placeholder="Search memory…"
+    onkeydown="if(event.key==='Enter')loadMemory()"></div>
+    <div><button onclick="loadMemory()" style="width:100%">Search</button></div></div>
+    <div id="memoryList" style="margin-top:12px"></div></div>
+</section>
+
+<!-- 8 AUTOMATION -->
+<section class="page" id="page-automation">
+  <div class="pagehead"><div><h2>Automation Center</h2>
+  <p>Scheduled and recurring tasks with history. The backend checks for due tasks every 30 seconds.</p></div>
+  <div class="spacer"></div><button onclick="runDue()">Run due now</button></div>
+  <div class="card"><h3>New task</h3>
+    <div class="row">
+      <div style="flex:2"><label>Title</label><input id="taskTitle" placeholder="Morning system report"></div>
+      <div><label>Action</label><select id="taskAction"><option value="reminder">Reminder</option>
+        <option value="system_report">System report</option><option value="fetch_url">Fetch URL</option></select></div>
+      <div><label>Due in minutes</label><input id="taskDue" type="number" value="60"></div>
+      <div><label>Repeat every minutes (0 = once)</label><input id="taskInterval" type="number" value="0"></div>
+      <div><label>List</label><input id="taskListName" placeholder="Inbox / Work / Personal"></div>
+      <div><label>Priority</label><select id="taskPriority">
+        <option value="low">Low</option><option value="normal" selected>Normal</option>
+        <option value="high">High</option></select></div>
+    </div>
+    <div class="btnrow"><button class="act" onclick="addTask()">Create task</button></div>
+  </div>
+  <div class="card"><h3>Notifications (reminder delivery)</h3>
+    <div id="notifList" class="muted">Loading…</div>
+    <div class="btnrow"><button onclick="readAllNotifications()">Mark all read</button>
+    <button onclick="loadTasks()">Refresh</button></div>
+  </div>
+  <div id="taskList"></div>
+</section>
+
+<!-- 9 PC CONTROL -->
+<section class="page" id="page-pc">
+  <div class="pagehead"><div><h2>PC Control</h2>
+  <p>Arch Linux companion: allowlisted, permission-controlled, cancellable, verified actions. No arbitrary shell — ever.</p></div>
+  <div class="spacer"></div><span id="pcBadge"></span></div>
+  <div id="pcState"></div>
+  <div class="card"><h3>Pair a device</h3>
+    <div class="row">
+      <div><label>Device name</label><input id="devName" placeholder="Arch Laptop"></div>
+      <div><label>Platform</label><input id="devPlatform" placeholder="Arch Linux / KDE Plasma"></div>
+    </div>
+    <div class="btnrow"><button class="act" onclick="pairDevice()">Pair device</button></div>
+    <pre id="pairOut" style="display:none"></pre>
+    <p class="muted">On the laptop (only when you choose): <span class="mono">python3 companion/venom_companion.py --server http://&lt;backend&gt;:8765 --token &lt;pairing-token&gt;</span>
+    Detect desktop/tools first: <span class="mono">python3 companion/venom_companion.py --detect</span></p>
+  </div>
+  <div class="card"><h3>Queue a PC action</h3>
+    <div class="row">
+      <div><label>Device</label><select id="dtDevice"></select></div>
+      <div><label>Action</label><select id="dtAction"></select></div>
+      <div><label>Params (JSON)</label><input id="dtParams" value="{}"></div>
+    </div>
+    <label class="checkline"><input type="checkbox" id="dtConfirmed"> Confirmed (required for high-impact actions like Wi-Fi/Bluetooth toggle)</label>
+    <label class="checkline"><input type="checkbox" id="dtDryRun"> Dry-run (plan + verification method only — nothing executes on the laptop)</label>
+    <div class="btnrow"><button class="act" onclick="queueDeviceTask()">Queue action</button>
+    <button onclick="loadPC()">Refresh</button></div>
+  </div>
+  <div class="card"><h3>Devices</h3><div id="deviceList" style="margin-top:10px"></div></div>
+  <div class="card"><h3>Recent PC tasks</h3><div id="deviceTaskList" style="margin-top:10px"></div></div>
+</section>
+
+<!-- COMPUTER USE LOOP -->
+<section class="page" id="page-computer-use">
+  <div class="pagehead"><div><h2>Computer Use</h2>
+  <p>Plan → observe → act → verify → recover. Terminal T2, delete/overwrite and first input enable always ask first; destructive (T3) is denied. Say "ruk jao" / "emergency stop" or tap the red button to halt everything.</p></div>
+  <div class="spacer"></div><span id="cuBadge"></span></div>
+  <div id="cuState"></div>
+  <div class="card"><h3>New task</h3>
+    <div class="row">
+      <div style="flex:3"><label>Goal</label><input id="cuGoal" placeholder="open VS Code then click Save then type 'hello'"></div>
+      <div><label>Device</label><select id="cuDevice"></select></div>
+    </div>
+    <div class="btnrow"><button class="act" onclick="startComputerUse()">Start task</button>
+    <button onclick="loadComputerUse()">Refresh</button>
+    <button class="danger" onclick="emergencyStopAll()">■ Emergency stop (all)</button></div>
+    <p class="muted">No device paired = browser/local steps only; device steps pause honestly as needs-human. Nothing runs on the laptop until the companion is paired and online.</p>
+  </div>
+  <div class="card"><h3>Confirmations waiting</h3><div id="cuConfirmations" style="margin-top:10px"><div class="muted">None.</div></div></div>
+  <div class="card"><h3>Tasks</h3><div id="cuTasks" style="margin-top:10px"><div class="muted">No computer-use tasks yet.</div></div></div>
+  <div class="card"><h3>Action history</h3><div id="cuHistory" style="margin-top:10px"><div class="muted">No actions recorded yet.</div></div></div>
+</section>
+
+<!-- 10 BROWSER AGENT -->
+<section class="page" id="page-browser">
+  <div class="pagehead"><div><h2>Browser Agent</h2>
+  <p>Real Playwright Chromium in an isolated session: open, click, type, scroll, tabs, screenshot, forms (submit needs confirmation), downloads. No CAPTCHA bypass.</p></div>
+  <div class="spacer"></div><span id="browserBadge"></span></div>
+  <div class="card"><h3>Navigate</h3>
+    <div class="row"><div style="flex:3"><input id="brUrl" placeholder="https://example.com  (or the local test page)"></div>
+    <div><button class="act" style="width:100%" onclick="browserAction('browser_open',{url:val('brUrl')})">Open</button></div></div>
+    <div class="btnrow">
+      <button onclick="browserAction('browser_open',{url:location.origin+'/static/test-page.html'})">Open local test page</button>
+      <button onclick="browserAction('browser_read',{})">Read page</button>
+      <button onclick="browserAction('browser_screenshot',{name:'dashboard-shot.png'})">Screenshot</button>
+      <button onclick="browserAction('browser_tabs',{})">Tabs</button>
+      <button onclick="browserAction('browser_new_tab',{})">New tab</button>
+      <button onclick="browserAction('browser_scroll',{amount:700})">Scroll down</button>
+      <button class="danger" onclick="browserAction('browser_close',{})">Close browser</button>
+    </div>
+    <div class="row">
+      <div><label>Click selector / text</label><input id="brClick" placeholder="#submitBtn or button text"></div>
+      <div><label>Type selector</label><input id="brTypeSel" placeholder="#nameInput"></div>
+      <div><label>Type text</label><input id="brTypeText" placeholder="ITACHI"></div>
+    </div>
+    <div class="btnrow">
+      <button onclick="browserClick()">Click</button>
+      <button onclick="browserAction('browser_type',{selector:val('brTypeSel'),text:val('brTypeText')})">Type (verified)</button>
+      <button onclick="browserAction('browser_download',{url:val('brUrl')})">Download URL</button>
+    </div>
+    <h3 style="margin-top:18px">Research with sources</h3>
+    <div class="row"><div style="flex:3"><input id="researchUrl" placeholder="https://… article to research"></div>
+    <div><button class="act" style="width:100%" onclick="researchUrl()">Research &amp; save</button></div></div>
+    <div id="researchOut" style="margin-top:12px"></div>
+    <pre id="browserOut" style="display:none"></pre>
+    <img id="browserShot" class="shot" style="display:none" alt="Browser screenshot">
+  </div>
+</section>
+
+<!-- 11 FILES -->
+<section class="page" id="page-files">
+  <div class="pagehead"><div><h2>File Management</h2>
+  <p>Jailed to the allowed directory — path traversal and symlink escapes are refused. Organisation is plan-only until you confirm.</p></div>
+  <div class="spacer"></div><span id="filesBadge"></span></div>
+  <div class="card">
+    <div class="row">
+      <div style="flex:2"><label>Path (relative)</label><input id="filePath" value="."></div>
+      <div style="flex:2"><label>Search name / text</label><input id="fileQuery" placeholder="venom"></div>
+    </div>
+    <div class="btnrow">
+      <button class="act" onclick="fileAction('list_files',{path:val('filePath')})">List files</button>
+      <button onclick="fileAction('search_files',{query:val('fileQuery')})">Search</button>
+      <button onclick="fileAction('organize_plan',{path:val('filePath')})">Organise plan</button>
+    </div>
+    <div id="fileList" style="margin-top:12px"></div>
+    <pre id="fileOut" style="display:none"></pre>
+  </div>
+</section>
+
+<!-- 12 SYSTEM -->
+<section class="page" id="page-system">
+  <div class="pagehead"><div><h2>System Monitoring</h2>
+  <p>Real backend-machine stats. Laptop stats appear here once the companion is paired and reporting.</p></div>
+  <div class="spacer"></div>
+  <label class="checkline" style="margin:0"><input type="checkbox" id="sysAuto" onchange="systemAuto()"> Auto-refresh 5s</label>
+  <button onclick="loadSystem()">Refresh</button></div>
+  <div class="grid" id="systemCards"><div class="card muted">Loading…</div></div>
+  <div class="card"><h3>Raw status</h3><pre id="systemRaw">loading…</pre></div>
+  <div class="card"><h3>Recent logs</h3><div id="systemLogs"></div></div>
+</section>
+
+<!-- 13 SECURITY -->
+<section class="page" id="page-security">
+  <div class="pagehead"><div><h2>Security Center</h2>
+  <p>Permission categories, emergency stop and the audit log. Destructive actions are denied by default; high-impact needs confirmation.</p></div>
+  <div class="spacer"></div><span id="secBadge"></span></div>
+  <div class="card"><h3>Emergency stop</h3>
+    <p class="muted">Blocks all tool execution, PC task queueing and companion polling immediately.</p>
+    <div class="btnrow"><button class="danger" onclick="setEmergency(true)">Emergency stop ON</button>
+    <button class="act" onclick="setEmergency(false)">Emergency stop OFF</button>
+    <span id="emergencyState"></span></div>
+  </div>
+  <div class="card"><h3>Permission categories — READ / CONTROL / MODIFY / ELEVATED / DESTRUCTIVE</h3>
+    <p class="muted">Deterministic, outside the LLM. READ/CONTROL confirm once per session (no repeated approval for reading, opening apps, normal browsing). ELEVATED always asks explicitly. DESTRUCTIVE is denied unless you set typed confirmation. Terminal tiers map T0→READ, T1→MODIFY, T2→ELEVATED, T3→DESTRUCTIVE (always denied).</p>
+    <div id="permV2List" style="margin-top:10px"></div>
+    <div class="btnrow"><button class="act" onclick="savePolicyV2()">Save category policy</button></div>
+    <div id="sessionGrants" style="margin-top:10px"></div>
+  </div>
+  <div class="card"><h3>Legacy permission categories (synced)</h3><div id="permList" style="margin-top:10px"></div>
+    <div class="btnrow"><button class="act" onclick="savePermissions()">Save permissions</button></div>
+  </div>
+  <div class="card"><h3>Action replay</h3>
+    <p class="muted">Filterable history with per-task step timeline: queued → running → verified / failed / cancelled / dry-run.</p>
+    <div class="row">
+      <div><label>Status filter</label><select id="replayStatus">
+        <option value="">All statuses</option><option>queued</option><option>running</option>
+        <option>done</option><option>failed</option><option>cancelled</option><option>dry_run</option></select></div>
+      <div><label>Log source / text filter</label><input id="replaySource" placeholder="computer, vision, dry-run…"></div>
+      <div><label>&nbsp;</label><button class="act" style="width:100%" onclick="loadReplay()">Load replay</button></div>
+    </div>
+    <div id="replayOut" style="margin-top:12px"></div>
+  </div>
+  <div class="card"><h3>Audit log</h3><div id="auditList" style="margin-top:10px"></div>
+    <div class="btnrow"><button onclick="loadSecurity()">Refresh</button></div></div>
+</section>
+
+
+<!-- STEP 3B CYBER -->
+<section class="page" id="page-cyber">
+  <div class="pagehead"><div><h2>Cybersecurity Engine</h2>
+  <p>Authorized assessment only. Register a target with explicit scope (allowlist host/path/port or local directory); scope is enforced outside the LLM before any network call. Passive by default — active probes need the target's active approval. 13 specialist agents, model-assignable in AI Model Manager.</p></div>
+  <div class="spacer"></div><button onclick="loadCyber()">Refresh</button></div>
+  <div class="card"><h3>Register target</h3>
+    <div class="row">
+      <div><label>Name</label><input id="cyberName" placeholder="my-staging-site"></div>
+      <div><label>Base URL (web)</label><input id="cyberUrl" placeholder="http://127.0.0.1:8080"></div>
+      <div><label>Local path (code)</label><input id="cyberPath" placeholder="/home/user/project"></div>
+    </div>
+    <div class="row">
+      <div><label>Authorization basis (required for non-localhost)</label><input id="cyberAuth" placeholder="own staging / approved client / CTF"></div>
+      <div><label class="checkline"><input type="checkbox" id="cyberActive"> Approve ACTIVE probes (exposed-file checks)</label></div>
+      <div><label>&nbsp;</label><button class="act" style="width:100%" onclick="registerTarget()">Register target</button></div>
+    </div>
+  </div>
+  <div class="card"><h3>Targets</h3><div id="cyberTargets" class="muted">Loading…</div></div>
+  <div class="card"><h3>Findings</h3><div id="cyberFindings" class="muted">Select a target / run a scan.</div></div>
+  <div class="card"><h3>Remediation (approval required)</h3><div id="cyberRemediations" class="muted">—</div></div>
+  <div class="card"><h3>Reports (HTML + PDF)</h3><div id="cyberReports" class="muted">—</div></div>
+  <div class="card"><h3>Specialist agents (13)</h3><div id="cyberAgents" class="muted">Loading…</div></div>
+  <div class="card"><h3>External tools — detect/health/version only, never auto-installed</h3><div id="cyberTools" class="muted">Loading…</div></div>
+</section>
+
+<!-- STEP 3B ORCHESTRATION -->
+<section class="page" id="page-orchestration">
+  <div class="pagehead"><div><h2>Agent Orchestration</h2>
+  <p>Unified manager: personal + cyber agents, delegation pipelines, shared context, queue with parallel caps from resource mode, live progress, cancel / retry / reassign, human approval checkpoints.</p></div>
+  <div class="spacer"></div><button onclick="loadOrchestration()">Refresh</button></div>
+  <div class="card"><h3>Hybrid audit (recon → web/code → verify → approval → report)</h3>
+    <div class="row"><div><label>Target</label><select id="orchTarget"></select></div>
+    <div><label>Mode</label><select id="orchMode"><option value="passive">Passive (default)</option><option value="active">Active (needs target approval)</option></select></div>
+    <div><label>&nbsp;</label><button class="act" style="width:100%" onclick="startHybridAudit()">Start hybrid audit</button></div></div>
+  </div>
+  <div class="card"><h3>Runs / live progress</h3><div id="orchRuns" class="muted">Loading…</div></div>
+  <div class="card"><h3>Agent registry (personal + cyber)</h3><div id="orchAgents" class="muted">Loading…</div></div>
+</section>
+
+<!-- STEP 3B SKILLS -->
+<section class="page" id="page-skills">
+  <div class="pagehead"><div><h2>Skills &amp; Plugins</h2>
+  <p>Declarative, versioned, permission-scoped skills. New skills install <b>disabled with no grants</b>; the broker enforces declared permissions and a file jail. MCP-compatible tools/list + tools/call; external MCP client not implemented yet (honest label).</p></div>
+  <div class="spacer"></div><button onclick="loadSkills()">Refresh</button></div>
+  <div class="card"><h3>Install local package / create custom skill</h3>
+    <div class="row"><div><label>Local package path (dir with skill.json or .json file)</label><input id="skillPkgPath" placeholder="/home/user/my-skill"></div>
+    <div><label>&nbsp;</label><button class="act" style="width:100%" onclick="installSkillPkg()">Install package</button></div></div>
+    <label>Or paste a manifest JSON (declarative only — code/shell refused)</label>
+    <textarea id="skillManifest" rows="6" style="width:100%" placeholder='{"id":"my-skill","name":"My Skill","version":"1.0.0","permissions":[],"tools":[{"name":"shout","operation":"upper"}]}'></textarea>
+    <div class="btnrow"><button class="act" onclick="installSkillManifest()">Install manifest</button>
+    <button onclick="loadMcpTools()">Show MCP tools/list</button></div>
+    <pre id="mcpOut" class="small"></pre>
+  </div>
+  <div class="card"><h3>Installed skills</h3><div id="skillList" class="muted">Loading…</div></div>
+</section>
+
+<!-- 14 SETTINGS -->
+<section class="page" id="page-settings">
+  <div class="pagehead"><div><h2>Settings &amp; Integrations</h2>
+  <p>Real integration state. Green only when configured <i>and</i> verified — never for untested setups.</p></div></div>
+  <div class="card"><h3>Integrations</h3><div id="integrationList" style="margin-top:10px"></div>
+    <div id="calendarEmailState" style="margin-top:10px"></div></div>
+  <div class="card"><h3>Resource mode</h3>
+    <p class="muted">Low gates the browser agent + OCR off and runs one agent/chat at a time. Balanced is the default. Advanced raises parallelism. Caps are enforced by the backend, not just displayed.</p>
+    <div class="row"><div><label>Mode</label><select id="resourceModeSel2" onchange="setResourceMode(this.value)">
+      <option value="low">Low Resource</option><option value="balanced">Balanced</option>
+      <option value="advanced">Advanced</option></select></div></div>
+    <div id="resourceDetail" class="muted" style="margin-top:10px">Loading measured resources…</div>
+  </div>
+  <div class="card"><h3>Doctor — plain-words diagnostics</h3>
+    <p class="muted">Same checks as <span class="mono">python -m app.doctor</span>. No secret values, no paid API calls.</p>
+    <div id="doctorOut" style="margin-top:10px" class="muted">Loading…</div>
+    <div class="btnrow"><button onclick="loadDoctor()">Run doctor again</button></div>
+  </div>
+  <div class="card"><h3>Backend settings</h3><pre id="settingsOut">loading…</pre>
+    <div class="btnrow"><button onclick="loadSettings()">Refresh</button></div>
+    <p class="muted">API keys live in AI Model Manager / Voice Studio (encrypted, masked).
+    Auth token, bind host and Supabase are env-configured — see README. Default bind is
+    127.0.0.1; set VENOM_AUTH_TOKEN before any LAN exposure.</p>
+  </div>
+  <div class="card"><h3>Live background</h3>
+    <p class="muted">Animated crimson-moon scene drawn live on canvas (original
+    artwork, no external image). Saved in this browser.</p>
+    <div class="row">
+      <div><label>Animation</label><select id="bgMode" onchange="applyBgSettings()">
+        <option value="on">On</option><option value="off">Off</option></select></div>
+      <div><label>Intensity</label><select id="bgIntensity" onchange="applyBgSettings()">
+        <option value="dim">Dim</option><option value="normal">Normal</option>
+        <option value="strong">Strong</option></select></div>
+    </div>
+  </div>
+  <div class="card"><h3>Status legend</h3>
+    <div class="legend">
+      <span><i class="dot green"></i>Connected — configured and verified</span>
+      <span><i class="dot yellow"></i>Configuration required — key/setup missing</span>
+      <span><i class="dot red"></i>Disconnected — offline or blocked</span>
+      <span><i class="dot grey"></i>Not tested — configured, never verified</span>
+    </div>
+  </div>
+</section>
+</main>
+<aside id="contextPanel" aria-label="Context panel">
+  <h3>Context</h3><div id="ctxBody"><div class="muted">Loading live context…</div></div>
+  <div class="btnrow"><button onclick="refreshContextPanel()">Refresh</button>
+  <button onclick="toggleContextPanel(false)">Close</button></div>
+</aside>
+</div>
+<div id="paletteOverlay" role="dialog" aria-modal="true" aria-label="Command palette">
+  <div id="palette">
+    <label class="sr-only" for="paletteInput">Search commands, pages and conversations</label>
+    <input id="paletteInput" placeholder="Type a command, page or conversation… (Esc to close)" autocomplete="off">
+    <div id="paletteList" role="listbox" aria-label="Commands"></div>
+  </div>
+</div>
+<div id="tabMenu" role="menu" aria-label="Conversation tab actions"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/static/app.js"></script>
+<script src="/static/shell.js"></script>
+</body>
+</html>

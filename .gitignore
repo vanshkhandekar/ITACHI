@@ -1,0 +1,17 @@
+.venv/
+data/
+__pycache__/
+*.pyc
+.pytest_cache/
+workspace_files/
+.env
+*.env
+release/
+reports/
+screenshots/
+companion-go/dist/
+*.tar.gz
+*.db
+*.db-shm
+*.db-wal
+.secret_key

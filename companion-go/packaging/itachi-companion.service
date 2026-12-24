@@ -1,0 +1,21 @@
+[Unit]
+Description=ITACHI Companion (lightweight, outbound-only)
+After=network-online.target graphical-session.target
+Wants=network-online.target
+
+[Service]
+# Crash recovery: restart on failure with backoff; a clean Quit (exit 0)
+# stays stopped. StartLimit prevents a crash loop from eating resources.
+ExecStart=%h/.local/bin/itachi-companion --headless
+Restart=on-failure
+RestartSec=5
+StartLimitIntervalSec=300
+StartLimitBurst=5
+# Resource guardrails (budgets: idle RSS <=30MB, hard cap 50MB)
+MemoryMax=150M
+CPUQuota=50%
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

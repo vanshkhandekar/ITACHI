@@ -1,0 +1,2299 @@
+// V.E.N.O.M. dashboard v1.1 — every control calls a real API or browser
+// feature, or shows an honest pending/disconnected state. Status dots are
+// driven by real backend state: green only when configured AND verified.
+"use strict";
+const $ = (id) => document.getElementById(id);
+const val = (id) => ($(id) ? $(id).value.trim() : "");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
+  (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let presets = {providers: [], voices: []};
+let providersCache = [], voicesCache = [], agentsCache = [], statusCache = null;
+let authToken = sessionStorage.getItem("venom_token") || "";
+
+async function api(path, opts = {}) {
+  const headers = {"Content-Type": "application/json", ...(opts.headers || {})};
+  if (authToken) headers.Authorization = "Bearer " + authToken;
+  const r = await fetch(path, {...opts, headers});
+  if (r.status === 401) {
+    const t = prompt("ITACHI auth token required:");
+    if (t) { authToken = t; sessionStorage.setItem("venom_token", t); return api(path, opts); }
+  }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || data.error || (path + " → HTTP " + r.status));
+  return data;
+}
+const post = (p, body) => api(p, {method: "POST", body: JSON.stringify(body || {})});
+const put = (p, body) => api(p, {method: "PUT", body: JSON.stringify(body || {})});
+const del = (p) => api(p, {method: "DELETE"});
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  setTimeout(() => t.classList.remove("show"), 3400);
+}
+// Dev/preview only: ?orbstate=listening|speaking|thinking|focus|idle forces
+// the orb state with SIMULATED amplitude so screenshots can show the waves.
+// Normal load (no param) always uses the real state; label says "(preview)".
+const ORB_PREVIEW = new URLSearchParams(location.search).get("orbstate");
+const orbPreviewState = ["listening", "speaking", "thinking", "idle"]
+  .includes(ORB_PREVIEW) ? ORB_PREVIEW : null;
+function setOrb(state, label) {
+  if (orbPreviewState) { state = orbPreviewState;
+    label = (label || state) + " (preview)"; }
+  document.body.dataset.orb = state;
+  if (state !== "listening" && typeof stopMicAnalyser === "function" && !wakeOn)
+    stopMicAnalyser();
+  const labels = {idle: "ITACHI is idle — ready", listening: "Listening…",
+    thinking: "Thinking…", speaking: "Speaking…"};
+  if ($("orbLabel")) $("orbLabel").textContent = label || labels[state] || state;
+  if ($("voiceOrbLabel") && label) $("voiceOrbLabel").textContent = label;
+  const dot = $("orbDot");
+  if (dot) dot.className = "dot " + (state === "idle" ? "green" : state === "thinking" ? "grey" : "yellow");
+}
+const dot = (color, text) => `<span class="badge ${color === "green" ? "ok" : color === "yellow" ? "warn" : color === "red" ? "bad" : ""}"><i class="dot ${color}"></i>${esc(text)}</span>`;
+
+// ---------- navigation ----------
+const pageLoaders = {
+  dashboard: loadDashboard, chat: loadChatMeta, voice: loadVoicePage,
+  agents: loadAgents, models: loadProviders, studio: loadVoices,
+  memory: loadMemory, automation: loadTasks, pc: loadPC,
+  browser: loadBrowser, files: loadFiles, system: loadSystem,
+  security: loadSecurity, settings: loadSettings,
+  focus: loadFocus, vision: loadVision, "computer-use": loadComputerUse,
+  cyber: loadCyber, orchestration: loadOrchestration, skills: loadSkills,
+};
+function showPage(name) {
+  document.body.dataset.page = name;  // live-bg intensity per page
+  document.querySelectorAll("section.page").forEach((s) =>
+    s.classList.toggle("active", s.id === "page-" + name));
+  document.querySelectorAll("nav#tabs button").forEach((b) =>
+    b.classList.toggle("active", b.dataset.page === name));
+  window.scrollTo({top: 0, behavior: "smooth"});
+  (pageLoaders[name] || (() => {}))().catch((e) => toast(e.message));
+}
+
+// ---------- shared state / status logic ----------
+async function refreshStatus() {
+  statusCache = await api("/api/status");
+  return statusCache;
+}
+function providerState(p) {
+  if (!p.enabled) return ["grey", "Disabled"];
+  if (!p.key_count && !/127\.0\.0\.1|localhost/.test(p.base_url)) return ["yellow", "Key required"];
+  if (p.health === "ok") return ["green", "Connected" + (p.last_latency_ms ? ` · ${p.last_latency_ms}ms` : "")];
+  if (p.health === "error") return ["red", "Test failed"];
+  return ["grey", "Not tested"];
+}
+function fishProfile() { return voicesCache.find((v) => v.provider === "fish_audio"); }
+function fishState() {
+  const f = fishProfile();
+  if (!f) return ["yellow", "Fish Audio: no profile — add in Voice Studio"];
+  if (!f.has_key) return ["yellow", "Fish Audio key not configured — BLOCKED"];
+  return ["grey", "Fish Audio configured — not tested yet (Preview/Test in Voice Studio)"];
+}
+function deviceState(d) {
+  if (!d) return ["red", "Laptop not connected"];
+  if (d.last_seen_at && Date.now() / 1000 - d.last_seen_at < 90) return ["green", "Companion online"];
+  return ["red", "Companion offline"];
+}
+async function integrationRows() {
+  const [s, provs, voices, browser] = await Promise.all([
+    refreshStatus(), api("/api/providers"), api("/api/voice/profiles"),
+    api("/api/browser/status").catch(() => ({running: false}))]);
+  providersCache = provs; voicesCache = voices;
+  const tested = provs.filter((p) => p.health === "ok");
+  const rows = [];
+  rows.push(["AI providers", provs.length === 0 ? ["yellow", "None configured — add Groq/Gemini key"]
+    : tested.length ? ["green", `${tested.length} verified · ${provs.length} configured`]
+    : ["grey", `${provs.length} configured — not tested`]]);
+  rows.push(["Fish Audio (one voice API)", fishState()]);
+  const def = voices.find((v) => v.is_default);
+  rows.push(["Default voice", def ? ["grey", `${def.name} (${def.provider})`]
+    : ["yellow", "No default profile — browser voice fallback"]]);
+  rows.push(["Arch companion", s.devices.length ? deviceState(s.devices[0])
+    : ["red", "Laptop not connected — pair in PC Control"]]);
+  rows.push(["Browser agent (Playwright)", browser.running
+    ? ["green", "Chromium running · " + (browser.title || browser.url || "")]
+    : ["grey", "Not launched — open a page in Browser Agent"]]);
+  rows.push(["Supabase memory sync", s.supabase.mode.startsWith("local")
+    ? ["yellow", "Local-only (SUPABASE_URL/KEY not set)"] : ["grey", s.supabase.mode]]);
+  rows.push(["Emergency stop", s.emergency_stop ? ["red", "ON — tools blocked"] : ["green", "OFF"]]);
+  return rows;
+}
+function renderIntegrations(el, rows) {
+  el.innerHTML = "<table>" + rows.map(([name, [color, text]]) =>
+    `<tr><td style="width:240px"><b>${esc(name)}</b></td><td>${dot(color, text)}</td></tr>`).join("") + "</table>";
+}
+
+// ---------- dashboard ----------
+async function loadDashboard() {
+  const s = await refreshStatus();
+  const health = await api("/api/health");
+  $("healthBadge").innerHTML = `<i class="dot green"></i>online v${esc(health.version)}`;
+  $("healthBadge").className = "badge ok";
+  $("dashEmergency").innerHTML = s.emergency_stop ? dot("red", "Emergency stop ON") : "";
+  const sys = s.system;
+  const ramPct = sys.ram_total_mb ? Math.round(100 * (1 - sys.ram_available_mb / sys.ram_total_mb)) : 0;
+  const cards = [
+    ["AI providers", `${s.providers_enabled}/${s.providers_configured}`,
+     s.providers_configured ? "enabled / configured" : "none yet — add a free Groq/Gemini key"],
+    ["Agents", "12", "specialist agents with real tools"],
+    ["Memory entries", s.memory_count, "long-term facts & reports"],
+    ["Pending tasks", s.pending_tasks, "automation queue"],
+    ["Devices", s.devices.length, s.devices.length ? "paired companions" : "laptop not connected"],
+    ["RAM available", sys.ram_available_mb ? Math.round(sys.ram_available_mb / 1024 * 10) / 10 + " GB" : "—",
+     `of ${sys.ram_total_mb ? Math.round(sys.ram_total_mb / 102.4) / 10 : "?"} GB · ${ramPct}% used`],
+    ["Disk free", sys.disk_free_gb + " GB", `of ${sys.disk_total_gb} GB`],
+    ["CPU load (1m)", sys.load_avg_1m != null ? sys.load_avg_1m.toFixed(2) : "—", `${sys.cpu_count} cores · ${esc(sys.platform.split("-")[0])}`],
+  ];
+  $("dashCards").innerHTML = cards.map(([label, num, sub]) =>
+    `<div class="card"><div class="stat-num">${esc(num)}</div>
+     <div class="stat-label">${esc(label)}</div><div class="muted" style="margin-top:5px">${esc(sub)}</div></div>`).join("");
+  renderIntegrations($("dashIntegrations"), await integrationRows());
+  if ($("pillMode")) $("pillMode").innerHTML =
+    `<i class="dot ${s.active_mode === "cyber" ? "yellow" : "green"}"></i>Mode: ${esc(s.active_mode || "personal")}` +
+    (s.active_profile ? ` · ${esc(s.active_profile.name)}` : "") +
+    ` · ${esc(s.resource_mode || "balanced")} resources`;
+  syncModeUi(s.active_mode, s.resource_mode, s.unread_notifications);
+  loadActivity().catch(() => {});
+  await loadHud(s);
+  setOrb(document.body.dataset.orb || "idle");
+}
+function quickCommand(text) { showPage("chat"); $("chatInput").value = text; sendChat(); }
+
+// ---------- chat ----------
+async function loadChatMeta() {
+  const [agents, provs] = await Promise.all([api("/api/agents"), api("/api/providers")]);
+  agentsCache = agents; providersCache = provs;
+  $("chatAgent").innerHTML = agents.map((a) =>
+    `<option value="${a.id}">${esc(a.name)}</option>`).join("");
+  const ok = provs.filter((p) => p.health === "ok");
+  $("chatProviderBadge").innerHTML = provs.length === 0
+    ? dot("yellow", "No AI provider configured — tool commands only")
+    : ok.length ? dot("green", ok[0].name + " · " + ok[0].model_id)
+    : dot("grey", provs.length + " provider(s) — not tested");
+}
+function addMsg(text, who, meta, isErr) {
+  const div = document.createElement("div");
+  div.className = "msg " + who + (isErr ? " err" : "");
+  div.textContent = text;
+  if (meta) { const m = document.createElement("span"); m.className = "meta"; m.textContent = meta; div.appendChild(m); }
+  $("chatLog").appendChild(div);
+  $("chatLog").scrollTop = $("chatLog").scrollHeight;
+  return div;
+}
+async function sendChat(streaming) {
+  const text = val("chatInput"); if (!text) return;
+  $("chatInput").value = "";
+  addMsg(text, "user");
+  setOrb("thinking");
+  try {
+    const routed = await post("/api/orchestrate", {message: text});
+    if (routed.route === "tool") {
+      const r = routed.result || {};
+      const summary = r.title || r.note ||
+        (r.cpu_count ? `CPU ${r.cpu_count} cores · load ${r.load_avg_1m} · RAM available ${r.ram_available_mb} MB · disk free ${r.disk_free_gb} GB` : "") ||
+        (r.entries ? r.entries.map((e) => e.name).join(", ") : "") ||
+        (r.tasks ? r.tasks.map((t) => `${t.title} (${t.status})`).join("\n") || "No tasks" : "") ||
+        (r.matches ? `${r.count} match(es)` : "") || JSON.stringify(r).slice(0, 600);
+      addMsg(summary, "venom", `${routed.agent} agent · ${routed.action}`);
+      setOrb("idle"); return;
+    }
+    if (streaming) {
+      const div = addMsg("", "venom");
+      const resp = await fetch("/api/chat/stream", {method: "POST",
+        headers: {"Content-Type": "application/json",
+                  ...(authToken ? {Authorization: "Bearer " + authToken} : {})},
+        body: JSON.stringify({message: text, agent_id: $("chatAgent").value})});
+      if (!resp.ok) { const d = await resp.json().catch(() => ({}));
+        div.textContent = d.error || "Streaming failed"; div.classList.add("err"); setOrb("idle"); return; }
+      const reader = resp.body.getReader(), dec = new TextDecoder();
+      let buf = "", full = "";
+      for (;;) {
+        const {done, value} = await reader.read(); if (done) break;
+        buf += dec.decode(value, {stream: true});
+        for (const line of buf.split("\n")) {
+          if (!line.startsWith("data:")) continue;
+          const payload = line.slice(5).trim();
+          if (payload === "[DONE]") continue;
+          try { const j = JSON.parse(payload);
+            if (j.chunk) { full += j.chunk; div.textContent = full; }
+            if (j.error) { div.textContent = j.error; div.classList.add("err"); }
+          } catch (e) { /* partial line */ }
+        }
+        buf = buf.slice(buf.lastIndexOf("\n") + 1);
+      }
+      if ($("speakReplies").checked && full) speak(full);
+      setOrb("idle"); return;
+    }
+    const r = await post("/api/chat", {message: text, agent_id: $("chatAgent").value});
+    addMsg(r.reply, "venom", `${r.provider} · ${r.model} · ${r.latency_ms}ms`);
+    if ($("speakReplies").checked) speak(r.reply); else setOrb("idle");
+  } catch (e) {
+    addMsg(e.message, "venom", "setup / error", true);
+    setOrb("idle");
+  }
+}
+
+// ---------- voice (browser STT/TTS + wake word + barge-in) ----------
+let recognition = null, wakeOn = false, listening = false;
+function speak(text) {
+  if (!("speechSynthesis" in window)) { toast("Browser TTS not supported here"); return; }
+  stopSpeaking();
+  const u = new SpeechSynthesisUtterance(text.slice(0, 600));
+  const def = voicesCache.find((v) => v.is_default);
+  u.lang = def && def.language !== "en" ? "hi-IN" : "en-US";
+  u.rate = def ? def.speed : 1;
+  // speechSynthesis exposes no audio stream, so speaking waves use a
+  // synthetic envelope + a pulse on every word-boundary event (honest:
+  // not real amplitude). Server TTS below uses a real AnalyserNode.
+  u.onstart = () => setOrb("speaking", "Speaking… (tap Interrupt to barge in)");
+  u.onboundary = () => { orbState.wordPulse = 1; };
+  u.onend = () => setOrb("idle");
+  u.onerror = () => setOrb("idle");
+  speechSynthesis.speak(u);
+}
+function stopSpeaking() {
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  const a = $("ttsAudio"); if (a) a.pause();
+  const b = $("studioAudio"); if (b) b.pause();
+  setOrb("idle");
+}
+function makeRecognition(continuous, onText) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { toast("Speech recognition not supported in this browser — type instead"); return null; }
+  const rec = new SR();
+  rec.lang = "hi-IN"; rec.continuous = continuous; rec.interimResults = false;
+  rec.onresult = (ev) => {
+    const text = [...ev.results].slice(ev.resultIndex)
+      .map((r) => r[0].transcript).join(" ").trim();
+    if (text) onText(text);
+  };
+  rec.onerror = (e) => { $("voiceStatus").textContent = "Mic: " + e.error; setOrb("idle"); };
+  rec.onend = () => { listening = false; if (wakeOn) { try { rec.start(); listening = true; } catch (e) {} } };
+  return rec;
+}
+function toggleMic() {
+  if (listening && recognition) { recognition.stop(); setOrb("idle"); return; }
+  stopSpeaking();  // barge-in: speaking stops when user starts talking
+  recognition = makeRecognition(false, (text) => {
+    $("voiceTranscript").textContent = "You said: " + text;
+    showPage("chat"); $("chatInput").value = text; sendChat();
+  });
+  if (!recognition) return;
+  startMicAnalyser();  // real mic amplitude for waves (synthetic if denied)
+  setOrb("listening", "Listening… speak now");
+  recognition.start(); listening = true;
+}
+function toggleWake() {
+  wakeOn = !wakeOn;
+  $("wakeBtn").textContent = "Hey Itachi: " + (wakeOn ? "ON" : "OFF");
+  if ($("wakeBtn2")) $("wakeBtn2").textContent = "Hey Itachi: " + (wakeOn ? "ON" : "OFF");
+  if ($("wakeBtnHud")) $("wakeBtnHud").textContent = "Hey Itachi: " + (wakeOn ? "ON" : "OFF");
+  if (!wakeOn) { if (recognition) recognition.stop(); setOrb("idle"); return; }
+  recognition = makeRecognition(true, (text) => {
+    $("voiceTranscript").textContent = "Heard: " + text;
+    const m = text.toLowerCase().match(/hey (?:itachi|venom)[,. ]*(.*)/);
+    if (m) {
+      stopSpeaking();
+      const cmd = (m[1] || "").trim();
+      if (cmd) { showPage("chat"); $("chatInput").value = cmd; sendChat(); }
+      else { setOrb("listening", "Yes? Boliye…"); speak("Yes, boliye."); }
+    }
+  });
+  if (!recognition) { wakeOn = false; return; }
+  startMicAnalyser();
+  setOrb("listening", "Wake word on — say “Hey Itachi …”");
+  recognition.start(); listening = true;
+}
+async function micTest() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    const analyser = attachMicStream(stream);  // shared with orb waves
+    const data = new Uint8Array(analyser.frequencyBinCount); let ticks = 0;
+    setOrb("listening", "Mic test — boliye");
+    const iv = setInterval(() => {
+      analyser.getByteTimeDomainData(data);
+      const level = Math.max(...data.map((x) => Math.abs(x - 128)));
+      $("micLevel").textContent = "mic level " + "█".repeat(Math.min(20, level >> 2)) + " " + level;
+      if (++ticks > 50) { clearInterval(iv); stopMicAnalyser();
+        $("micLevel").textContent = "mic test done"; setOrb("idle"); }
+    }, 100);
+  } catch (e) { $("micLevel").textContent = "mic blocked: " + e.message; }
+}
+async function loadVoicePage() {
+  voicesCache = await api("/api/voice/profiles");
+  $("voiceFishBadge").innerHTML = dot(...fishState());
+  const def = voicesCache.find((v) => v.is_default);
+  $("voiceActive").innerHTML = def
+    ? `<b>${esc(def.name)}</b> · ${esc(def.provider)} · ${esc(def.voice_name || "(default voice)")} · ${esc(def.language)} · speed ${def.speed}<br>` +
+      dot(def.has_key ? "grey" : "yellow", def.has_key ? "Key saved (masked) — preview to verify" : "No key — local/browser fallback")
+    : `<b>Browser voice</b> (fallback)<br>` + dot("yellow", "No default profile — add Fish Audio in Voice Studio");
+}
+function previewBrowser() { speak(val("previewText") || "Hello, I am ITACHI."); }
+async function previewServer(profileId) {
+  setOrb("thinking", "Synthesising…");
+  try {
+    const url = profileId ? `/api/voice/profiles/${profileId}/preview` : "/api/voice/tts";
+    const r = await fetch(url, {method: "POST",
+      headers: {"Content-Type": "application/json",
+                ...(authToken ? {Authorization: "Bearer " + authToken} : {})},
+      body: JSON.stringify({text: val("previewText") || "Hello, I am ITACHI.",
+        profile_id: profileId || null, language: $("vpLang") ? $("vpLang").value : "en",
+        speed: $("vpSpeed") ? +$("vpSpeed").value : 1})});
+    if (!r.ok) { const d = await r.json().catch(() => ({}));
+      throw new Error(d.error || d.detail || ("HTTP " + r.status)); }
+    const engine = r.headers.get("x-itachi-tts-engine") || "server";
+    const blobUrl = URL.createObjectURL(await r.blob());
+    for (const id of ["ttsAudio", "studioAudio"]) {
+      const a = $(id); if (a) { a.src = blobUrl; }
+    }
+    const target = document.querySelector("section.page.active audio") || $("studioAudio");
+    attachTtsAnalyser(target);  // real TTS amplitude drives speaking waves
+    setOrb("speaking", "Speaking via " + engine);
+    target.play();
+    target.onended = () => setOrb("idle");
+    toast("TTS engine: " + engine);
+  } catch (e) { setOrb("idle"); toast("Server TTS: " + e.message); }
+}
+const previewProfile = (id) => previewServer(id);
+
+// ---------- agents ----------
+async function loadAgents() {
+  [agentsCache, providersCache, voicesCache] = await Promise.all(
+    [api("/api/agents"), api("/api/providers"), api("/api/voice/profiles")]);
+  $("agentList").innerHTML = agentsCache.map((a) => `
+    <div class="card agentcard"><h3><i class="dot ${a.enabled ? "green" : "grey"}"></i>${esc(a.name)}</h3>
+    <div class="muted">${esc(a.instructions)}</div>
+    <div class="toolchips">${a.tools.map((t) => `<span>${esc(t)}</span>`).join("")}</div>
+    <label>Model provider</label><select id="ag-prov-${a.id}">
+      <option value="">(primary / fallback chain)</option>
+      ${providersCache.map((p) => `<option value="${p.id}" ${p.id === a.provider_id ? "selected" : ""}>${esc(p.name)} · ${esc(p.model_id)}</option>`).join("")}
+    </select>
+    <label>Model ID override (blank = provider's model)</label>
+    <input id="ag-model-${a.id}" value="${esc(a.model_id || "")}" placeholder="e.g. openai/gpt-oss-20b">
+    <label>Fish voice profile</label><select id="ag-voice-${a.id}">
+      <option value="">(default voice)</option>
+      ${voicesCache.map((v) => `<option value="${v.id}" ${v.id === a.voice_profile_id ? "selected" : ""}>${esc(v.name)} · ${esc(v.provider)}</option>`).join("")}
+    </select>
+    <label>Instructions</label><textarea id="ag-inst-${a.id}" rows="2">${esc(a.instructions)}</textarea>
+    <div class="btnrow">
+      <button class="act" onclick="saveAgent('${a.id}')">Save</button>
+      <button onclick="toggleAgent('${a.id}', ${a.enabled ? "false" : "true"})">${a.enabled ? "Disable" : "Enable"}</button>
+      <button onclick="runAgentTool('${a.id}')">Run first tool</button>
+    </div>
+    <pre id="ag-out-${a.id}" style="display:none"></pre></div>`).join("");
+}
+async function saveAgent(id) {
+  await put("/api/agents/" + id, {
+    provider_id: $("ag-prov-" + id).value || null,
+    model_id: $("ag-model-" + id).value.trim(),
+    voice_profile_id: $("ag-voice-" + id).value || null,
+    instructions: $("ag-inst-" + id).value});
+  toast("Agent saved — model and voice are independent");
+}
+async function toggleAgent(id, on) { await put("/api/agents/" + id, {enabled: !!on}); loadAgents(); }
+async function runAgentTool(id) {
+  const a = agentsCache.find((x) => x.id === id);
+  const out = $("ag-out-" + id); out.style.display = "block"; out.textContent = "running…";
+  try {
+    const r = await post(`/api/agents/${id}/action`, {action: a.tools[0], params: {}});
+    out.textContent = JSON.stringify(r.result, null, 2).slice(0, 1500);
+  } catch (e) { out.textContent = e.message; }
+}
+
+// ---------- model manager ----------
+function applyPreset() {
+  const p = presets.providers.find((x) => x.key === $("provPreset").value);
+  if (!p) return;
+  $("provName").value = p.name; $("provKind").value = p.kind;
+  $("provBase").value = p.base_url; $("provModel").value = p.default_model;
+  $("provPresetNotes").textContent = p.notes + (p.needs_key ? " API key required." : " No key needed (local).");
+}
+async function addProvider() {
+  try {
+    await post("/api/providers", {name: val("provName"), kind: $("provKind").value,
+      base_url: val("provBase"), model_id: val("provModel"), api_key: $("provKey").value,
+      temperature: +$("provTemp").value, max_tokens: +$("provTokens").value,
+      fallback_order: +$("provOrder").value, is_primary: $("provPrimary").checked,
+      enabled: $("provEnabled").checked});
+    $("provKey").value = "";
+    toast("Provider saved — voice settings untouched. Now run Self-test.");
+    loadProviders();
+  } catch (e) { toast(e.message); }
+}
+async function loadProviders() {
+  providersCache = await api("/api/providers");
+  loadGateway().catch((e) => { const g = $("gatewayProfiles"); if (g) g.textContent = e.message; });
+  $("providerList").innerHTML = providersCache.length ? providersCache.map((p) => `
+    <div class="card"><h3>${esc(p.name)} ${p.is_primary ? '<span class="badge ok">primary</span>' : ""}
+      ${dot(...providerState(p))}</h3>
+    <div class="muted">${esc(p.kind)} · ${esc(p.base_url)} · model <b>${esc(p.model_id || "(none)")}</b>
+      · fallback #${p.fallback_order} · temp ${p.temperature}
+      ${p.last_error ? `<br><span style="color:#ff8b96">Last error: ${esc(p.last_error)}</span>` : ""}</div>
+    <div class="muted" style="margin-top:6px">Keys: ${p.keys.length
+      ? p.keys.map((k) => `${esc(k.label || "key")} ${esc(k.masked)}
+          <button class="danger" style="padding:2px 8px" onclick="deleteKey('${p.id}','${k.id}')">×</button>`).join(" · ")
+      : "none saved"}</div>
+    <div class="row"><div><input id="key-${p.id}" type="password" placeholder="Add another API key (rotation)"></div>
+      <div><input id="model-${p.id}" value="${esc(p.model_id)}" placeholder="Model ID"></div>
+      <div><label>Scope</label><select id="scope-${p.id}">
+        ${["both", "personal", "cyber"].map((sc) =>
+          `<option value="${sc}" ${sc === (p.scope || "both") ? "selected" : ""}>${sc}</option>`).join("")}
+      </select></div>
+      <div><label class="checkline"><input type="checkbox" id="share-${p.id}" ${p.data_sharing !== 0 ? "checked" : ""}>
+        Data sharing (may receive memory/custom instructions)</label></div></div>
+    <div class="btnrow">
+      <button class="act" onclick="testProvider('${p.id}','self-test')">Self-test</button>
+      <button onclick="testProvider('${p.id}','test-connection')">Test connection</button>
+      <button onclick="testProvider('${p.id}','test-model')">Test model</button>
+      <button onclick="fetchModels('${p.id}')">Fetch models</button>
+      <button onclick="addKey('${p.id}')">Add key</button>
+      <button onclick="saveModel('${p.id}')">Save model</button>
+      <button onclick="saveProviderRouting('${p.id}')">Save scope/sharing</button>
+      <button onclick="makePrimary('${p.id}')">Make primary</button>
+      <button onclick="toggleProvider('${p.id}', ${p.enabled ? "false" : "true"})">${p.enabled ? "Disable" : "Enable"}</button>
+      <button class="danger" onclick="deleteProvider('${p.id}')">Delete</button>
+    </div>
+    <pre id="prov-out-${p.id}" style="display:none"></pre></div>`).join("")
+    : `<div class="empty"><b>No AI provider configured.</b><br>
+       Add Groq or Gemini above with a free key, then press Self-test.
+       Tool commands and browser voice work without a provider.</div>`;
+}
+async function providerBody(id, patch) {
+  const p = providersCache.find((x) => x.id === id);
+  await put("/api/providers/" + id, {name: p.name, kind: p.kind, base_url: p.base_url,
+    model_id: p.model_id, enabled: !!p.enabled, is_primary: !!p.is_primary,
+    fallback_order: p.fallback_order, temperature: p.temperature,
+    max_tokens: p.max_tokens, timeout_s: p.timeout_s, retries: p.retries,
+    scope: p.scope || "both", data_sharing: p.data_sharing !== 0, ...patch});
+}
+async function saveModel(id) {
+  await providerBody(id, {model_id: val("model-" + id)});
+  toast("Model saved — voice untouched"); loadProviders();
+}
+async function addKey(id) {
+  const v = $("key-" + id).value.trim(); if (!v) return toast("Paste a key first");
+  await post(`/api/providers/${id}/keys`, {api_key: v}); toast("Key added (masked)"); loadProviders();
+}
+async function deleteKey(id, kid) { await del(`/api/providers/${id}/keys/${kid}`); loadProviders(); }
+async function toggleProvider(id, on) { await providerBody(id, {enabled: !!on}); loadProviders(); }
+async function makePrimary(id) { await providerBody(id, {is_primary: true}); loadProviders(); }
+async function deleteProvider(id) {
+  if (confirm("Delete this provider and its keys?")) { await del("/api/providers/" + id); loadProviders(); }
+}
+async function testProvider(id, kind) {
+  const out = $("prov-out-" + id); out.style.display = "block"; out.textContent = "testing (real API call)…";
+  setOrb("thinking");
+  try { out.textContent = JSON.stringify(await post(`/api/providers/${id}/${kind}`), null, 2); }
+  catch (e) { out.textContent = e.message; }
+  setOrb("idle");
+  const keep = out.textContent;
+  await loadProviders();
+  const o = $("prov-out-" + id);
+  if (o) { o.style.display = "block"; o.textContent = keep; }
+}
+async function fetchModels(id) {
+  const out = $("prov-out-" + id); out.style.display = "block"; out.textContent = "fetching…";
+  try { const r = await api(`/api/providers/${id}/models`);
+    out.textContent = r.models.slice(0, 60).join("\n") || "(no models returned)";
+  } catch (e) { out.textContent = e.message; }
+}
+
+// ---------- voice studio ----------
+async function addVoiceProfile() {
+  // Voice = ek hi API: Fish Audio. Profiles = alag Fish voices (reference_id)
+  // + speed/language, ek hi Fish key ke under.
+  try {
+    await post("/api/voice/profiles", {name: val("vpName") || "ITACHI Fish",
+      provider: "fish_audio", voice_name: val("vpVoice"),
+      language: $("vpLang").value, speed: +$("vpSpeed").value, pitch: 1,
+      stability: 0.5, emotion: val("vpEmotion"), endpoint: "",
+      api_key: $("vpKey").value, is_default: $("vpDefault").checked,
+      stt_provider: "browser", extra: {model_id: $("vpModel").value}});
+    $("vpKey").value = "";
+    toast("Fish voice profile saved — model settings untouched");
+    loadVoices();
+  } catch (e) { toast(e.message); }
+}
+async function loadVoices() {
+  voicesCache = await api("/api/voice/profiles");
+  $("studioFishBadge").innerHTML = dot(...fishState());
+  $("voiceList").innerHTML = voicesCache.length ? voicesCache.map((v) => `
+    <div class="card"><h3>${esc(v.name)} ${v.is_default ? '<span class="badge ok">default</span>' : ""}
+      <span class="badge ok">Fish Audio</span>
+      ${dot(v.has_key ? "grey" : "yellow",
+            v.has_key ? "Key saved " + v.masked : "Fish key required — browser fallback active")}</h3>
+    <div class="muted">reference_id ${esc(v.voice_name || "(default)")} · ${esc(v.language)}
+      · speed ${v.speed} · STT browser</div>
+    <div class="btnrow">
+      <button class="act" onclick="previewProfile('${v.id}')">Preview (real synthesis)</button>
+      <button onclick="voiceTest('${v.id}')">Test connection</button>
+      <button onclick="voiceVoices('${v.id}')">Voices</button>
+      <button onclick="makeDefaultVoice('${v.id}')">Make default</button>
+      <button class="danger" onclick="deleteVoice('${v.id}')">Delete</button>
+    </div>
+    <pre id="voice-out-${v.id}" style="display:none"></pre></div>`).join("")
+    : `<div class="empty"><b>No voice profiles yet.</b><br>
+       Upar Fish Audio profile banao: ek Fish key dalo, reference_id set karo, Default mark karo.
+       Tab tak browser voice fallback chalegi.</div>`;
+}
+async function makeDefaultVoice(id) {
+  const v = voicesCache.find((x) => x.id === id);
+  let extra = {}; try { extra = JSON.parse(v.extra || "{}"); } catch (e) {}
+  await put("/api/voice/profiles/" + id, {...v, extra, is_default: true, api_key: ""});
+  loadVoices();
+}
+async function deleteVoice(id) { await del("/api/voice/profiles/" + id); loadVoices(); }
+async function voiceTest(id) {
+  const out = $("voice-out-" + id); out.style.display = "block"; out.textContent = "testing (real API call)…";
+  try { out.textContent = JSON.stringify(await post(`/api/voice/profiles/${id}/test-connection`), null, 2); }
+  catch (e) { out.textContent = e.message; }
+}
+async function voiceVoices(id) {
+  const out = $("voice-out-" + id); out.style.display = "block"; out.textContent = "fetching voices…";
+  try { const r = await api(`/api/voice/profiles/${id}/voices`);
+    out.textContent = (r.voices || []).slice(0, 50).map((v) => v.id + "  " + v.name).join("\n")
+      || JSON.stringify(r, null, 2);
+  } catch (e) { out.textContent = e.message; }
+}
+
+// ---------- memory ----------
+let memoryCache = [];
+async function loadMemory() {
+  loadMemoryControls().catch((e) => toast(e.message));
+  const q = val("memSearch");
+  const [items, health] = await Promise.all([
+    api("/api/memory" + (q ? "?q=" + encodeURIComponent(q) : "")), api("/api/health")]);
+  $("supaBadge").innerHTML = health.supabase.mode.startsWith("local")
+    ? dot("yellow", "Supabase: local-only") : dot("grey", "Supabase: " + health.supabase.mode);
+  memoryCache = items;
+  $("memoryList").innerHTML = items.length ? "<table><tr><th>Title</th><th>Kind</th><th>Content</th><th></th></tr>" +
+    items.map((m) => `<tr><td><b>${esc(m.title)}</b>${m.pinned ? ' <span class="badge ok">pinned</span>' : ""}
+      <br><span class="small">${esc(m.tags)} · source ${esc(m.source || "manual")}${m.expires_at ? " · expires " + new Date(m.expires_at * 1000).toLocaleDateString() : ""}</span></td>
+      <td>${esc(m.kind)}</td><td>${esc((m.content || "").slice(0, 220))}</td>
+      <td><button onclick="editMemory('${m.id}')">Edit</button>
+      <button onclick="togglePinMemory('${m.id}')">${m.pinned ? "Unpin" : "Pin"}</button>
+      <button class="danger" onclick="deleteMemory('${m.id}')">Delete</button></td></tr>`).join("") + "</table>"
+    : `<div class="empty"><b>No memory yet.</b><br>Say "remember: …" in chat or add one above.</div>`;
+}
+async function addMemory() {
+  await post("/api/memory", {title: val("memTitle"), content: val("memContent"),
+    kind: $("memKind").value, tags: val("memTags")});
+  toast("Memory saved"); loadMemory();
+}
+async function deleteMemory(id) { await del("/api/memory/" + id); loadMemory(); }
+async function exportMemory() {
+  const data = await api("/api/memory/export");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type: "application/json"}));
+  a.download = "venom-memory.json"; a.click();
+}
+async function syncSupabase() {
+  try { toast(JSON.stringify(await post("/api/memory/sync-supabase"))); }
+  catch (e) { toast(e.message); }
+}
+
+// ---------- automation ----------
+async function loadTasks() {
+  const [tasks, notifs, lists] = await Promise.all([
+    api("/api/tasks"), api("/api/notifications"), api("/api/task-lists")]);
+  syncModeUi(null, null, notifs.unread);
+  $("notifList").innerHTML = notifs.notifications.length
+    ? notifs.notifications.map((n) => `<div style="padding:6px 0;border-bottom:1px solid var(--border)">
+        ${dot(n.status === "unread" ? "yellow" : "grey", n.status)}
+        <b>${esc(n.title)}</b> <span class="muted">${esc(n.body)}</span>
+        <span class="small">${new Date(n.created_at * 1000).toLocaleString()}</span>
+        ${n.status === "unread" ? `<button onclick="notifAction('${n.id}','read')">Read</button>
+        <button onclick="notifAction('${n.id}','dismiss')">Dismiss</button>` : ""}
+      </div>`).join("")
+    : '<div class="muted">No notifications yet — due reminders land here.</div>';
+  const listSummary = lists.lists.map((l) =>
+    `${esc(l.list_name)}: ${l.pending} pending / ${l.total}`).join(" · ");
+  $("taskList").innerHTML = (listSummary ? `<div class="card muted">Lists — ${listSummary}</div>` : "") +
+    (tasks.length ? tasks.map((t) => `
+    <div class="card"><h3>${esc(t.title)} ${dot(t.status === "done" ? "green" : ["cancelled","dry_run"].includes(t.status) ? "grey" : "yellow", t.status)}</h3>
+    <div class="muted">${esc(t.action)} · list ${esc(t.list_name || "Inbox")} · priority ${esc(t.priority || "normal")}
+      · due ${t.due_at ? new Date(t.due_at * 1000).toLocaleString() : "—"}
+      ${t.interval_minutes ? "· every " + t.interval_minutes + " min" : ""} · ran ${t.run_count}×
+      ${t.last_result ? "<br>Last: " + esc(t.last_result) : ""}</div>
+    <div class="btnrow">
+      ${t.status === "pending" ? `<button onclick="snoozeTask('${t.id}')">Snooze 1h</button>
+      <button onclick="completeTask('${t.id}')">Complete</button>
+      <button onclick="cancelTaskUi('${t.id}')">Cancel</button>` : ""}
+      <button class="danger" onclick="deleteTask('${t.id}')">Delete</button></div></div>`).join("")
+    : `<div class="empty"><b>No tasks yet.</b><br>Create a reminder or a recurring system report above.</div>`);
+}
+async function addTask() {
+  const interval = +$("taskInterval").value;
+  await post("/api/tasks", {title: val("taskTitle"), action: $("taskAction").value,
+    due_at: Date.now() / 1000 + (+$("taskDue").value) * 60,
+    interval_minutes: interval > 0 ? interval : null,
+    list_name: val("taskListName"), priority: $("taskPriority").value});
+  toast("Task created"); loadTasks();
+}
+async function deleteTask(id) { await del("/api/tasks/" + id); loadTasks(); }
+async function runDue() {
+  const r = await post("/api/tasks/run-due");
+  toast("Ran " + r.ran.length + " due task(s)"); loadTasks();
+}
+
+// ---------- PC control ----------
+async function loadPC() {
+  const [devices, tasks, perms] = await Promise.all([
+    api("/api/devices"), api("/api/device-tasks"), api("/api/permissions")]);
+  $("pcBadge").innerHTML = devices.length ? dot(...deviceState(devices[0]))
+    : dot("red", "Laptop not connected");
+  $("pcState").innerHTML = devices.length ? "" :
+    `<div class="empty"><b>Laptop not connected.</b><br>
+     Pair a device below, then run the companion on your Arch laptop when you choose.
+     Until then PC actions queue safely and nothing runs on the laptop.</div>`;
+  $("dtDevice").innerHTML = devices.map((d) =>
+    `<option value="${d.id}">${esc(d.name)}</option>`).join("") || '<option value="">(no device paired)</option>';
+  $("dtAction").innerHTML = Object.keys(perms.device_actions).map((a) =>
+    `<option value="${a}">${a} (${perms.device_actions[a]})</option>`).join("");
+  $("deviceList").innerHTML = devices.length ? "<table><tr><th>Name</th><th>Platform</th><th>Status</th><th>Last seen</th><th></th></tr>" +
+    devices.map((d) => `<tr><td><b>${esc(d.name)}</b></td><td>${esc(d.platform)}</td>
+      <td>${dot(...deviceState(d))}</td>
+      <td>${d.last_seen_at ? new Date(d.last_seen_at * 1000).toLocaleTimeString() : "never"}</td>
+      <td><button class="danger" onclick="deleteDevice('${d.id}')">Remove</button></td></tr>`).join("") + "</table>"
+    : '<div class="muted">No devices paired.</div>';
+  $("deviceTaskList").innerHTML = tasks.length ? "<table><tr><th>Action</th><th>Status</th><th>Result</th><th></th></tr>" +
+    tasks.slice(0, 20).map((t) => `<tr><td>${esc(t.action)}</td>
+      <td>${dot(t.status === "done" ? "green" : t.status === "failed" ? "red" : ["cancelled","dry_run"].includes(t.status) ? "grey" : "yellow", t.status)}</td>
+      <td class="mono">${esc((t.result || "").slice(0, 160))}</td>
+      <td>${["queued", "running"].includes(t.status)
+        ? `<button onclick="cancelDeviceTask('${t.id}')">Cancel</button>` : ""}</td></tr>`).join("") + "</table>"
+    : '<div class="muted">No PC tasks yet.</div>';
+}
+async function pairDevice() {
+  const r = await post("/api/devices", {name: val("devName") || "Arch Laptop",
+    platform: val("devPlatform")});
+  const out = $("pairOut"); out.style.display = "block";
+  out.textContent = "Pairing token (shown once — copy now):\n" + r.pairing_token +
+    "\n\nOn the laptop:\npython3 companion/venom_companion.py --server " +
+    location.origin + " --token " + r.pairing_token;
+  loadPC();
+}
+async function deleteDevice(id) { await del("/api/devices/" + id); loadPC(); }
+async function queueDeviceTask() {
+  try {
+    const params = JSON.parse(val("dtParams") || "{}");
+    const dry = $("dtDryRun") && $("dtDryRun").checked;
+    const t = await post("/api/device-tasks", {device_id: $("dtDevice").value,
+      action: $("dtAction").value, params, confirmed: $("dtConfirmed").checked,
+      dry_run: !!dry});
+    toast(dry ? "Dry-run plan ready — nothing executed: " +
+          ((t.plan || {}).verification || t.action)
+        : "Queued: " + t.action + " (" + t.status + ")"); loadPC();
+  } catch (e) { toast(e.message); }
+}
+async function cancelDeviceTask(id) { await post(`/api/device-tasks/${id}/cancel`); loadPC(); }
+
+// ---------- browser agent ----------
+async function loadBrowser() {
+  const s = await api("/api/browser/status").catch(() => ({running: false}));
+  $("browserBadge").innerHTML = s.running
+    ? dot("green", "Chromium running · " + (s.title || s.url || ""))
+    : dot("grey", "Not launched");
+}
+async function browserAction(action, params, confirmed) {
+  const out = $("browserOut"); out.style.display = "block"; out.textContent = "running " + action + "…";
+  setOrb("thinking");
+  try {
+    const r = await post("/api/agents/browser/action",
+      {action, params, confirmed: !!confirmed});
+    out.textContent = JSON.stringify(r.result, null, 2).slice(0, 2500);
+    if (r.result && r.result.saved && r.result.saved.endsWith(".png")) {
+      const rel = r.result.saved.split("/").slice(-2).join("/");
+      const img = $("browserShot");
+      img.src = "/api/files/raw?path=" + encodeURIComponent(rel);
+      img.style.display = "block";
+    }
+  } catch (e) { out.textContent = e.message; }
+  setOrb("idle"); loadBrowser();
+}
+function browserClick() {
+  const v = val("brClick");
+  browserAction("browser_click", v.startsWith("#") || v.startsWith(".") || v.includes("[")
+    ? {selector: v} : {text: v});
+}
+
+// ---------- files ----------
+async function loadFiles() {
+  const s = await refreshStatus();
+  $("filesBadge").innerHTML = dot("green", "Jailed: " + s.allowed_dir);
+  fileAction("list_files", {path: "."});
+}
+async function fileAction(action, params) {
+  try {
+    const r = await post("/api/agents/files/action", {action, params});
+    const res = r.result;
+    if (res.entries) {
+      $("fileList").innerHTML = "<table><tr><th>Name</th><th>Type</th><th>Size</th><th></th></tr>" +
+        res.entries.map((e) => `<tr><td>${esc(e.name)}</td><td>${esc(e.type)}</td>
+          <td>${e.size_bytes ?? "—"}</td>
+          <td>${e.type === "file" ? `<button onclick="readFile('${esc(e.name)}')">Read</button>` : ""}</td></tr>`).join("") +
+        "</table>";
+      $("fileOut").style.display = "none";
+    } else {
+      $("fileOut").style.display = "block";
+      $("fileOut").textContent = JSON.stringify(res, null, 2).slice(0, 3000);
+    }
+  } catch (e) { toast(e.message); }
+}
+async function readFile(name) {
+  const r = await post("/api/agents/coding/action",
+    {action: "read_file", params: {path: name}});
+  $("fileOut").style.display = "block";
+  $("fileOut").textContent = r.result.content || JSON.stringify(r.result);
+}
+
+// ---------- system ----------
+let sysTimer = null;
+function systemAuto() {
+  clearInterval(sysTimer);
+  if ($("sysAuto").checked) sysTimer = setInterval(loadSystem, 5000);
+}
+async function loadSystem() {
+  const s = await refreshStatus();
+  const sys = s.system;
+  const ramUsed = sys.ram_total_mb ? Math.round(100 * (1 - sys.ram_available_mb / sys.ram_total_mb)) : 0;
+  const diskUsed = Math.round(100 * (1 - sys.disk_free_gb / sys.disk_total_gb));
+  $("systemCards").innerHTML = `
+    <div class="card"><div class="stat-label">RAM used</div><div class="stat-num">${ramUsed}%</div>
+      <div class="progress" style="margin-top:10px"><i style="width:${ramUsed}%"></i></div>
+      <div class="muted" style="margin-top:6px">${sys.ram_available_mb} MB available / ${sys.ram_total_mb} MB</div></div>
+    <div class="card"><div class="stat-label">Disk used</div><div class="stat-num">${diskUsed}%</div>
+      <div class="progress purple" style="margin-top:10px"><i style="width:${diskUsed}%"></i></div>
+      <div class="muted" style="margin-top:6px">${sys.disk_free_gb} GB free / ${sys.disk_total_gb} GB</div></div>
+    <div class="card"><div class="stat-label">CPU</div><div class="stat-num">${sys.cpu_count} cores</div>
+      <div class="muted" style="margin-top:6px">load (1m) ${sys.load_avg_1m ?? "—"} · Python ${esc(sys.python)}</div></div>
+    <div class="card"><div class="stat-label">Platform</div><div style="font-size:16px;font-weight:650;margin-top:6px">${esc(sys.platform)}</div>
+      <div class="muted" style="margin-top:6px">Backend machine (laptop stats need companion)</div></div>`;
+  $("systemRaw").textContent = JSON.stringify(s, null, 2);
+  const logs = await api("/api/logs?limit=15");
+  $("systemLogs").innerHTML = logsTable(logs);
+}
+function logsTable(logs) {
+  return logs.length ? "<table><tr><th>Time</th><th>Level</th><th>Source</th><th>Message</th></tr>" +
+    logs.map((l) => `<tr><td>${new Date(l.created_at * 1000).toLocaleTimeString()}</td>
+      <td>${dot(l.level === "error" ? "red" : l.level === "warn" ? "yellow" : "green", l.level)}</td>
+      <td>${esc(l.source)}</td><td>${esc(l.message)}</td></tr>`).join("") + "</table>"
+    : '<div class="muted">No logs yet.</div>';
+}
+
+// ---------- security ----------
+async function loadSecurity() {
+  const [perms, logs] = await Promise.all([api("/api/permissions"), api("/api/logs?limit=50")]);
+  $("secBadge").innerHTML = perms.emergency_stop
+    ? dot("red", "Emergency stop ON") : dot("green", "Normal operation");
+  $("emergencyState").innerHTML = perms.emergency_stop
+    ? dot("red", "ON — tools blocked") : dot("green", "OFF");
+  $("permList").innerHTML = "<table><tr><th>Category</th><th>Rule</th></tr>" +
+    Object.entries(perms.permissions).map(([cat, rule]) => `<tr><td><b>${esc(cat)}</b></td>
+      <td><select id="perm-${cat}" style="width:170px">
+        ${["auto", "confirm", "deny"].map((r) =>
+          `<option ${r === rule ? "selected" : ""}>${r}</option>`).join("")}
+      </select></td></tr>`).join("") + "</table>";
+  $("auditList").innerHTML = logsTable(logs);
+  $("permV2List").innerHTML = "<table><tr><th>Category</th><th>Policy</th><th>Meaning</th></tr>" +
+    [["READ", "Inspection — files, screenshot, system stats"],
+     ["CONTROL", "Normal operations — open app, browsing, media, input"],
+     ["MODIFY", "File/workspace changes — write, edit, move, delete-to-trash"],
+     ["ELEVATED", "Admin-level — Wi-Fi/Bluetooth toggle, terminal T2"],
+     ["DESTRUCTIVE", "Irreversible — raw command; terminal T3 always denied"]]
+    .map(([cat, meaning]) => `<tr><td><b>${cat}</b></td>
+      <td><select id="policy-${cat}" style="width:180px">
+        ${["auto", "confirm", "typed_confirm", "deny"].map((r) =>
+          `<option ${r === perms.policy[cat] ? "selected" : ""}>${r}</option>`).join("")}
+      </select></td><td class="muted">${meaning}</td></tr>`).join("") + "</table>";
+  const grants = Object.entries(perms.session_grants || {});
+  $("sessionGrants").innerHTML = grants.length
+    ? "Session grants (no repeated approval): " + grants.map(([cat, exp]) =>
+        `${esc(cat)} until ${new Date(exp * 1000).toLocaleTimeString()}
+         <button onclick="revokeGrant('${cat}')">Revoke</button>`).join(" · ")
+    : '<span class="muted">No session grants right now.</span>';
+  loadReplay().catch(() => {});
+}
+async function savePermissions() {
+  const perms = {};
+  document.querySelectorAll("[id^='perm-']").forEach((el) => {
+    perms[el.id.slice(5)] = el.value;
+  });
+  await put("/api/permissions", {permissions: perms});
+  toast("Permissions saved"); loadSecurity();
+}
+async function setEmergency(on) {
+  await put("/api/permissions", {emergency_stop: on});
+  toast("Emergency stop " + (on ? "ON" : "OFF")); loadSecurity(); loadDashboard();
+}
+
+// ---------- settings ----------
+async function loadSettings() {
+  loadDoctor().catch((e) => toast(e.message));
+  renderIntegrations($("integrationList"), await integrationRows());
+  const [cal, email, res] = await Promise.all([
+    api("/api/integrations/calendar"), api("/api/integrations/email"),
+    api("/api/resources")]);
+  $("calendarEmailState").innerHTML =
+    `<table><tr><td style="width:240px"><b>Calendar</b></td><td>${dot(cal.configured ? "yellow" : "red", cal.status)} <span class="muted">${esc(cal.detail)}</span></td></tr>
+     <tr><td><b>Email</b></td><td>${dot(email.configured ? "yellow" : "red", email.status)} <span class="muted">${esc(email.detail)}</span></td></tr></table>`;
+  syncModeUi(null, res.mode, null);
+  $("resourceDetail").innerHTML = resourceSummary(res);
+  $("settingsOut").textContent = JSON.stringify(await api("/api/settings"), null, 2);
+}
+
+// ---------- init ----------
+(async function init() {
+  try {
+    presets = await api("/api/presets");
+    $("provPreset").innerHTML = presets.providers.map((p) =>
+      `<option value="${p.key}">${esc(p.name)}</option>`).join("");
+    applyPreset();
+    const st = await api("/api/status").catch(() => null);
+    if (st) syncModeUi(st.active_mode, st.resource_mode, st.unread_notifications);
+    await loadDashboard();
+    await loadChatMeta();
+    if (ORB_PREVIEW === "focus") showPage("focus");  // dev preview only
+  } catch (e) {
+    $("healthBadge").innerHTML = '<i class="dot red"></i>backend unreachable';
+    $("healthBadge").className = "badge bad";
+    toast(e.message);
+  }
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/static/sw.js").catch(() => {});
+  }
+})();
+
+// ===== ITACHI Sharingan orb (original canvas drawing, no copied assets) ==
+// Crimson iris + black pupil + thin pupil ring + THREE black tomoe comma
+// shapes lying tangentially on the iris, inside counter-rotating HUD tick
+// rings / arc scanners / ember particles / glow bloom. Deep Focus morphs
+// gold HUD theme; eye pattern stays the approved 3-tomoe Sharingan.
+//
+// Voice-reactive waves, honest sources:
+//  - Listening with a mic stream: REAL amplitude+bins via WebAudio
+//    AnalyserNode (startMicAnalyser). SpeechRecognition alone gives no
+//    stream; if getUserMedia is denied/unavailable we fall back to a
+//    gentle SYNTHETIC wave (labelled synthetic in code, never claimed real).
+//  - Speaking via server TTS (Fish/edge audio element): REAL amplitude via
+//    AnalyserNode on the element. Browser speechSynthesis has no stream:
+//    SYNTHETIC envelope + word-boundary pulses.
+//  - ?orbstate=... preview: simulated amplitude, dev/screenshot only.
+// Expanding ripple rings + circular waveform bars + iris pulse all share
+// one amplitude source (orbState.amp / orbState.bins) across dashboard orb,
+// voice-panel dotted waveform and Deep Focus orb. rAF pauses when hidden;
+// static eye + state label under prefers-reduced-motion.
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const ORB_BINS = 56;
+const orbState = {t: 0, speed: 1, targetSpeed: 1, glow: .55, particles: [],
+  eyeAngle: 0, eyeSpeed: .22, ringA: 0, ringB: 0, ringC: 0,
+  amp: 0, bins: new Array(ORB_BINS).fill(0), ripples: [], lastRipple: 0,
+  wordPulse: 0, morph: 0, morphRaw: 0, ampSource: "idle", flash: 0,
+  pupil: .36, pupilVel: 0, prevState: "idle"};
+for (let i = 0; i < 46; i++) orbState.particles.push({
+  a: Math.random() * Math.PI * 2, r: .62 + Math.random() * .55,
+  s: .12 + Math.random() * .5, sz: .8 + Math.random() * 2.1,
+  drift: (Math.random() - .5) * .12});
+
+// ----- shared audio analysis (real mic / real TTS where available) -----
+let audioCtx = null, micAnalyser = null, micStream = null, ttsAnalyser = null;
+const ttsWired = new WeakSet();
+function ensureAudioCtx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+  return audioCtx;
+}
+function attachMicStream(stream) {
+  const ctx = ensureAudioCtx();
+  stopMicAnalyser();
+  micStream = stream;
+  micAnalyser = ctx.createAnalyser();
+  micAnalyser.fftSize = 512; micAnalyser.smoothingTimeConstant = .72;
+  ctx.createMediaStreamSource(stream).connect(micAnalyser);  // not to speakers
+  stream.getTracks().forEach((tr) => tr.addEventListener("ended", stopMicAnalyser));
+  return micAnalyser;
+}
+async function startMicAnalyser() {
+  if (micAnalyser || orbPreviewState) return;  // preview never prompts mic
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    attachMicStream(stream);
+  } catch (e) { micAnalyser = null; /* synthetic listening wave fallback */ }
+}
+function stopMicAnalyser() {
+  if (micStream) micStream.getTracks().forEach((tr) => tr.stop());
+  micStream = null; micAnalyser = null;
+}
+function attachTtsAnalyser(el) {
+  if (!el) return;
+  try {
+    const ctx = ensureAudioCtx();
+    if (!ttsWired.has(el)) {
+      const src = ctx.createMediaElementSource(el);
+      ttsAnalyser = ctx.createAnalyser();
+      ttsAnalyser.fftSize = 512; ttsAnalyser.smoothingTimeConstant = .7;
+      src.connect(ttsAnalyser); ttsAnalyser.connect(ctx.destination);
+      ttsWired.add(el);
+    }
+  } catch (e) { ttsAnalyser = null; /* synthetic speaking envelope fallback */ }
+}
+const _timeBuf = new Uint8Array(512), _freqBuf = new Uint8Array(256);
+function analyserLevel(an) {
+  an.getByteTimeDomainData(_timeBuf);
+  let sum = 0;
+  for (let i = 0; i < _timeBuf.length; i++) {
+    const v = (_timeBuf[i] - 128) / 128; sum += v * v;
+  }
+  const rms = Math.sqrt(sum / _timeBuf.length);
+  an.getByteFrequencyData(_freqBuf);
+  const bins = [];
+  for (let i = 0; i < ORB_BINS; i++) {  // log-spaced voice band
+    const idx = Math.min(_freqBuf.length - 1,
+      Math.floor(Math.pow(i / ORB_BINS, 1.6) * _freqBuf.length * .72) + 2);
+    bins.push(_freqBuf[idx] / 255);
+  }
+  return {amp: Math.min(1, rms * 3.4), bins};
+}
+function syntheticLevel(state, t) {
+  // SYNTHETIC envelope (no audio stream): syllable-like swells + word pulse.
+  if (state === "listening") {
+    const amp = .50 + .17 * Math.sin(t * 2.6) + .11 * Math.sin(t * 6.7 + 1.3);
+    return {amp, bins: orbState.bins.map((_, i) =>
+      Math.max(.05, amp * (.45 + .55 * Math.abs(Math.sin(t * 3.4 + i * .42)))))};
+  }
+  const syl = Math.abs(Math.sin(t * 8.6)) * .55 + Math.abs(Math.sin(t * 3.9 + .8)) * .3;
+  const amp = Math.min(1, .22 + syl * .62 + orbState.wordPulse * .38);
+  return {amp, bins: orbState.bins.map((_, i) =>
+    Math.max(.05, amp * (.35 + .65 * Math.abs(Math.sin(t * 9.5 + i * .55)))))};
+}
+function sampleAmplitude(state, dt) {
+  let lvl = null;
+  if (state === "listening" && micAnalyser && !orbPreviewState) {
+    lvl = analyserLevel(micAnalyser); orbState.ampSource = "mic (real)";
+  } else if (state === "speaking" && ttsAnalyser && !orbPreviewState) {
+    lvl = analyserLevel(ttsAnalyser); orbState.ampSource = "tts (real)";
+  } else if (state === "listening" || state === "speaking") {
+    lvl = syntheticLevel(state, orbState.t);
+    orbState.ampSource = orbPreviewState ? "preview (simulated)"
+      : "synthetic envelope";
+  } else orbState.ampSource = state;
+  const targetAmp = lvl ? lvl.amp : 0;
+  orbState.amp += (targetAmp - orbState.amp) * .22;      // smooth, no jumps
+  for (let i = 0; i < ORB_BINS; i++) {
+    const tb = lvl ? lvl.bins[i] : 0;
+    orbState.bins[i] += (tb - orbState.bins[i]) * .30;
+  }
+  orbState.wordPulse = Math.max(0, orbState.wordPulse - dt * 3.2);
+  // spawn expanding ripple rings while voice is active
+  if ((state === "listening" || state === "speaking") && orbState.amp > .16
+      && orbState.t - orbState.lastRipple > .42 - orbState.amp * .22) {
+    orbState.ripples.push({r: .56, a: .75 + orbState.amp * .35});
+    orbState.lastRipple = orbState.t;
+  }
+  for (const rp of orbState.ripples) { rp.r += dt * .52; rp.a -= dt * .85; }
+  orbState.ripples = orbState.ripples.filter((rp) => rp.a > 0 && rp.r < 1.32);
+}
+
+// ----- eye drawing -----
+// Anatomy researched 2026-12-24 (image references of Itachi's three-tomoe
+// Sharingan + Mangekyo; proportions in REFERENCE_ITACHI.md "Eye anatomy"):
+// FLAT saturated crimson iris (darker only at the very edge), thick black
+// outer rim, medium black pupil (~.185R), thin black ring at .57R passing
+// THROUGH the tomoe heads, three LARGE bold tomoe (head radius .205R) whose
+// tails taper and curve tangentially counter-clockwise. This approved
+// eye is used everywhere incl. Deep Focus (Mangekyo removed 2026-12-24).
+// Original canvas code; no copyrighted image embedded.
+const EYE = {ring: .57, head: .205, pupil: .185};
+function tomoePath(ctx, orbit, head) {
+  // One tomoe comma. Local frame: +x radial out, -y counter-clockwise
+  // tangent; head centre at (orbit, 0), sizes in head radii. Bezier outline:
+  // pointed tail tip -> convex outer edge -> around the round head ->
+  // concave inner edge back to the tip. Narrow tapering tail (not a leaf).
+  const P = (t, r) => [orbit + r * head, t * head];
+  ctx.beginPath();
+  let p = P(-2.0, .48); ctx.moveTo(p[0], p[1]);            // tail tip
+  let c1 = P(-1.35, .78), c2 = P(-.65, .98), e = P(-.1, 1.0);
+  ctx.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], e[0], e[1]);  // outer edge
+  ctx.arc(orbit, 0, head, Math.atan2(e[1], e[0] - orbit),
+          Math.PI * 1.30, false);                          // around head
+  c1 = P(-1.30, .32); c2 = P(-1.80, .40); e = P(-2.0, .48);
+  ctx.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], e[0], e[1]);  // inner edge
+  ctx.closePath();
+}
+function drawTomoeRing(ctx, angle, orbit, head, color, count = 3) {
+  // Tomoe heads sit ON the ring; ring + tomoe rotate together as one
+  // pattern (Sharingan spin). Caller translates to centre first.
+  ctx.save(); ctx.rotate(angle);
+  ctx.strokeStyle = color; ctx.lineWidth = Math.max(1.4, head * .14);
+  ctx.beginPath(); ctx.arc(0, 0, orbit, 0, 7); ctx.stroke();
+  ctx.fillStyle = color;
+  for (let k = 0; k < count; k++) {
+    ctx.save(); ctx.rotate(k * Math.PI * 2 / count - Math.PI / 2);
+    tomoePath(ctx, orbit, head); ctx.fill(); ctx.restore();
+  }
+  ctx.restore();
+}
+function drawSharingan(ctx, irisR, angle, alpha, scale) {
+  ctx.save(); ctx.globalAlpha = alpha; ctx.scale(scale, scale);
+  drawTomoeRing(ctx, angle, EYE.ring * irisR, EYE.head * irisR, "#050103");
+  ctx.restore();
+}
+function drawOrb(cv, gold) {
+  if (!cv) return;
+  const ctx = cv.getContext("2d"), W = cv.width, C = W / 2, R = W * .40;
+  const state = document.body.dataset.orb || "idle";
+  const t = orbState.t, amp = orbState.amp;
+  const voiceActive = state === "listening" || state === "speaking";
+  ctx.clearRect(0, 0, W, W);
+  const main = gold ? "212,160,23" : "224,30,55";
+  const hot = gold ? "255,209,102" : "255,42,60";
+  const accent = gold ? "224,30,55" : "139,92,246";
+  // ember particles
+  for (const p of orbState.particles) {
+    const a = p.a + t * .05 * p.s, rr = R * (p.r + Math.sin(t * .7 + p.a * 5) * .03);
+    const x = C + Math.cos(a) * rr, y = C + Math.sin(a) * rr;
+    ctx.beginPath(); ctx.arc(x, y, p.sz, 0, 7);
+    ctx.fillStyle = `rgba(${hot},${.25 + .45 * Math.abs(Math.sin(t + p.a * 7))})`;
+    ctx.fill();
+  }
+  // glow bloom (breathing idle, amplitude-driven while voice active)
+  const pulse = voiceActive ? 1 + amp * .16
+    : state === "thinking" ? 1 + Math.sin(t * 5) * .05
+    : 1 + Math.sin(t * 1.6) * .035;
+  const grad = ctx.createRadialGradient(C, C, R * .1, C, C, R * 1.25 * pulse);
+  grad.addColorStop(0, `rgba(${hot},${.34 * orbState.glow + .12 + amp * .18})`);
+  grad.addColorStop(.55, `rgba(${main},.13)`);
+  grad.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = grad;
+  ctx.beginPath(); ctx.arc(C, C, R * 1.25 * pulse, 0, 7); ctx.fill();
+  // expanding voice ripple rings (listening / speaking waves)
+  for (const rp of orbState.ripples) {
+    ctx.beginPath(); ctx.arc(C, C, R * rp.r, 0, 7);
+    ctx.lineWidth = 3.6; ctx.strokeStyle = `rgba(${hot},${Math.max(0, rp.a)})`;
+    ctx.stroke();
+    ctx.beginPath(); ctx.arc(C, C, R * rp.r * .965, 0, 7);
+    ctx.lineWidth = 1.2; ctx.strokeStyle = `rgba(${accent},${Math.max(0, rp.a * .6)})`;
+    ctx.stroke();
+  }
+  // circular waveform bars around the orb (shared amplitude bins)
+  if (voiceActive || amp > .03) {
+    ctx.save(); ctx.translate(C, C); ctx.lineCap = "round";
+    for (let i = 0; i < ORB_BINS; i++) {
+      const a = i / ORB_BINS * Math.PI * 2 - Math.PI / 2;
+      const len = R * (.035 + orbState.bins[i] * .30);
+      const r0 = R * .70;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+      ctx.lineTo(Math.cos(a) * (r0 + len), Math.sin(a) * (r0 + len));
+      ctx.lineWidth = Math.max(2, W * .006);
+      const ageFade = 1 - Math.abs(i - ORB_BINS / 2) / (ORB_BINS / 2);
+      ctx.strokeStyle = `rgba(${i % 7 === 0 ? accent : hot},${(.22 + .78 * ageFade) * (.35 + orbState.bins[i] * .65)})`;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  const ring = (radius, width, style, dash, rot) => {
+    ctx.save(); ctx.translate(C, C); ctx.rotate(rot);
+    ctx.beginPath(); ctx.arc(0, 0, radius, 0, 7);
+    ctx.lineWidth = width; ctx.strokeStyle = style;
+    if (dash) ctx.setLineDash(dash);
+    ctx.stroke(); ctx.restore();
+  };
+  const ticks = (radius, n, len, rot, style) => {
+    ctx.save(); ctx.translate(C, C); ctx.rotate(rot);
+    ctx.strokeStyle = style; ctx.lineWidth = 2;
+    for (let i = 0; i < n; i++) {
+      const a = i / n * Math.PI * 2, big = i % 6 === 0;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * radius, Math.sin(a) * radius);
+      ctx.lineTo(Math.cos(a) * (radius + (big ? len * 1.9 : len)),
+                 Math.sin(a) * (radius + (big ? len * 1.9 : len)));
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+  ring(R * 1.06, 1.4, `rgba(${main},.30)`, null, 0);
+  ticks(R * 1.06, 72, R * .035, orbState.ringA, `rgba(${hot},.55)`);
+  ring(R * .94, 2.2, `rgba(${main},.65)`, [R * .5, R * .14], orbState.ringB);
+  ticks(R * .82, 48, R * .028, orbState.ringB * 1.4, `rgba(${accent},.6)`);
+  ring(R * .74, 1.6, `rgba(${accent},.55)`, [4, 7], orbState.ringC);
+  // arc scanners (fast while thinking)
+  const arc = (radius, start, sweep, width, style) => {
+    ctx.beginPath(); ctx.arc(C, C, radius, start, start + sweep);
+    ctx.lineWidth = width; ctx.strokeStyle = style; ctx.lineCap = "round";
+    ctx.stroke();
+  };
+  arc(R * .88, orbState.ringC * 2.6, 1.5, 5, `rgba(${hot},.9)`);
+  arc(R * .88, orbState.ringC * 2.6 + Math.PI, .8, 5, `rgba(${accent},.8)`);
+  arc(R * .66, -orbState.ringC * 3.6, 2.1, 3.5, `rgba(${main},.75)`);
+  // ---- iris: vivid crimson disc (gold rim in focus, eye stays crimson) ----
+  const irisR = R * .52 * (voiceActive ? 1 + amp * .07 : pulse);
+  // thick black outer rim, then FLAT vivid crimson iris (darker only at
+  // the very edge — researched anatomy, no vignette/texture rings)
+  ctx.beginPath(); ctx.arc(C, C, irisR, 0, 7);
+  ctx.fillStyle = "#050103"; ctx.fill();
+  const ig = ctx.createRadialGradient(C, C, irisR * .1, C, C, irisR * .945);
+  ig.addColorStop(0, "#e81424");
+  ig.addColorStop(.78, "#d9041d");
+  ig.addColorStop(.95, "#a80316");
+  ig.addColorStop(1, "#7a0211");
+  ctx.beginPath(); ctx.arc(C, C, irisR * .945, 0, 7);
+  ctx.fillStyle = ig; ctx.fill();
+  if (gold) {  // Deep Focus gold rim line outside the black rim
+    ctx.lineWidth = 2; ctx.strokeStyle = "rgba(255,209,102,.95)";
+    ctx.beginPath(); ctx.arc(C, C, irisR * 1.01, 0, 7); ctx.stroke();
+  }
+  // Approved 3-tomoe Sharingan eye EVERYWHERE (user 2026-12-24: "YHI
+  // rkh" — Mangekyo morph removed; Deep Focus = gold HUD + bigger orb +
+  // waves + tomoe spin-up, pattern unchanged).
+  ctx.save(); ctx.translate(C, C);
+  ctx.beginPath(); ctx.arc(0, 0, irisR * .945, 0, 7); ctx.clip();
+  if (orbState.eyeSpeed > 1.15) {  // spin blur ghosts on spin-up
+    drawSharingan(ctx, irisR, orbState.eyeAngle - .16, .20, 1);
+    drawSharingan(ctx, irisR, orbState.eyeAngle - .34, .10, 1);
+  }
+  drawSharingan(ctx, irisR, orbState.eyeAngle, 1, 1);
+  ctx.restore();
+  // medium black pupil (~.185R, spring-driven)
+  const pupilR = irisR * (.13 + orbState.pupil * .13 + amp * .015);
+  ctx.save();
+  ctx.beginPath(); ctx.arc(C, C, pupilR, 0, 7);
+  ctx.fillStyle = "#050103"; ctx.fill(); ctx.restore();
+  if (orbState.flash > .02) {  // snap-stop / morph-peak glow flash
+    ctx.beginPath(); ctx.arc(C, C, irisR * (1.06 + (1 - orbState.flash) * .30), 0, 7);
+    ctx.lineWidth = 3; ctx.strokeStyle = `rgba(${hot},${orbState.flash * .8})`;
+    ctx.stroke();
+  }
+  ctx.beginPath(); ctx.arc(C - irisR * .055, C - irisR * .07, irisR * .018, 0, 7);
+  ctx.fillStyle = "rgba(255,255,255,.5)"; ctx.fill();
+}
+function drawWave() {
+  // Voice-panel dotted waveform — same shared amplitude/bins as the orb.
+  const cv = $("waveCanvas"); if (!cv) return;
+  const ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
+  const state = document.body.dataset.orb || "idle";
+  ctx.clearRect(0, 0, W, H);
+  const active = state === "listening" || state === "speaking";
+  const n = 34;
+  for (let i = 0; i < n; i++) {
+    const x = 8 + i * (W - 16) / (n - 1);
+    const bin = orbState.bins[Math.floor(i / n * ORB_BINS)] || 0;
+    const amp = active ? 3 + bin * (H * .46)
+      : 3 + Math.sin(orbState.t * 1.4 + i * .4) * 1.6;
+    for (let y = -amp; y <= amp; y += 7) {
+      ctx.beginPath(); ctx.arc(x, H / 2 + y, 1.7, 0, 7);
+      ctx.fillStyle = active ? "rgba(255,42,60,.9)" : "rgba(255,139,150,.4)";
+      ctx.fill();
+    }
+  }
+}
+let orbRaf = null, orbLast = 0;
+function orbLoop(ts) {
+  orbRaf = requestAnimationFrame(orbLoop);
+  if (document.hidden) { orbLast = ts; return; }  // pause work, no time jump
+  const dt = Math.min(.05, (ts - orbLast) / 1000 || .016); orbLast = ts;
+  const state = document.body.dataset.orb || "idle";
+  orbState.t += dt;
+  sampleAmplitude(state, dt);
+  // integrated angles (speed changes never make rings/eye jump)
+  // snap-stop: entering listening = eye brakes + glow flash + ripple;
+  // thinking = spin-up (ghosts appear); speaking = steady turn + waves.
+  if (state !== orbState.prevState) {
+    if (state === "listening") {
+      orbState.flash = 1;
+      orbState.ripples.push({r: .56, a: .9});
+    }
+    if (state === "speaking") orbState.flash = Math.max(orbState.flash, .55);
+    orbState.prevState = state;
+  }
+  orbState.flash = Math.max(0, orbState.flash - dt * 2.6);
+  // pupil spring (targets adapted from reference Oculus.Set: listening
+  // dilates .44, thinking constricts .28, speaking .34, idle .36)
+  const pupilTo = state === "listening" ? .44 : state === "thinking" ? .28
+    : state === "speaking" ? .34 : .36;
+  orbState.pupilVel += ((pupilTo - orbState.pupil) * 169
+                        - orbState.pupilVel * 18.2) * dt;  // w=13, zeta=.7
+  orbState.pupil += orbState.pupilVel * dt;
+  const focusActive = ORB_PREVIEW === "focus"
+    || ($("page-focus") && $("page-focus").classList.contains("active"));
+  let targetEye = state === "thinking" ? 2.6 : state === "speaking" ? .8
+    : state === "listening" ? .34 : .22;
+  if (focusActive) targetEye = Math.max(targetEye, 1.15);  // focus spin-up
+  orbState.eyeSpeed += (targetEye - orbState.eyeSpeed) * Math.min(1, dt * 3.2);
+  orbState.eyeAngle += orbState.eyeSpeed * dt;
+  const sp = state === "thinking" ? 3.2 : state === "listening" ? 1.7
+    : state === "speaking" ? 2.1 : 1;
+  orbState.speed += (sp - orbState.speed) * Math.min(1, dt * 3.2);
+  orbState.ringA += dt * .10 * orbState.speed;
+  orbState.ringB -= dt * .16 * orbState.speed;
+  orbState.ringC += dt * .30 * orbState.speed;
+  orbState.glow += (((state === "idle") ? .55 : 1) - orbState.glow)
+    * Math.min(1, dt * 3.2);
+  drawOrb($("orbCanvas"), false);
+  drawOrb($("focusCanvas"), true);
+  drawOrb($("voiceCanvas"), false);
+  drawWave();
+  drawLiveBg(dt);
+}
+if (reducedMotion) {
+  // static eye + state label only; preview state still honoured for shots
+  orbState.t = 1.2; orbState.eyeAngle = .5;
+  if (orbPreviewState) { setOrb(orbPreviewState);
+    sampleAmplitude(orbPreviewState, .016); orbState.amp = .55; }
+  drawOrb($("orbCanvas"), false); drawOrb($("focusCanvas"), true);
+  drawOrb($("voiceCanvas"), false); drawWave();
+  drawLiveBg(0, true);  // static scene under reduced motion
+} else orbRaf = requestAnimationFrame(orbLoop);
+
+
+// ===== Live background: original animated scene (canvas, no external art) =
+// Giant crimson moon (concentric rings + tomoe marks, very slow rotation)
+// behind the orb, drifting crimson cloud layers, twinkling stars, rising
+// embers, and a utility-pole + seated-figure silhouette with sweeping power
+// lines. Recreated from a user-supplied reference mood; all shapes drawn in
+// code. Throttled to ~30fps, pre-rendered moon/cloud sprites, pauses with
+// the shared rAF when tab hidden, static under prefers-reduced-motion,
+// dimmer on inner pages, toggleable in Settings (localStorage).
+const bgState = {w: 0, h: 0, dpr: 1, stars: [], clouds: [], embers: [],
+  moonSprite: null, cloudSprite: null, acc: 0, mode: "on", intensity: "normal"};
+function bgSeed(n) { let x = n; return () => (x = (x * 16807) % 2147483647) / 2147483647; }
+function makeCloudSprite() {
+  const c = document.createElement("canvas"); c.width = 480; c.height = 160;
+  const x = c.getContext("2d"), rnd = bgSeed(777);
+  for (let i = 0; i < 26; i++) {
+    const cx = 50 + rnd() * 380, cy = 62 + rnd() * 46, r = 34 + rnd() * 66;
+    const g = x.createRadialGradient(cx, cy, 2, cx, cy, r);
+    g.addColorStop(0, "rgba(46,3,10,.72)");
+    g.addColorStop(.55, "rgba(96,10,24,.48)");
+    g.addColorStop(1, "rgba(60,4,16,0)");
+    x.save(); x.translate(cx, cy); x.scale(1, .42); x.translate(-cx, -cy);
+    x.fillStyle = g; x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fill(); x.restore();
+  }
+  return c;
+}
+function makeMoonSprite() {
+  const S = 720, c = document.createElement("canvas");
+  c.width = c.height = S;
+  const x = c.getContext("2d"), C = S / 2, R = S * .48, rnd = bgSeed(4242);
+  const g = x.createRadialGradient(C, C, R * .1, C, C, R);
+  g.addColorStop(0, "#e81424"); g.addColorStop(.78, "#d9041d");
+  g.addColorStop(.95, "#a80316"); g.addColorStop(1, "#7a0211");
+  x.beginPath(); x.arc(C, C, R, 0, 7); x.fillStyle = g; x.fill();
+  x.save(); x.beginPath(); x.arc(C, C, R, 0, 7); x.clip();
+  for (let i = 0; i < 46; i++) {  // mottled texture
+    const a = rnd() * 7, rr = Math.sqrt(rnd()) * R * .94;
+    const bx = C + Math.cos(a) * rr, by = C + Math.sin(a) * rr, br = 12 + rnd() * 58;
+    const bg = x.createRadialGradient(bx, by, 1, bx, by, br);
+    bg.addColorStop(0, `rgba(70,2,14,${.04 + rnd() * .07})`);
+    bg.addColorStop(1, "rgba(70,2,14,0)");
+    x.fillStyle = bg; x.beginPath(); x.arc(bx, by, br, 0, 7); x.fill();
+  }
+  x.restore();
+  return c;
+}
+function sizeLiveBg() {
+  const cv = $("liveBg"); if (!cv) return;
+  const mobile = innerWidth < 760;
+  bgState.dpr = Math.min(devicePixelRatio || 1, mobile ? 1.25 : 1.5);
+  bgState.w = innerWidth; bgState.h = innerHeight;
+  cv.width = innerWidth * bgState.dpr; cv.height = innerHeight * bgState.dpr;
+  const rnd = bgSeed(1234);
+  bgState.stars = Array.from({length: mobile ? 55 : 110}, () => ({
+    x: rnd(), y: rnd() * .46, r: .6 + rnd() * 1.5, ph: rnd() * 7}));
+  bgState.clouds = [];
+  [[.56, 7, .5, 1.15], [.70, 11, .62, 1.5], [.85, 17, .78, 1.95]]
+    .forEach(([y, speed, alpha, scale], layer) => {
+      for (let i = 0; i < (mobile ? 3 : 4); i++)
+        bgState.clouds.push({y: y + (rnd() - .5) * .05, speed, alpha, scale,
+          off: rnd() * 1.4, flip: rnd() > .5});
+    });
+  bgState.embers = Array.from({length: mobile ? 14 : 30}, () => ({
+    x: rnd(), y: rnd(), s: .25 + rnd() * .8, ph: rnd() * 7}));
+  if (!bgState.moonSprite) bgState.moonSprite = makeMoonSprite();
+  if (!bgState.cloudSprite) bgState.cloudSprite = makeCloudSprite();
+  if (reducedMotion) drawLiveBg(0, true);
+}
+function drawBgTomoe(x, cx, cy, orbit, head, angle) {
+  // Same researched tomoe geometry as the eye (shared tomoePath): heads
+  // ON the ring, bold commas, ring+tomoe rotate together.
+  x.save(); x.translate(cx, cy);
+  drawTomoeRing(x, angle, orbit, head, "rgba(16,1,4,.85)");
+  x.restore();
+}
+function drawSilhouette(x, w, h) {
+  // Utility pole + crossarms + seated figure + sweeping power lines.
+  const px = w * (w < 760 ? .74 : .635), top = h * .60;
+  x.fillStyle = "rgba(2,1,3,.92)"; x.strokeStyle = "rgba(2,1,3,.92)";
+  x.lineCap = "round";
+  for (const [off, sag] of [[-46, .16], [-30, .22], [30, .20], [46, .15]]) {
+    for (const dir of [-1, 1]) {
+      x.lineWidth = 2.2; x.beginPath();
+      x.moveTo(px + off, top + 26);
+      x.quadraticCurveTo(px + dir * w * .30, top + h * sag,
+                         px + dir * w * .62, top - h * .06);
+      x.stroke();
+    }
+  }
+  x.fillRect(px - 4, top, 8, h - top);                    // pole
+  x.fillRect(px - 58, top + 18, 116, 7);                  // crossarm 1
+  x.fillRect(px - 44, top + 52, 88, 6);                   // crossarm 2
+  for (const dx of [-46, -30, 30, 46]) x.fillRect(px + dx - 2, top + 8, 4, 12);
+  // seated figure on crossarm: head, cloaked torso, dangling legs (original)
+  const fx = px + 16, fy = top + 18;
+  x.beginPath(); x.arc(fx, fy - 34, 9, 0, 7); x.fill();   // head
+  x.beginPath();                                          // cloak/torso
+  x.moveTo(fx - 13, fy); x.quadraticCurveTo(fx - 12, fy - 26, fx - 2, fy - 28);
+  x.quadraticCurveTo(fx + 13, fy - 24, fx + 12, fy); x.closePath(); x.fill();
+  x.lineWidth = 6;                                        // legs dangling
+  x.beginPath(); x.moveTo(fx + 4, fy); x.lineTo(fx + 7, fy + 26); x.stroke();
+  x.beginPath(); x.moveTo(fx - 5, fy); x.lineTo(fx - 3, fy + 22); x.stroke();
+  x.lineWidth = 5;                                        // arm resting
+  x.beginPath(); x.moveTo(fx + 8, fy - 20); x.lineTo(fx + 17, fy - 4); x.stroke();
+}
+function drawLiveBg(dt, force) {
+  const cv = $("liveBg");
+  if (!cv || bgState.mode === "off") return;
+  if (!bgState.w) sizeLiveBg();
+  bgState.acc += dt;
+  if (!force && bgState.acc < 1 / 30) return;   // ~30fps background
+  bgState.acc = 0;
+  const x = cv.getContext("2d"), w = bgState.w, h = bgState.h, t = orbState.t;
+  x.setTransform(bgState.dpr, 0, 0, bgState.dpr, 0, 0);
+  const page = document.body.dataset.page || "dashboard";
+  const pageFactor = (page === "dashboard" || page === "focus") ? 1 : .42;
+  const inten = bgState.intensity === "dim" ? .55
+    : bgState.intensity === "strong" ? 1.25 : 1;
+  const A = pageFactor * inten;
+  // sky
+  const sky = x.createLinearGradient(0, 0, 0, h);
+  sky.addColorStop(0, "#050914"); sky.addColorStop(.42, "#170510");
+  sky.addColorStop(.75, "#1c040b"); sky.addColorStop(1, "#030102");
+  x.fillStyle = sky; x.fillRect(0, 0, w, h);
+  // stars (upper sky, twinkling)
+  for (const st of bgState.stars) {
+    const tw = reducedMotion ? .7 : .45 + .55 * Math.abs(Math.sin(t * .9 + st.ph));
+    x.beginPath(); x.arc(st.x * w, st.y * h, st.r, 0, 7);
+    x.fillStyle = `rgba(210,222,255,${.55 * tw * A})`; x.fill();
+  }
+  // giant crimson moon behind orb area
+  const mobile = w < 760;
+  const mx = w * (mobile ? .5 : .585), my = h * (mobile ? .30 : .36);
+  const mr = Math.min(w, h) * (mobile ? .46 : .40);
+  const amp = orbState.amp;
+  const glowR = mr * (1.55 + Math.sin(t * .5) * .05 + amp * .22);
+  const glow = x.createRadialGradient(mx, my, mr * .4, mx, my, glowR);
+  glow.addColorStop(0, `rgba(255,42,60,${(.30 + amp * .22) * A})`);
+  glow.addColorStop(1, "rgba(255,42,60,0)");
+  x.fillStyle = glow; x.beginPath(); x.arc(mx, my, glowR, 0, 7); x.fill();
+  x.save(); x.globalAlpha = Math.min(1, .92 * A + .12);
+  x.drawImage(bgState.moonSprite, mx - mr, my - mr, mr * 2, mr * 2);
+  x.restore();
+  // concentric rings + tomoe marks, very slow hypnotic rotation
+  const rot = t * .021;
+  x.save(); x.globalAlpha = A;
+  for (const [rr, lw, al] of [[.30, 2, .5], [.52, 2.4, .55], [.80, 2, .5], [.93, 3, .65]]) {
+    x.beginPath(); x.arc(mx, my, mr * rr, 0, 7);
+    x.lineWidth = lw; x.strokeStyle = `rgba(24,2,6,${al})`; x.stroke();
+  }
+  drawBgTomoe(x, mx, my, mr * .52, mr * .078, rot);
+  drawBgTomoe(x, mx, my, mr * .80, mr * .088, -rot * .7 + 1.1);
+  x.beginPath(); x.arc(mx, my, mr * .085, 0, 7);   // centre pupil
+  x.fillStyle = "rgba(16,1,4,.88)"; x.fill();
+  x.restore();
+  // drifting crimson cloud layers (parallax, seamless wrap)
+  for (const cl of bgState.clouds) {
+    const cw = 480 * cl.scale, ch = 160 * cl.scale;
+    const span = w + cw * 1.2;
+    const cx = ((cl.off * span + t * cl.speed) % span) - cw * .6;
+    x.save(); x.globalAlpha = cl.alpha * A;
+    if (cl.flip) { x.translate(cx + cw, 0); x.scale(-1, 1); x.translate(-cx, 0); }
+    x.drawImage(bgState.cloudSprite, cx, cl.y * h - ch / 2, cw, ch);
+    x.restore();
+  }
+  // rising embers
+  for (const e of bgState.embers) {
+    const ey = ((e.y - t * .014 * e.s) % 1 + 1) % 1;
+    const ex = e.x + Math.sin(t * .7 + e.ph) * .008;
+    x.beginPath(); x.arc(ex * w, ey * h, 1.4 * e.s, 0, 7);
+    x.fillStyle = `rgba(255,96,80,${.5 * A * (.4 + .6 * Math.abs(Math.sin(t + e.ph)))})`;
+    x.fill();
+  }
+  // silhouette + readability veil at bottom
+  x.save(); x.globalAlpha = Math.min(1, .95 * A + .15);
+  drawSilhouette(x, w, h); x.restore();
+  const veil = x.createLinearGradient(0, h * .55, 0, h);
+  veil.addColorStop(0, "rgba(0,0,0,0)"); veil.addColorStop(1, "rgba(0,0,0,.42)");
+  x.fillStyle = veil; x.fillRect(0, h * .55, w, h * .45);
+}
+function applyBgSettings() {
+  const modeEl = $("bgMode"), intEl = $("bgIntensity");
+  if (modeEl) bgState.mode = modeEl.value;
+  if (intEl) bgState.intensity = intEl.value;
+  localStorage.setItem("itachi_bg", JSON.stringify(
+    {mode: bgState.mode, intensity: bgState.intensity}));
+  document.body.classList.toggle("bg-off", bgState.mode === "off");
+  if (bgState.mode !== "off") { sizeLiveBg(); drawLiveBg(0, true); }
+}
+(function initLiveBg() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("itachi_bg") || "{}");
+    if (saved.mode) bgState.mode = saved.mode;
+    if (saved.intensity) bgState.intensity = saved.intensity;
+  } catch (e) {}
+  if ($("bgMode")) $("bgMode").value = bgState.mode;
+  if ($("bgIntensity")) $("bgIntensity").value = bgState.intensity;
+  document.body.classList.toggle("bg-off", bgState.mode === "off");
+  sizeLiveBg();
+  addEventListener("resize", sizeLiveBg);
+})();
+
+// ----- clock + status pills -----
+function tickClock() {
+  const now = new Date();
+  const time = now.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+  const date = now.toLocaleDateString([], {weekday: "short", day: "numeric", month: "short"});
+  for (const id of ["hudClock", "focusClock"]) {
+    const el = $(id); if (el) el.innerHTML = esc(time) + "<small>" + esc(date) + "</small>";
+  }
+}
+setInterval(tickClock, 1000); tickClock();
+function setPills(coreOk, laptopOnline, micOpen) {
+  const mic = micOpen ? ["yellow", "Microphone open"] : ["grey", "Microphone closed"];
+  const core = coreOk == null ? ["grey", "Core checking…"]
+    : coreOk ? ["green", "Core running"] : ["red", "Core not running"];
+  const lap = laptopOnline ? ["green", "Laptop connected"] : ["red", "Laptop disconnected"];
+  for (const [id, [c, t]] of [["pillMic", mic], ["focusPillMic", mic],
+                              ["pillCore", core], ["focusPillCore", core],
+                              ["pillLaptop", lap]]) {
+    const el = $(id);
+    if (el) el.innerHTML = `<i class="dot ${c}"></i>${esc(t)}`;
+  }
+  const vs = $("hudVoiceState");
+  if (vs) vs.textContent = micOpen ? "Listening… boliye (Hindi / English / Hinglish)"
+    : 'Mic closed · tap ring or say "Hey Itachi"';
+}
+
+// ----- HUD panels (real data only) -----
+function meter(label, pct, text) {
+  const on = pct == null ? 0 : Math.round(Math.max(0, Math.min(100, pct)) / 100 * 18);
+  let segs = "";
+  for (let i = 0; i < 18; i++)
+    segs += `<i class="${i < on ? "on" + (i >= 15 ? " hot" : "") : ""}"></i>`;
+  return `<div class="meter"><div class="mlabel"><span>${esc(label)}</span><span>${esc(text)}</span></div>
+    <div class="segments">${segs}</div></div>`;
+}
+async function loadHud(s) {
+  s = s || statusCache || await refreshStatus();
+  const sys = s.system;
+  const ramPct = sys.ram_total_mb ? 100 * (1 - sys.ram_available_mb / sys.ram_total_mb) : null;
+  const diskPct = sys.disk_total_gb ? 100 * (1 - sys.disk_free_gb / sys.disk_total_gb) : null;
+  const cores = sys.cpu_cores || [];
+  const cpuPct = cores.length ? cores.reduce((a, c) => a + c.busy_pct, 0) / cores.length
+    : (sys.load_avg_1m != null && sys.cpu_count ? Math.min(100, sys.load_avg_1m / sys.cpu_count * 100) : null);
+  const net = sys.network || {};
+  $("hudMeters").innerHTML =
+    meter("CPU", cpuPct, cpuPct == null ? "⚪ not measured" : cpuPct.toFixed(0) + "% · " + sys.cpu_count + " cores") +
+    meter("RAM", ramPct, ramPct == null ? "⚪" : ramPct.toFixed(0) + "% · " +
+      Math.round(sys.ram_available_mb / 1024 * 10) / 10 + " GB free") +
+    meter("Disk", diskPct, diskPct == null ? "⚪" : diskPct.toFixed(0) + "% · " + sys.disk_free_gb + " GB free") +
+    meter("Network ↓", net.rx_kbps == null ? null : Math.min(100, net.rx_kbps / 10),
+          net.rx_kbps == null ? "⚪ first sample" : net.rx_kbps + " KB/s") +
+    meter("Network ↑", net.tx_kbps == null ? null : Math.min(100, net.tx_kbps / 10),
+          net.tx_kbps == null ? "⚪ first sample" : net.tx_kbps + " KB/s") +
+    `<div class="small">GPU: ⚪ not measured by backend — not shown as fake data.</div>`;
+  $("hudCores").innerHTML = cores.length ? cores.map((c) =>
+    `<div class="corebar" title="${esc(c.core)} ${c.busy_pct}%"><i style="height:${Math.max(5, c.busy_pct)}%"></i><span>${esc(c.core.replace("cpu", ""))}</span></div>`).join("")
+    : '<div class="muted">⚪ Per-core data unavailable on this platform.</div>';
+  $("hudCoresNote").textContent = cores.length
+    ? "Real per-core busy % · /proc/stat delta" : "⚪ /proc/stat unavailable";
+  $("hudStorage").innerHTML =
+    meter("System disk", diskPct, sys.disk_free_gb + " GB free / " + sys.disk_total_gb + " GB") +
+    `<div class="small">Laptop drives appear after companion pairing + a system_stats task.</div>`;
+  const laptopOnline = s.devices.some((d) => d.last_seen_at && Date.now() / 1000 - d.last_seen_at < 90);
+  setPills(true, laptopOnline, listening || wakeOn);
+  await loadToday();
+}
+async function loadToday() {
+  try {
+    const plan = await api("/api/planner/today");
+    const items = plan.items || [];
+    const now = new Date();
+    const fmt = (ts) => ts ? new Date(ts * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : "—";
+    $("hudToday").innerHTML = `<div class="timeline">
+      <div class="tl-now">${esc(now.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}))} · now</div>` +
+      (items.length ? items.slice(0, 7).map((i) =>
+        `<div class="tl-item ${i.kind}"><span class="tl-time">${esc(fmt(i.due_at))}</span>
+         <b>${esc(i.title)}</b><br><span class="small">${esc(i.kind)} · ${esc(i.note || "")}</span></div>`).join("")
+        : `<div class="tl-item"><span class="tl-time">—</span>No tasks today.<br>
+           <span class="small">Automation Center me reminder banao, ya "Plan my day" dabao.</span></div>`) +
+      `</div><div class="small" style="margin-top:8px">Rule-based plan · overdue ${plan.counts.overdue} · today ${plan.counts.due_today} · flagged memory ${plan.counts.flagged_memory}</div>`;
+  } catch (e) { $("hudToday").textContent = e.message; }
+}
+async function planMyDay() {
+  const out = $("hudPlan");
+  out.innerHTML = '<div class="muted" style="margin-top:10px">Planning…</div>';
+  try {
+    const plan = await post("/api/planner/plan", {use_ai: true});
+    const ai = plan.ai || {};
+    out.innerHTML = `<div class="card" style="margin:12px 0 0"><h3>Plan my day</h3>
+      <div class="small">${esc(plan.method)} · ${esc(plan.date)}</div>` +
+      (plan.items.length ? "<ol style='margin:10px 0;padding-left:20px;line-height:1.7'>" +
+        plan.items.map((i) => `<li><b>${esc(i.title)}</b> <span class="small">(${esc(i.kind)})</span></li>`).join("") + "</ol>"
+        : '<div class="muted" style="margin-top:8px">Aaj kuch scheduled nahi hai.</div>') +
+      (ai.status === "ok" ? `<div class="muted">${esc(ai.plan_text)}</div>`
+        : ai.status === "BLOCKED" ? `<div>${dot("yellow", "AI plan BLOCKED — no provider key; rule-based plan above")}</div>`
+        : ai.status === "FAIL" ? `<div>${dot("red", "AI plan failed: " + (ai.error || ""))}</div>` : "") +
+      `</div>`;
+  } catch (e) { out.innerHTML = `<div class="muted">${esc(e.message)}</div>`; }
+}
+async function hudSend() {
+  const text = val("hudInput"); if (!text) return;
+  $("hudInput").value = "";
+  await talkOrType(text, $("hudReply"));
+}
+async function talkOrType(text, outEl) {
+  setOrb("thinking");
+  try {
+    const routed = await post("/api/orchestrate", {message: text});
+    if (routed.route === "tool") {
+      const r = routed.result || {};
+      const summary = r.title || r.note ||
+        (r.ram_available_mb != null ? `RAM available ${r.ram_available_mb} MB · disk free ${r.disk_free_gb} GB · load ${r.load_avg_1m}` : null) ||
+        JSON.stringify(r).slice(0, 400);
+      outEl.textContent = summary;
+      setOrb("idle"); loadDashboard().catch(() => {});
+      return summary;
+    }
+    const r = await post("/api/chat", {message: text});
+    outEl.textContent = r.reply;
+    setOrb("speaking"); speak(r.reply);
+    setTimeout(() => setOrb("idle"), 1600);
+    return r.reply;
+  } catch (e) {
+    outEl.textContent = e.message;
+    setOrb("idle");
+    return e.message;
+  }
+}
+
+// ----- Deep Focus -----
+async function loadFocus() {
+  tickClock();
+  try {
+    const s = await refreshStatus();
+    const laptopOnline = s.devices.some((d) => d.last_seen_at && Date.now() / 1000 - d.last_seen_at < 90);
+    setPills(true, laptopOnline, listening || wakeOn);
+    renderIntegrations($("focusStates"), await integrationRows());
+  } catch (e) { setPills(false, false, false); }
+  if (reducedMotion) drawOrb($("focusCanvas"), true);
+}
+async function focusSend() {
+  const text = val("focusInput"); if (!text) return;
+  $("focusInput").value = "";
+  $("focusLabel").textContent = "Thinking…";
+  const reply = await talkOrType(text, $("focusReply"));
+  $("focusLabel").textContent = "Deep Focus — ITACHI is ready";
+  return reply;
+}
+function focusMic() {
+  const rec = makeRecognition(false, async (text) => {
+    $("focusInput").value = text;
+    await focusSend();
+  });
+  if (!rec) { toast("Speech recognition not supported in this browser — type instead"); return; }
+  startMicAnalyser();
+  setOrb("listening", "Listening…");
+  setPills(true, false, true);
+  rec.onend = () => { setOrb("idle"); };
+  rec.start();
+}
+
+// ----- ITACHI Vision -----
+async function loadVision() {
+  try {
+    const v = await api("/api/vision/status");
+    $("visionBadge").innerHTML = dot(v.state[0], v.state[1]);
+    $("visionStatus").innerHTML =
+      `${dot(v.state[0], v.state[1])}<br><span class="small">` +
+      `OCR (tesseract): ${v.tesseract ? "available" : "⚪ not installed"} · ` +
+      `Companion: ${v.companion_online ? "online" : "🔴 offline"} · ${esc(v.privacy)}</span>`;
+  } catch (e) { $("visionStatus").textContent = e.message; }
+}
+function renderVisionResult(r) {
+  const m = r.metadata || {};
+  $("visionResult").innerHTML = `<div class="card" style="margin:0">
+    <h3>${r.state ? dot(r.state[0], r.state[1]) : esc(r.status || "Result")}</h3>
+    <div class="muted" style="margin-top:8px">${esc(m.filename || "image")} · ${esc(m.format || "?")} ·
+      ${m.width ? m.width + "×" + m.height : "size unknown"} · ${m.size_bytes ?? "?"} bytes ·
+      stored: ${esc(String(r.stored))}</div>` +
+    (r.analysis ? `<div style="margin-top:12px;line-height:1.65">${esc(r.analysis)}</div>
+      <div class="small" style="margin-top:8px">${esc(r.provider || "")} · ${esc(r.model || "")} · ${r.latency_ms ?? "?"}ms</div>`
+      : `<div class="muted" style="margin-top:12px">${esc(r.reason || r.error || "No AI analysis.")}</div>`) +
+    (r.ocr_text ? `<h3 style="margin-top:14px">OCR text (real)</h3><pre>${esc(r.ocr_text)}</pre>`
+      : r.ocr_note ? `<div class="small" style="margin-top:10px">${esc(r.ocr_note)}</div>` : "") +
+    (r.saved_to_memory ? `<div class="small">Summary saved to memory (image not stored).</div>` : "") +
+    `</div>`;
+}
+async function visionAnalyzeUpload() {
+  const f = $("visionFile").files[0];
+  if (!f) return toast("Pehle image choose karo");
+  const askFirst = $("visionAskFirst").checked;
+  if (askFirst && !confirm("ITACHI is image ko dekhe? Analysis memory me hoga, image store nahi hogi."))
+    return toast("Cancelled — ITACHI ne image nahi dekhi");
+  const fd = new FormData();
+  fd.append("file", f);
+  fd.append("question", val("visionQuestion"));
+  fd.append("confirmed", "true");
+  fd.append("ask_first", askFirst ? "true" : "false");
+  fd.append("save_to_memory", $("visionSave").checked ? "true" : "false");
+  setOrb("thinking", "ITACHI Vision analysing…");
+  try {
+    const r = await fetch("/api/vision/analyze", {method: "POST",
+      headers: authToken ? {Authorization: "Bearer " + authToken} : {}, body: fd});
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok && !data.metadata) throw new Error(data.error || data.detail || ("HTTP " + r.status));
+    renderVisionResult(data);
+  } catch (e) { toast(e.message); }
+  setOrb("idle");
+}
+async function visionCompanionScreenshot() {
+  const askFirst = $("visionAskFirst").checked;
+  if (askFirst && !confirm("ITACHI laptop ka screenshot leke dekhe? Image memory-only rahegi, store nahi hogi."))
+    return toast("Cancelled — screenshot nahi liya");
+  try {
+    const devices = await api("/api/devices");
+    if (!devices.length) return toast("Laptop not connected — PC Control me pair karo pehle");
+    const task = await post("/api/device-tasks", {device_id: devices[0].id,
+      action: "screenshot", params: {return_base64: true}, confirmed: true});
+    $("visionResult").innerHTML = '<div class="muted">Screenshot queued — companion ka wait…</div>';
+    for (let i = 0; i < 20; i++) {
+      await new Promise((res) => setTimeout(res, 1500));
+      const tasks = await api("/api/device-tasks");
+      const t = tasks.find((x) => x.id === task.id);
+      if (!t) break;
+      if (t.status === "done") {
+        const r = await post("/api/vision/analyze-task", {task_id: task.id,
+          question: val("visionQuestion"), confirmed: true, ask_first: askFirst,
+          save_to_memory: $("visionSave").checked});
+        renderVisionResult(r);
+        return;
+      }
+      if (["failed", "cancelled"].includes(t.status)) {
+        $("visionResult").innerHTML = `<div>${dot("red", "Screenshot " + t.status + ": " + (t.result || ""))}</div>`;
+        return;
+      }
+    }
+    $("visionResult").innerHTML = `<div>${dot("yellow", "Companion ne abhi tak screenshot nahi bheja — laptop online hai?")}</div>`;
+  } catch (e) { toast(e.message); }
+}
+
+// ----- Doctor / Replay / Research -----
+async function loadDoctor() {
+  const r = await api("/api/doctor");
+  $("doctorOut").innerHTML = "<table>" + r.checks.map((c) =>
+    `<tr><td style="width:230px"><b>${esc(c.name)}</b></td>
+     <td>${dot(c.status, c.icon + " " + c.detail)}${c.hint ? `<br><span class="small">→ ${esc(c.hint)}</span>` : ""}</td></tr>`).join("") +
+    `</table><div class="small" style="margin-top:8px">🟢 ${r.summary.green} ok · 🟡 ${r.summary.yellow} config required · 🔴 ${r.summary.red} problem · ⚪ ${r.summary.grey} not tested · ${esc(r.note)}</div>`;
+}
+async function loadReplay() {
+  const status = $("replayStatus") ? $("replayStatus").value : "";
+  const source = $("replaySource") ? val("replaySource") : "";
+  const r = await api("/api/replay?status=" + encodeURIComponent(status) +
+                      "&source=" + encodeURIComponent(source));
+  $("replayOut").innerHTML = (r.device_tasks.length ? r.device_tasks.map((t) =>
+    `<div class="replay-item"><b>${esc(t.action)}</b> ${dot(
+      t.status === "done" ? "green" : t.status === "failed" ? "red"
+      : ["cancelled", "dry_run"].includes(t.status) ? "grey" : "yellow", t.status)}
+      <span class="small">${esc(t.category)}${t.dry_run ? " · dry-run (not executed)" : ""}</span>
+      <div class="replay-steps">${t.steps.map((s, i) =>
+        (i ? '<span class="arrow">→</span>' : "") +
+        `<span class="step ${esc(s.step)}">${esc(s.step)} · ${new Date(s.at * 1000).toLocaleTimeString()}</span>`).join("")}</div>
+      <div class="small" style="margin-top:7px">Verification: ${esc(t.verification_method || "—")}
+      ${t.verified != null ? " · Verified: " + esc(String(t.verified)) : ""}</div>
+      <pre style="margin-top:8px">${esc(JSON.stringify(t.result, null, 1).slice(0, 600))}</pre></div>`).join("")
+    : '<div class="muted">No device actions yet — PC Control se action queue karo (dry-run bhi chalega).</div>') +
+    `<h3 style="margin-top:16px">Audit logs${source ? " (filtered)" : ""}</h3>` + logsTable(r.logs.slice(0, 25));
+}
+async function researchUrl() {
+  const url = val("researchUrl");
+  if (!url) return toast("Research URL dalo");
+  $("researchOut").innerHTML = '<div class="muted">Researching (real fetch)…</div>';
+  setOrb("thinking");
+  try {
+    const r = await post("/api/agents/research/action",
+      {action: "save_report", params: {url}});
+    const res = r.result || {};
+    if (res.error) throw new Error(res.error);
+    const sources = res.sources || [{url: res.source, title: res.title,
+      snippet: res.snippet, image: res.image}];
+    $("researchOut").innerHTML = sources.map((s) =>
+      `<div class="card sourcecard" style="margin:0 0 12px">
+        ${s.image ? `<img src="${esc(s.image)}" alt="Source image" loading="lazy"
+          onerror="this.style.display='none'">` : ""}
+        <div><b>${esc(s.title || s.url)}</b>
+        <div class="muted" style="margin:6px 0">${esc(s.snippet || res.preview || "")}</div>
+        <a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.url)}</a>
+        <div class="small" style="margin-top:6px">Saved to memory with sources · report id ${esc((res.report_saved || {}).saved || "")}</div>
+        </div></div>`).join("");
+    toast("Research saved to memory with sources");
+  } catch (e) { $("researchOut").innerHTML = `<div>${dot("red", e.message)}</div>`; }
+  setOrb("idle");
+}
+
+// ---------- computer use loop ----------
+async function emergencyStopAll() {
+  const r = await post("/api/computer-use/emergency-stop");
+  toast(`Emergency stop ON — ${r.loop_tasks_halted} loop task(s) halted, ${r.device_tasks_cancelled} device task(s) cancelled`);
+  if (document.body.dataset.page === "computer-use") loadComputerUse();
+  if (document.body.dataset.page === "security") loadSecurity();
+  loadDashboard().catch(() => {});
+}
+function cuStatusDot(status) {
+  return dot(status === "complete" ? "green" : ["failed", "needs_human"].includes(status) ? "red"
+    : status === "cancelled" ? "grey" : "yellow", status);
+}
+async function loadComputerUse() {
+  const [devices, tasks, confs, hist, health] = await Promise.all([
+    api("/api/devices"), api("/api/computer-use/tasks"),
+    api("/api/computer-use/confirmations?status=pending"),
+    api("/api/computer-use/history?limit=30"), api("/api/health")]);
+  const online = devices.some((d) => d.last_seen_at && Date.now() / 1000 - d.last_seen_at < 90);
+  $("cuBadge").innerHTML = health.emergency_stop ? dot("red", "Emergency stop ON")
+    : online ? dot("green", "Companion online")
+    : devices.length ? dot("yellow", "Companion paired, not online")
+    : dot("red", "No device paired");
+  $("cuState").innerHTML = health.emergency_stop
+    ? '<div class="empty"><b>Emergency stop is ON.</b><br>All loop/device/terminal actions are halted. Turn it off in Security Center when ready.</div>'
+    : devices.length ? "" :
+    '<div class="empty"><b>Laptop not connected.</b><br>Browser/local tasks still run here; device steps (click/type/terminal on the laptop) pause as needs-human until the companion is paired and online.</div>';
+  $("cuDevice").innerHTML = '<option value="">(no device — browser/local only)</option>' +
+    devices.map((d) => `<option value="${d.id}">${esc(d.name)}</option>`).join("");
+  $("cuConfirmations").innerHTML = confs.length
+    ? "<table><tr><th>What</th><th>Kind</th><th>Asked</th><th></th></tr>" +
+      confs.map((c) => `<tr><td>${esc(c.description)}</td><td>${esc(c.kind)}</td>
+        <td>${new Date(c.created_at * 1000).toLocaleTimeString()}</td>
+        <td><button class="act" onclick="cuDecide('${c.id}',true)">Approve</button>
+        <button class="danger" onclick="cuDecide('${c.id}',false)">Deny</button></td></tr>`).join("") + "</table>"
+    : '<div class="muted">None waiting.</div>';
+  $("cuTasks").innerHTML = tasks.length
+    ? "<table><tr><th>Goal</th><th>Status</th><th>Progress</th><th>Planner</th><th></th></tr>" +
+      tasks.slice(0, 20).map((t) => `<tr><td>${esc(t.goal.slice(0, 80))}${t.error ? `<div class="small">${esc(t.error.slice(0, 140))}</div>` : ""}</td>
+        <td>${cuStatusDot(t.status)}</td>
+        <td><progress value="${t.progress || 0}" max="1" style="width:90px"></progress> ${t.current_step}/${t.total_steps}</td>
+        <td>${esc(t.planner)}</td>
+        <td>${["planned", "running", "needs_confirmation"].includes(t.status)
+          ? `<button onclick="cuCancel('${t.id}')">Cancel</button>` : ""}</td></tr>`).join("") + "</table>"
+    : '<div class="muted">No computer-use tasks yet.</div>';
+  $("cuHistory").innerHTML = hist.history.length
+    ? "<table><tr><th>Time</th><th>Action</th><th>Tier</th><th>Target</th><th>Result</th></tr>" +
+      hist.history.map((h) => `<tr><td>${new Date(h.ts * 1000).toLocaleTimeString()}</td>
+        <td>${esc(h.action)}</td><td>${esc(h.tier || "")}</td>
+        <td class="mono">${esc((h.target || "").slice(0, 60))}</td>
+        <td>${esc(h.result || "")}</td></tr>`).join("") + "</table>"
+    : '<div class="muted">No actions recorded yet.</div>';
+}
+async function startComputerUse() {
+  try {
+    const t = await post("/api/computer-use/tasks", {
+      goal: val("cuGoal"), device_id: $("cuDevice").value || null});
+    toast("Task started: " + t.status + " (" + t.total_steps + " steps, " + t.planner + ")");
+    loadComputerUse();
+  } catch (e) { toast(e.message); }
+}
+async function cuCancel(id) { await post(`/api/computer-use/tasks/${id}/cancel`); loadComputerUse(); }
+async function cuDecide(id, approve) {
+  await post(`/api/computer-use/confirmations/${id}/${approve ? "approve" : "deny"}`);
+  toast(approve ? "Approved — task resuming" : "Denied — task paused");
+  loadComputerUse();
+}
+setInterval(() => {
+  if (document.body.dataset.page === "computer-use") loadComputerUse().catch(() => {});
+}, 3000);
+
+// ===== Unified Step 3a: gateway / personal / permissions / resources =====
+// Every control below calls a real API; statuses come from backend state.
+function syncModeUi(mode, resourceMode, unread) {
+  if (mode) document.querySelectorAll("#modeSelector button").forEach((b) =>
+    b.classList.toggle("act", b.dataset.mode === mode));
+  if (resourceMode) {
+    if ($("resourceModeSel")) $("resourceModeSel").value = resourceMode;
+    if ($("resourceModeSel2")) $("resourceModeSel2").value = resourceMode;
+  }
+  if (unread != null && $("notifCount")) {
+    $("notifCount").style.display = unread ? "" : "none";
+    $("notifCount").textContent = unread + " unread";
+  }
+}
+async function setActiveMode(mode) {
+  try {
+    const r = await post("/api/gateway/mode", {mode});
+    syncModeUi(mode, null, null);
+    toast("Mode: " + mode + " (profile " + r.profile.name + ")");
+    if (document.body.dataset.page === "models") loadProviders();
+    if (document.body.dataset.page === "dashboard") loadDashboard();
+  } catch (e) { toast(e.message); }
+}
+async function setResourceMode(mode) {
+  try {
+    const r = await put("/api/resources/mode", {mode});
+    syncModeUi(null, mode, null);
+    toast("Resource mode: " + r.caps.label + " — " + r.caps.note);
+    if (document.body.dataset.page === "settings") loadSettings();
+    if (document.body.dataset.page === "dashboard") loadActivity();
+  } catch (e) { toast(e.message); }
+}
+function resourceSummary(res) {
+  const b = res.backend_process, c = res.caps;
+  return `<table>
+    <tr><td><b>Mode</b></td><td>${esc(c.label)} — agents ≤${c.max_concurrent_agents}, chats ≤${c.max_concurrent_chats}, browser ${c.browser_enabled ? "on" : "gated off"}, OCR ${c.ocr_enabled ? "on" : "gated off"}</td></tr>
+    <tr><td><b>Backend RAM (RSS)</b></td><td>${b.rss_mb != null ? b.rss_mb + " MB" : "—"} · CPU ${b.cpu_percent_since_last_call != null ? b.cpu_percent_since_last_call + "%" : "—"} · uptime ${Math.round(b.uptime_s)}s · startup ${b.startup_ms != null ? b.startup_ms + " ms" : "—"}</td></tr>
+    <tr><td><b>Concurrency</b></td><td>agents ${res.concurrency.agents.active}/${res.concurrency.agents.cap} (peak ${res.concurrency.agents.peak}) · chats ${res.concurrency.chats.active}/${res.concurrency.chats.cap} (peak ${res.concurrency.chats.peak})</td></tr>
+    <tr><td><b>System</b></td><td>RAM available ${res.system.ram_available_mb} / ${res.system.ram_total_mb} MB · load ${res.system.load_avg_1m ?? "—"} · ${res.system.cpu_count} cores</td></tr>
+    <tr><td><b>Companion</b></td><td class="muted">${esc(res.companion.note)}</td></tr></table>`;
+}
+async function loadActivity() {
+  const [a, res] = await Promise.all([api("/api/activity"), api("/api/resources")]);
+  if ($("dashResources")) $("dashResources").innerHTML = resourceSummary(res);
+  if (!$("dashActivity")) return;
+  const cu = a.computer_use_active.map((t) =>
+    `<div>${dot("yellow", t.status)} <b>${esc(t.goal.slice(0, 70))}</b> — step ${t.current_step}/${t.total_steps}</div>`).join("");
+  const dt = a.device_tasks_active.map((t) =>
+    `<div>${dot("yellow", t.status)} ${esc(t.action)} (${esc(t.category)})</div>`).join("");
+  const logs = a.recent_logs.slice(0, 6).map((l) =>
+    `<div class="small">${new Date(l.created_at * 1000).toLocaleTimeString()} · ${esc(l.source)} · ${esc(l.message.slice(0, 110))}</div>`).join("");
+  $("dashActivity").innerHTML =
+    `<div>Mode <b>${esc(a.active_mode)}</b> · profile <b>${esc(a.active_profile || "—")}</b> · resources <b>${esc(a.resource_mode)}</b>
+     · backend RSS <b>${a.backend.rss_mb != null ? a.backend.rss_mb + " MB" : "—"}</b>
+     · pending tasks ${a.pending_tasks} · confirmations waiting ${a.pending_confirmations}
+     · unread notifications ${a.unread_notifications}</div>` +
+    (cu || dt ? cu + dt : '<div class="muted">No computer-use or device tasks running.</div>') +
+    `<div style="margin-top:8px">${logs || '<span class="muted">No recent activity.</span>'}</div>`;
+}
+
+// ---- model gateway ----
+let gatewayCache = {profiles: [], agents: []};
+async function loadGateway() {
+  const [gw, usage, agents] = await Promise.all([
+    api("/api/gateway/profiles"), api("/api/gateway/usage"),
+    api("/api/gateway/agents")]);
+  gatewayCache = {profiles: gw.profiles, agents: agents.agents};
+  syncModeUi(gw.active_mode, null, null);
+  const provOptions = providersCache.map((p) =>
+    `<option value="${p.id}">${esc(p.name)}${p.enabled ? "" : " (disabled)"}</option>`).join("");
+  const keyOptions = providersCache.flatMap((p) => p.keys.map((k) =>
+    `<option value="${k.id}">${esc(p.name)} · ${esc(k.label || "key")} ${esc(k.masked)}</option>`)).join("");
+  $("gatewayProfiles").innerHTML = gw.profiles.map((prof) => `
+    <div class="card" style="margin:10px 0"><h3>${esc(prof.name)}
+      <span class="badge">${esc(prof.kind)}</span>
+      ${prof.active ? '<span class="badge ok">active</span>' : ""}
+      ${prof.enabled ? "" : '<span class="badge bad">disabled</span>'}
+      <span class="badge">${esc(prof.selection_mode)}</span></h3>
+    <div class="muted">${esc(prof.description || "")}</div>
+    <div style="margin-top:8px">${prof.members.length
+      ? "<table><tr><th>Provider</th><th>Role</th><th>Model</th><th>Credential</th><th>Health</th><th></th></tr>" +
+        prof.members.map((m) => `<tr><td><b>${esc(m.provider_name)}</b>${m.provider_enabled ? "" : ' <span class="badge bad">disabled — never routed</span>'}
+          <br><span class="small">scope ${esc(m.scope)} · sharing ${m.data_sharing ? "on" : "off"}</span></td>
+          <td>${esc(m.role)}</td><td>${esc(m.model_id || "(provider default)")}</td>
+          <td>${m.key_id ? "key ref " + esc(m.key_masked || "") : "rotate all keys"}</td>
+          <td>${esc(m.health)}${m.last_latency_ms ? " · " + m.last_latency_ms + "ms" : ""}</td>
+          <td><button class="danger" onclick="removeMember('${prof.id}','${m.provider_id}')">Remove</button></td></tr>`).join("") + "</table>"
+      : '<span class="muted">No members — legacy chain applies (agent assignment → primary → fallback order).</span>'}</div>
+    <div class="row" style="margin-top:10px">
+      <div><label>Provider</label><select id="member-prov-${prof.id}">${provOptions || '<option value="">(add a provider first)</option>'}</select></div>
+      <div><label>Role</label><select id="member-role-${prof.id}">
+        <option value="primary">primary</option><option value="fallback">fallback</option>
+        <option value="member" selected>member</option></select></div>
+      <div><label>Model override</label><input id="member-model-${prof.id}" placeholder="(provider default)"></div>
+      <div><label>Credential reference</label><select id="member-key-${prof.id}">
+        <option value="">Rotate all enabled keys</option>${keyOptions}</select></div>
+      <div><label>&nbsp;</label><button style="width:100%" onclick="addMember('${prof.id}')">Assign</button></div>
+    </div>
+    <label class="checkline"><input type="checkbox" id="route-personal-${prof.id}" ${prof.routing.use_personal_in_cyber ? "checked" : ""}>
+      Use personal models in cyber</label>
+    <label class="checkline"><input type="checkbox" id="route-cyber-${prof.id}" ${prof.routing.use_cyber_in_personal ? "checked" : ""}>
+      Use cyber models in personal</label>
+    <label class="checkline"><input type="checkbox" id="route-share-${prof.id}" ${prof.routing.share_context ? "checked" : ""}>
+      Share context (memory + custom instructions) with providers</label>
+    <div class="btnrow">
+      <button class="act" onclick="activateProfile('${prof.id}')">Activate</button>
+      <button onclick="saveProfileRouting('${prof.id}')">Save routing toggles</button>
+      <button onclick="toggleProfileSelection('${prof.id}','${prof.selection_mode === "auto" ? "manual" : "auto"}')">
+        Switch to ${prof.selection_mode === "auto" ? "manual" : "auto"} selection</button>
+      <button onclick="toggleProfileEnabled('${prof.id}',${prof.enabled ? "false" : "true"})">${prof.enabled ? "Disable" : "Enable"}</button>
+      ${prof.kind === "custom" ? `<button class="danger" onclick="deleteProfileUi('${prof.id}')">Delete profile</button>` : ""}
+    </div></div>`).join("");
+  const t = usage.totals || {};
+  $("gatewayUsage").innerHTML =
+    `<div>Last 30 days: <b>${t.requests || 0}</b> requests · ${t.successes || 0} ok ·
+     ${t.total_tokens || 0} tokens · cost <b>${t.cost_usd != null ? "$" + Number(t.cost_usd).toFixed(4) : "— unknown"}</b>
+     ${t.cost_unknown_requests ? `(${t.cost_unknown_requests} requests without pricing)` : ""}</div>` +
+    (usage.per_provider.length
+      ? "<table><tr><th>Provider</th><th>Requests</th><th>Tokens</th><th>Avg latency</th><th>Cost</th></tr>" +
+        usage.per_provider.map((u) => `<tr><td><b>${esc(u.provider_name)}</b></td>
+          <td>${u.requests} (${u.successes || 0} ok)</td><td>${u.total_tokens || 0}</td>
+          <td>${u.avg_latency_ms != null ? u.avg_latency_ms + " ms" : "—"}</td>
+          <td>${u.cost_usd != null ? "$" + Number(u.cost_usd).toFixed(4) : "— unknown"}</td></tr>`).join("") + "</table>"
+      : '<div class="muted">No usage recorded yet — chat once and it appears here with real tokens/latency.</div>') +
+    `<div class="small muted">${esc(usage.cost_note)}</div>`;
+  $("priceProvider").innerHTML = provOptions;
+  $("gatewayAgents").innerHTML = "<table><tr><th>Agent</th><th>Status</th><th>Profile</th><th>Provider</th><th>Model</th><th></th></tr>" +
+    agents.agents.map((a) => `<tr><td><b>${esc(a.name)}</b><br><span class="small">${esc(a.id)}</span></td>
+      <td>${a.status === "placeholder" ? dot("grey", a.status) : dot(a.enabled ? "green" : "grey", a.status)}</td>
+      <td><select id="assign-profile-${a.id}"><option value="">(active profile)</option>
+        ${gw.profiles.map((prof) => `<option value="${prof.id}" ${a.assignment && a.assignment.profile_id === prof.id ? "selected" : ""}>${esc(prof.name)}</option>`).join("")}</select></td>
+      <td><select id="assign-provider-${a.id}"><option value="">(profile decides)</option>
+        ${providersCache.map((p) => `<option value="${p.id}" ${a.assignment && a.assignment.provider_id === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></td>
+      <td><input id="assign-model-${a.id}" value="${esc(a.assignment ? a.assignment.model_id : "")}" placeholder="(default)"></td>
+      <td><button style="white-space:nowrap" onclick="assignAgentModel('${a.id}')">Save</button></td></tr>`).join("") + "</table>";
+}
+async function createProfile() {
+  const name = val("newProfileName");
+  if (!name) return toast("Profile name do pehle");
+  await post("/api/gateway/profiles", {name, kind: "custom",
+    selection_mode: $("newProfileSelection").value});
+  $("newProfileName").value = ""; toast("Profile created"); loadGateway();
+}
+async function activateProfile(id) {
+  const r = await post(`/api/gateway/profiles/${id}/activate`);
+  toast("Active profile: " + r.name); loadGateway();
+}
+async function saveProfileRouting(id) {
+  await put("/api/gateway/profiles/" + id, {routing: {
+    use_personal_in_cyber: $("route-personal-" + id).checked,
+    use_cyber_in_personal: $("route-cyber-" + id).checked,
+    share_context: $("route-share-" + id).checked}});
+  toast("Routing toggles saved"); loadGateway();
+}
+async function toggleProfileSelection(id, mode) {
+  await put("/api/gateway/profiles/" + id, {selection_mode: mode});
+  toast("Selection: " + mode); loadGateway();
+}
+async function toggleProfileEnabled(id, on) {
+  await put("/api/gateway/profiles/" + id, {enabled: !!on});
+  loadGateway();
+}
+async function deleteProfileUi(id) {
+  if (confirm("Delete this custom profile? Providers/keys are untouched."))
+    { await del("/api/gateway/profiles/" + id); loadGateway(); }
+}
+async function addMember(profileId) {
+  const providerId = $("member-prov-" + profileId).value;
+  if (!providerId) return toast("Pehle provider add karo");
+  try {
+    await post(`/api/gateway/profiles/${profileId}/members`, {
+      provider_id: providerId, role: $("member-role-" + profileId).value,
+      model_id: val("member-model-" + profileId),
+      key_id: $("member-key-" + profileId).value || null});
+    toast("Provider assigned (credential referenced, not copied)");
+    loadGateway();
+  } catch (e) { toast(e.message); }
+}
+async function removeMember(profileId, providerId) {
+  await del(`/api/gateway/profiles/${profileId}/members/${providerId}`);
+  loadGateway();
+}
+async function assignAgentModel(agentId) {
+  try {
+    await put(`/api/gateway/agents/${agentId}/model`, {
+      profile_id: $("assign-profile-" + agentId).value || null,
+      provider_id: $("assign-provider-" + agentId).value || null,
+      model_id: val("assign-model-" + agentId), selection_mode: "auto"});
+    toast("Model assignment saved for " + agentId); loadGateway();
+  } catch (e) { toast(e.message); }
+}
+async function gatewayHealthCheck() {
+  $("gatewayHealthOut").textContent = "checking (real model-list calls)…";
+  const r = await post("/api/gateway/health-check");
+  $("gatewayHealthOut").textContent = r.results.map((x) =>
+    `${x.provider}: ${x.status}${x.latency_ms != null ? " " + x.latency_ms + "ms" : ""}`).join(" · ")
+    || "no providers configured";
+  loadProviders();
+}
+async function savePricing() {
+  const providerId = $("priceProvider").value, model = val("priceModel");
+  if (!providerId || !model) return toast("Provider + model ID chahiye");
+  await put("/api/gateway/pricing", {provider_id: providerId, model_id: model,
+    input_per_1m: +$("priceIn").value || 0,
+    output_per_1m: +$("priceOut").value || 0});
+  toast("Pricing saved — cost tracking on for " + model); loadGateway();
+}
+async function saveProviderRouting(id) {
+  await providerBody(id, {scope: $("scope-" + id).value,
+    data_sharing: $("share-" + id).checked});
+  toast("Scope/sharing saved"); loadProviders();
+}
+
+// ---- memory controls ----
+async function loadMemoryControls() {
+  const [ret, cands, ci] = await Promise.all([
+    api("/api/memory/retention"), api("/api/memory/candidates"),
+    api("/api/personal/custom-instructions")]);
+  $("retentionMode").value = ret.policy.extraction_mode;
+  $("retentionDays").value = ret.policy.auto_expire_days;
+  $("customInstructions").value = ci.text || "";
+  $("customInstructionsOn").checked = ci.enabled || !ci.text;
+  $("candidateList").innerHTML = cands.length
+    ? "<b>Pending memory candidates</b> (nothing saved until you approve)" +
+      cands.map((c) => `<div style="padding:6px 0;border-bottom:1px solid var(--border)">
+        <b>${esc(c.title)}</b> <span class="muted">${esc(c.content)}</span>
+        <span class="small">${esc(c.kind)} · ${esc(c.source)}</span>
+        <button class="act" onclick="decideCandidate('${c.id}',true)">Approve &amp; save</button>
+        <button class="danger" onclick="decideCandidate('${c.id}',false)">Reject</button></div>`).join("")
+    : '<span class="muted">No pending memory candidates.</span>';
+}
+async function saveRetention() {
+  await put("/api/memory/retention", {
+    extraction_mode: $("retentionMode").value,
+    auto_expire_days: +$("retentionDays").value || 0});
+  toast("Retention policy saved"); loadMemory();
+}
+async function runRetention() {
+  const r = await post("/api/memory/retention/run");
+  toast("Expiry ran — removed " + r.removed + " entries"); loadMemory();
+}
+async function decideCandidate(id, approve) {
+  await post(`/api/memory/candidates/${id}/${approve ? "approve" : "reject"}`);
+  toast(approve ? "Memory saved" : "Candidate rejected"); loadMemory();
+}
+async function saveCustomInstructions() {
+  await put("/api/personal/custom-instructions", {
+    text: $("customInstructions").value,
+    enabled: $("customInstructionsOn").checked});
+  toast("Custom instructions saved");
+}
+async function searchConversations() {
+  const q = val("convSearch");
+  if (!q) return toast("Search text do");
+  const r = await api("/api/conversations/search?q=" + encodeURIComponent(q));
+  $("convResults").innerHTML = r.results.length
+    ? r.results.map((c) => `<div style="padding:5px 0;border-bottom:1px solid var(--border)">
+        ${dot(c.role === "user" ? "green" : "grey", c.role)}
+        <span class="small">${new Date(c.created_at * 1000).toLocaleString()} · ${esc(c.agent_id)}${c.provider_name ? " · " + esc(c.provider_name) : ""}</span>
+        <div>${esc(c.content.slice(0, 300))}</div></div>`).join("")
+    : '<div class="muted">No matches in conversation history.</div>';
+}
+async function editMemory(id) {
+  const m = memoryCache.find((x) => x.id === id);
+  if (!m) return;
+  const title = prompt("Memory title", m.title);
+  if (title == null) return;
+  const content = prompt("Memory content", m.content || "");
+  if (content == null) return;
+  await put("/api/memory/" + id, {title, content, kind: m.kind, tags: m.tags,
+    source: m.source || "manual", expires_at: m.expires_at, pinned: !!m.pinned});
+  toast("Memory updated"); loadMemory();
+}
+async function togglePinMemory(id) {
+  const m = memoryCache.find((x) => x.id === id);
+  if (!m) return;
+  await put("/api/memory/" + id, {title: m.title, content: m.content,
+    kind: m.kind, tags: m.tags, source: m.source || "manual",
+    expires_at: m.expires_at, pinned: !m.pinned});
+  loadMemory();
+}
+
+// ---- tasks / notifications ----
+async function snoozeTask(id) { await post(`/api/tasks/${id}/snooze`, {minutes: 60}); toast("Snoozed 1h"); loadTasks(); }
+async function completeTask(id) { await post(`/api/tasks/${id}/complete`); loadTasks(); }
+async function cancelTaskUi(id) { await post(`/api/tasks/${id}/cancel`); toast("Task cancelled"); loadTasks(); }
+async function notifAction(id, action) { await post(`/api/notifications/${id}/${action}`); loadTasks(); }
+async function readAllNotifications() { await post("/api/notifications/read-all"); loadTasks(); }
+
+// ---- permissions v2 ----
+async function savePolicyV2() {
+  const policy = {};
+  ["READ", "CONTROL", "MODIFY", "ELEVATED", "DESTRUCTIVE"].forEach((cat) => {
+    policy[cat] = $("policy-" + cat).value;
+  });
+  await put("/api/permissions", {policy});
+  toast("Category policy saved (legacy view synced)"); loadSecurity();
+}
+async function revokeGrant(cat) {
+  await post("/api/permissions/session-revoke", {category: cat});
+  loadSecurity();
+}
+
+// ---- Step 3b: cybersecurity / orchestration / skills ----
+const sevBadge = (sev) => `<span class="badge ${sev === "CRITICAL" || sev === "HIGH" ? "bad" : sev === "MEDIUM" ? "warn" : "ok"}">${esc(sev)}</span>`;
+let cyberTargetCache = [];
+async function loadCyber() {
+  const [agents, targets, tools, reports] = await Promise.all([
+    api("/api/cyber/agents"), api("/api/cyber/targets"),
+    api("/api/cyber/tools"), api("/api/cyber/reports")]);
+  cyberTargetCache = targets.targets;
+  $("cyberAgents").innerHTML = "<table><tr><th>Agent</th><th>Responsibilities</th><th>Native tools</th><th>Model</th><th></th></tr>" +
+    agents.agents.map((a) => `<tr><td><b>${esc(a.name)}</b><br><span class="small">${esc(a.id)}</span></td>
+      <td class="small">${esc(a.responsibilities)}</td>
+      <td class="small">${esc((a.tools.native || []).join(", "))}</td>
+      <td class="small">${a.model_assignment ? esc(a.model_assignment.model_id || "(profile)") : "(active profile)"}</td>
+      <td><button onclick="toggleCyberAgent('${a.id}',${a.enabled ? "false" : "true"})">${a.enabled ? "Disable" : "Enable"}</button></td></tr>`).join("") + "</table>";
+  $("cyberTargets").innerHTML = targets.targets.length ? "<table><tr><th>Target</th><th>Scope</th><th>Active</th><th>Open findings</th><th>Actions</th></tr>" +
+    targets.targets.map((t) => `<tr><td><b>${esc(t.name)}</b><br><span class="small">${esc(t.base_url || t.local_path)}</span></td>
+      <td class="small">hosts ${esc(JSON.stringify(t.allowed_hosts))} paths ${esc(JSON.stringify(t.allowed_paths))} ports ${esc(JSON.stringify(t.allowed_ports))}<br>${esc(t.authorization)}</td>
+      <td>${t.allow_active ? dot("yellow", "active approved") : dot("grey", "passive only")}</td>
+      <td>${t.findings_open}</td>
+      <td><div class="btnrow">
+        <button class="act" onclick="scanTarget('${t.id}','passive')">Passive scan</button>
+        <button onclick="scanTarget('${t.id}','active')">Active scan</button>
+        <button onclick="showFindings('${t.id}')">Findings</button>
+        <button onclick="verifyTarget('${t.id}')">Verify</button>
+        <button onclick="retestTarget('${t.id}')">Retest</button>
+        <button onclick="remediationPlans('${t.id}')">Remediation plans</button>
+        <button onclick="makeReport('${t.id}')">Report PDF+HTML</button>
+        <button onclick="toggleActive('${t.id}',${t.allow_active ? "false" : "true"})">${t.allow_active ? "Revoke active" : "Approve active"}</button>
+        <button class="danger" onclick="deleteTarget('${t.id}')">Delete</button>
+      </div></td></tr>`).join("") + "</table>"
+    : '<span class="muted">No targets registered. Localhost/lab targets need no authorization text; anything else does.</span>';
+  $("cyberTools").innerHTML = "<table><tr><th>Tool</th><th>Purpose</th><th>State</th><th>Version</th><th></th></tr>" +
+    tools.tools.map((t) => `<tr><td><b>${esc(t.name)}</b></td><td class="small">${esc(t.purpose)}<br>${esc(t.resource_estimate)}</td>
+      <td>${t.installed ? dot("green", "installed") : dot("grey", "not installed")}${t.enabled ? "" : " (disabled)"}</td>
+      <td class="small">${esc(t.version || t.health)}</td>
+      <td><div class="btnrow"><button onclick="toggleTool('${t.name}',${t.enabled ? "false" : "true"})">${t.enabled ? "Disable" : "Enable"}</button>
+      ${t.installed ? "" : `<button onclick="installToolUi('${t.name}')">Install (approval)</button>`}</div></td></tr>`).join("") + "</table>";
+  $("cyberReports").innerHTML = reports.reports.length ? reports.reports.map((r) =>
+    `<div><b>${esc(r.title)}</b> <span class="small">${esc(JSON.stringify(r.summary))}</span>
+     <a href="/api/cyber/reports/${r.id}/download?fmt=pdf">PDF</a> ·
+     <a href="/api/cyber/reports/${r.id}/download?fmt=html">HTML</a></div>`).join("")
+    : '<span class="muted">No reports yet — scan a target, then “Report PDF+HTML”.</span>';
+  const sel = $("orchTarget");
+  if (sel) sel.innerHTML = targets.targets.map((t) =>
+    `<option value="${t.id}">${esc(t.name)}</option>`).join("") ||
+    '<option value="">(register a target first)</option>';
+}
+async function registerTarget() {
+  const r = await post("/api/cyber/targets", {name: val("cyberName"),
+    base_url: val("cyberUrl"), local_path: val("cyberPath"),
+    authorization: val("cyberAuth"),
+    allow_active: $("cyberActive").checked});
+  toast("Target registered: " + r.name); loadCyber();
+}
+async function scanTarget(id, mode) {
+  toast("Scanning (" + mode + ")…");
+  const r = await post(`/api/cyber/targets/${id}/scan`, {mode});
+  toast(`Scan done: ${r.summary.total} findings, risk ${r.summary.overall_risk}`);
+  loadCyber(); showFindings(id);
+}
+async function showFindings(id) {
+  const [f, rem] = await Promise.all([
+    api("/api/cyber/findings?target_id=" + id),
+    api("/api/cyber/remediations?target_id=" + id)]);
+  $("cyberFindings").innerHTML = f.findings.length ?
+    `<div>Overall risk ${sevBadge(f.summary.overall_risk)} · ${esc(JSON.stringify(f.summary.by_status))}</div>` +
+    "<table><tr><th>Severity</th><th>Finding</th><th>Status</th><th>CVSS/CWE</th><th>Affected</th></tr>" +
+    f.findings.map((x) => `<tr><td>${sevBadge(x.severity)}</td>
+      <td><b>${esc(x.title)}</b><br><span class="small">${esc(x.remediation)}</span></td>
+      <td>${esc(x.status)}<br><span class="small">conf ${Math.round(x.confidence * 100)}%</span></td>
+      <td>${x.cvss ?? "n/a"}<br><span class="small">${esc(x.cwe)}</span></td>
+      <td class="small">${esc(x.affected)}</td></tr>`).join("") + "</table>"
+    : '<span class="muted">No findings for this target yet.</span>';
+  $("cyberRemediations").innerHTML = rem.remediations.length ?
+    rem.remediations.map((r) => `<div style="margin:8px 0"><pre class="small">${esc(r.plan)}</pre>
+      <span class="badge">${esc(r.status)}</span> ${esc(r.result || "")}
+      ${r.status === "pending" ? `<button class="act" onclick="decideRemediation('${r.id}',true,'${id}')">Approve</button>
+        <button class="danger" onclick="decideRemediation('${r.id}',false,'${id}')">Reject</button>` : ""}
+      ${r.status === "approved" ? `<button class="act" onclick="applyRemediation('${r.id}','${id}')">Apply</button>` : ""}
+      </div>`).join("")
+    : '<span class="muted">No remediation plans — use “Remediation plans” on a target.</span>';
+}
+async function verifyTarget(id) { const r = await post(`/api/cyber/targets/${id}/verify`); toast("Verified " + r.checked.length + " findings"); showFindings(id); }
+async function retestTarget(id) { const r = await post(`/api/cyber/targets/${id}/retest`); toast("Retested " + r.checked.length + " findings"); showFindings(id); loadCyber(); }
+async function remediationPlans(id) { await post(`/api/cyber/targets/${id}/remediation-plans`); toast("Remediation plans created (approval required)"); showFindings(id); }
+async function decideRemediation(rid, approve, tid) { await post(`/api/cyber/remediations/${rid}/decide`, {approve}); showFindings(tid); }
+async function applyRemediation(rid, tid) { const r = await post(`/api/cyber/remediations/${rid}/apply`); toast(r.result || r.status); showFindings(tid); }
+async function makeReport(id) { const r = await post("/api/cyber/reports", {target_id: id}); toast("Report: " + r.pdf_path); loadCyber(); }
+async function toggleActive(id, on) { await put("/api/cyber/targets/" + id, {allow_active: on}); loadCyber(); }
+async function deleteTarget(id) { if (confirm("Delete target + findings?")) { await del("/api/cyber/targets/" + id); loadCyber(); } }
+async function toggleCyberAgent(id, on) { await put(`/api/cyber/agents/${id}/enabled`, {enabled: on}); loadCyber(); }
+async function toggleTool(name, on) { await put(`/api/cyber/tools/${name}/enabled`, {enabled: on}); loadCyber(); }
+async function installToolUi(name) {
+  const c = prompt(`Install ${name}? This runs the system package manager. Type INSTALL to approve:`);
+  if (c !== "INSTALL") return toast("Install not approved — nothing run");
+  const r = await post(`/api/cyber/tools/${name}/install`, {approved: true, confirm: "INSTALL"});
+  toast(name + " install rc=" + r.returncode); loadCyber();
+}
+async function loadOrchestration() {
+  const [runs, agents] = await Promise.all([
+    api("/api/orchestration/runs"), api("/api/orchestration/agents")]);
+  if (!cyberTargetCache.length) await loadCyber().catch(() => {});
+  $("orchRuns").innerHTML = `<div class="small">Resource mode ${esc(runs.activity.resource_mode)} · parallel cap ${runs.activity.parallel_cap} · peak parallel ${runs.activity.peak_parallel}</div>` +
+    (runs.runs.length ? runs.runs.map((r) => `<div class="card" style="margin:10px 0">
+      <b>${esc(r.title)}</b> <span class="badge">${esc(r.kind)}</span>
+      ${dot(r.status === "done" ? "green" : r.status === "failed" || r.status === "cancelled" ? "red" : "yellow", r.status)}
+      <span class="small">progress ${Math.round(r.progress * 100)}%</span>
+      ${["running", "queued", "awaiting_approval"].includes(r.status) ? `<button class="danger" onclick="cancelRun('${r.id}')">Cancel</button>` : ""}
+      <button onclick="skillFromRun('${r.id}')" ${r.status === "done" ? "" : "disabled"}>Save as skill draft</button>
+      <table><tr><th>#</th><th>Step</th><th>Agent</th><th>Status</th><th>Log / actions</th></tr>
+      ${r.steps.map((s) => `<tr><td>${s.idx}</td><td>${esc(s.name)}</td><td class="small">${esc(s.agent_id)}</td>
+        <td>${esc(s.status)}${s.error ? `<br><span class="small">${esc(s.error)}</span>` : ""}</td>
+        <td><pre class="small">${esc((s.log || "").slice(-300))}</pre>
+        ${s.status === "awaiting_approval" ? `<button class="act" onclick="approveStepUi('${r.id}',${s.idx},true)">Approve</button>
+          <button class="danger" onclick="approveStepUi('${r.id}',${s.idx},false)">Reject</button>` : ""}
+        ${["failed", "cancelled"].includes(s.status) ? `<button onclick="retryStepUi('${r.id}',${s.idx})">Retry</button>` : ""}
+        </td></tr>`).join("")}</table></div>`).join("")
+      : '<span class="muted">No runs yet — start a hybrid audit above.</span>');
+  $("orchAgents").innerHTML = "<table><tr><th>Agent</th><th>Kind</th><th>State</th><th></th></tr>" +
+    agents.agents.map((a) => `<tr><td><b>${esc(a.name)}</b><br><span class="small">${esc(a.id)}</span></td>
+      <td>${esc(a.kind)}</td><td>${a.enabled ? dot("green", "enabled") : dot("grey", "disabled")}</td>
+      <td><button onclick="toggleOrchAgent('${a.id}',${a.enabled ? "false" : "true"})">${a.enabled ? "Disable" : "Enable"}</button></td></tr>`).join("") + "</table>";
+}
+async function startHybridAudit() {
+  const tid = $("orchTarget").value;
+  if (!tid) return toast("Register a cyber target first");
+  const r = await post("/api/orchestration/hybrid-audit",
+    {target_id: tid, mode: $("orchMode").value});
+  toast("Hybrid audit started: " + r.title);
+  loadOrchestration();
+}
+async function cancelRun(id) { await post(`/api/orchestration/runs/${id}/cancel`); setTimeout(loadOrchestration, 600); }
+async function approveStepUi(rid, idx, ok) { await post(`/api/orchestration/runs/${rid}/steps/${idx}/approve`, {approve: ok}); setTimeout(loadOrchestration, 800); }
+async function retryStepUi(rid, idx) { await post(`/api/orchestration/runs/${rid}/steps/${idx}/retry`); setTimeout(loadOrchestration, 800); }
+async function toggleOrchAgent(id, on) { await put(`/api/orchestration/agents/${id}/enabled`, {enabled: on}); loadOrchestration(); }
+async function skillFromRun(rid) { const r = await post("/api/skills/from-run", {run_id: rid}); toast("Draft skill saved: " + r.id + " (approve in Skills)"); }
+async function loadSkills() {
+  const data = await api("/api/skills");
+  $("skillList").innerHTML = data.skills.length ? data.skills.map((s) => `<div class="card" style="margin:10px 0">
+    <b>${esc(s.name)}</b> <span class="badge">v${esc(s.version)}</span>
+    <span class="badge">${esc(s.status)}</span>
+    ${s.enabled ? dot("green", "enabled") : dot("grey", "disabled")}
+    <div class="small">${esc(s.description)} · source ${esc(s.source)} · versions ${esc(s.versions.join(", "))}</div>
+    <div class="small">Declared: ${esc(JSON.stringify(s.manifest.permissions || []))} · Granted: ${esc(JSON.stringify(s.granted_permissions))}</div>
+    <div class="small">Tools: ${esc((s.manifest.tools || []).map((t) => t.name + " (" + t.operation + ")").join(", "))}</div>
+    ${(s.manifest.permissions || []).map((perm) => `<label class="checkline"><input type="checkbox" id="grant-${s.id}-${perm}" ${s.granted_permissions.includes(perm) ? "checked" : ""}> grant ${esc(perm)}</label>`).join("")}
+    <div class="btnrow">
+      ${s.status === "draft" ? `<button class="act" onclick="approveDraft('${s.id}')">Approve draft</button>` : ""}
+      <button onclick="toggleSkill('${s.id}',${s.enabled ? "false" : "true"})">${s.enabled ? "Disable" : "Enable with grants"}</button>
+      ${(s.manifest.tools || []).map((t) => `<button onclick="runSkillTool('${s.id}','${t.name}')">Run ${esc(t.name)}</button>`).join("")}
+      <button class="danger" onclick="removeSkillUi('${s.id}')">Remove</button>
+    </div>
+    <div class="small">${s.executions.map((e) => esc(e.tool + ": " + e.status)).join(" · ")}</div>
+    </div>`).join("") : '<span class="muted">No skills installed.</span>';
+}
+async function installSkillPkg() { const r = await post("/api/skills/install", {package_path: val("skillPkgPath")}); toast("Installed (disabled): " + r.id); loadSkills(); }
+async function installSkillManifest() {
+  let manifest; try { manifest = JSON.parse($("skillManifest").value); }
+  catch (e) { return toast("Manifest is not valid JSON"); }
+  const r = await post("/api/skills/install", {manifest});
+  toast("Installed (disabled, no grants): " + r.id); loadSkills();
+}
+async function toggleSkill(id, on) {
+  const grants = ["files.read", "files.write", "network.http"]
+    .filter((perm) => { const el = $(`grant-${id}-${perm}`); return el && el.checked; });
+  await put(`/api/skills/${id}/enabled`, {enabled: on, grant_permissions: grants});
+  loadSkills();
+}
+async function approveDraft(id) { await post(`/api/skills/${id}/approve-draft`); toast("Draft approved — now enable it"); loadSkills(); }
+async function removeSkillUi(id) { if (confirm("Remove skill " + id + "?")) { await del("/api/skills/" + id); loadSkills(); } }
+async function runSkillTool(id, tool) {
+  const text = prompt(`Run ${id}.${tool} — input text / filename:`, "hello itachi");
+  if (text === null) return;
+  try {
+    const r = await post(`/api/skills/${id}/run`,
+      {tool, args: {text, filename: text, content: text}});
+    toast(JSON.stringify(r.result).slice(0, 180));
+  } catch (e) { toast(e.message); }
+  loadSkills();
+}
+async function loadMcpTools() {
+  const r = await post("/api/skills/mcp", {jsonrpc: "2.0", id: 1, method: "tools/list"});
+  $("mcpOut").textContent = JSON.stringify(r.result, null, 2);
+}

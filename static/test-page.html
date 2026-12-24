@@ -1,0 +1,12 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<title>VENOM Browser Test Page</title></head><body>
+<h1>VENOM browser-agent test page</h1>
+<p id="status">ready</p>
+<button id="clickBtn" onclick="document.getElementById('status').textContent='clicked'">Click me</button>
+<form id="testForm" onsubmit="event.preventDefault();document.getElementById('status').textContent='submitted:'+document.getElementById('nameInput').value">
+<label>Name <input id="nameInput" name="name"></label>
+<label>City <input id="cityInput" name="city"></label>
+<button id="submitBtn" type="submit">Submit</button></form>
+<a id="dlLink" href="/static/manifest.json" download="manifest.json">Download manifest</a>
+<div style="height:2000px"></div><p id="bottom">bottom</p>
+</body></html>

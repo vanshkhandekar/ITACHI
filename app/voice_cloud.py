@@ -1,0 +1,522 @@
+"""Real cloud TTS integrations for Voice Studio (v1.1).
+
+Engines: ElevenLabs, Cartesia, Deepgram, OpenAI TTS, Google Cloud TTS,
+Azure Speech, plus OpenAI-compatible custom/Kokoro endpoints and a generic
+Piper-style HTTP endpoint. Each uses the provider's official REST API.
+
+Honesty note: request construction is unit-tested with a mocked transport
+(labelled as such in TEST_REPORT.md). Live synthesis requires the user's own
+API key per profile and is BLOCKED until one is entered in the dashboard —
+no key, no fake audio: a clear setup error is returned instead.
+
+Voice selection here is fully independent of AI model/provider selection:
+profiles carry their own encrypted key and never read provider tables.
+"""
+import base64
+import json
+import time
+from xml.sax.saxutils import escape as xml_escape
+
+import httpx
+
+from . import crypto
+
+# Test hook: tests set this to httpx.MockTransport to verify request
+# construction + error mapping. Production leaves it None (real network).
+TRANSPORT = None
+
+CLOUD_ENGINES = ("fish_audio", "elevenlabs", "cartesia", "deepgram", "openai_speech",
+                 "google_speech", "azure_speech", "custom_voice", "kokoro",
+                 "piper")
+
+LANG_CODE = {"en": "en-US", "hi": "hi-IN", "hinglish": "hi-IN"}
+AZURE_DEFAULT_VOICE = {"en": "en-US-AriaNeural", "hi": "hi-IN-SwaraNeural",
+                       "hinglish": "hi-IN-SwaraNeural"}
+OPENAI_VOICES = ["alloy", "ash", "ballad", "coral", "echo", "fable", "onyx",
+                 "nova", "sage", "shimmer", "verse"]  # documented static list
+DEEPGRAM_STATIC_VOICES = ["aura-2-thalia-en", "aura-2-andromeda-en",
+                          "aura-2-helena-en", "aura-asteria-en", "aura-luna-en"]
+
+
+class VoiceError(Exception):
+    def __init__(self, message: str, status: int = 502, code: str = ""):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+
+
+def _extra(profile: dict) -> dict:
+    try:
+        return json.loads(profile.get("extra") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        return {}
+
+
+def _key(profile: dict, engine: str) -> str:
+    key = crypto.decrypt(profile.get("encrypted_key") or "")
+    if not key and engine not in ("piper", "kokoro", "custom_voice"):
+        raise VoiceError(
+            f"No API key saved on this voice profile. Add your {engine} key in "
+            "Voice Studio (stored encrypted, masked) and press Test connection.",
+            status=503, code="missing_key")
+    return key
+
+
+def _client(timeout: float = 60) -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=httpx.Timeout(timeout), transport=TRANSPORT)
+
+
+def _map_error(engine: str, r: httpx.Response) -> VoiceError:
+    body = r.text[:300]
+    if r.status_code in (401, 403):
+        return VoiceError(f"{engine}: invalid or unauthorized API key "
+                          f"(HTTP {r.status_code}). Check the key on this profile. {body}",
+                          status=502, code="invalid_key")
+    if r.status_code == 402:
+        return VoiceError(f"{engine}: insufficient credit / payment required "
+                          f"(HTTP 402). Top up or check plan. {body}",
+                          status=502, code="insufficient_credit")
+    if r.status_code == 429:
+        return VoiceError(f"{engine}: rate limited / quota exceeded (HTTP 429). "
+                          f"Wait or check plan usage. {body}",
+                          status=502, code="rate_limited")
+    if r.status_code == 400:
+        return VoiceError(f"{engine}: bad request (HTTP 400) — check voice ID / "
+                          f"model / region on this profile. {body}",
+                          status=502, code="bad_request")
+    return VoiceError(f"{engine}: HTTP {r.status_code}: {body}",
+                      status=502, code="provider_error")
+
+
+async def _request(engine: str, method: str, url: str, **kw) -> httpx.Response:
+    try:
+        async with _client() as client:
+            r = await client.request(method, url, **kw)
+    except httpx.TimeoutException:
+        raise VoiceError(f"{engine}: request timed out. Check internet / endpoint.",
+                         status=504, code="timeout")
+    except httpx.HTTPError as e:
+        raise VoiceError(f"{engine}: connection failed: {e}",
+                         status=502, code="connection_failed")
+    if r.status_code >= 400:
+        raise _map_error(engine, r)
+    return r
+
+
+def _base(profile: dict, default: str) -> str:
+    return (profile.get("endpoint") or default).rstrip("/")
+
+
+# ---------------------------------------------------------------- synthesis
+async def synthesize(profile: dict, text: str) -> tuple[bytes, str, str]:
+    """Return (audio_bytes, media_type, engine). Raises VoiceError honestly."""
+    engine = profile.get("provider", "edge")
+    extra = _extra(profile)
+    voice = (profile.get("voice_name") or "").strip()
+    speed = float(profile.get("speed") or 1.0)
+    pitch = float(profile.get("pitch") or 1.0)
+    language = profile.get("language") or "en"
+
+    if engine == "fish_audio":
+        # PRIMARY cloud TTS. Official API (verified 2026-12-24 against
+        # https://docs.fish.audio/features/text-to-speech and the official
+        # fishaudio/docs repo): POST https://api.fish.audio/v1/tts,
+        # Authorization: Bearer <key>, model header (s3-pro recommended,
+        # s3-pro-free for testing), JSON {text, reference_id, format,
+        # prosody:{speed 0.5-2.0, volume dB}, language (BCP-47, used by
+        # text normalization), latency, normalize}. Response is chunked
+        # streaming audio bytes. Pitch/stability are NOT API parameters —
+        # emotion is via [bracket] tags inside the text on s2/s3 models.
+        key = _key(profile, engine)
+        body = {"text": text, "format": extra.get("format", "mp3"),
+                "prosody": {"speed": max(0.5, min(2.0, speed)),
+                            "volume": float(extra.get("volume_db", 0))},
+                "latency": extra.get("latency", "balanced"),
+                "normalize": True,
+                # hinglish -> hi for normalization (documented mapping)
+                "language": {"en": "en", "hi": "hi", "hinglish": "hi"}.get(language, "en")}
+        if voice:  # voice_name holds the Fish reference_id (manual entry ok)
+            body["reference_id"] = voice
+        if extra.get("temperature") is not None:
+            body["temperature"] = float(extra["temperature"])
+        r = await _request(engine, "POST",
+                           f"{_base(profile, 'https://api.fish.audio')}/v1/tts",
+                           headers={"Authorization": f"Bearer {key}",
+                                    "Content-Type": "application/json",
+                                    "model": extra.get("model_id", "s3-pro")},
+                           json=body)
+        return r.content, "audio/mpeg", engine
+
+    if engine == "elevenlabs":
+        key = _key(profile, engine)
+        if not voice:
+            raise VoiceError("ElevenLabs needs a voice ID on the profile "
+                             "(Voice Studio → Voices to discover IDs).",
+                             status=400, code="missing_voice")
+        r = await _request(engine, "POST",
+                           f"{_base(profile, 'https://api.elevenlabs.io')}"
+                           f"/v1/text-to-speech/{voice}",
+                           headers={"xi-api-key": key,
+                                    "Content-Type": "application/json",
+                                    "Accept": "audio/mpeg"},
+                           json={"text": text,
+                                 "model_id": extra.get("model_id", "eleven_multilingual_v2"),
+                                 "voice_settings": {
+                                     "stability": float(profile.get("stability") or 0.5),
+                                     "similarity_boost": float(extra.get("similarity_boost", 0.75))}})
+        return r.content, "audio/mpeg", engine
+
+    if engine == "cartesia":
+        key = _key(profile, engine)
+        if not voice:
+            raise VoiceError("Cartesia needs a voice ID on the profile.",
+                             status=400, code="missing_voice")
+        r = await _request(engine, "POST",
+                           f"{_base(profile, 'https://api.cartesia.ai')}/tts/bytes",
+                           headers={"X-API-Key": key,
+                                    "Cartesia-Version": extra.get("api_version", "2024-06-10"),
+                                    "Content-Type": "application/json"},
+                           json={"model_id": extra.get("model_id", "sonic-2"),
+                                 "transcript": text,
+                                 "voice": {"mode": "id", "id": voice},
+                                 "language": "hi" if language in ("hi", "hinglish") else "en",
+                                 "output_format": {"container": "mp3",
+                                                   "encoding": "mp3",
+                                                   "sample_rate": 44100}})
+        return r.content, "audio/mpeg", engine
+
+    if engine == "deepgram":
+        key = _key(profile, engine)
+        model = voice or extra.get("model_id", "aura-2-thalia-en")
+        r = await _request(engine, "POST",
+                           f"{_base(profile, 'https://api.deepgram.com')}/v1/speak",
+                           params={"model": model},
+                           headers={"Authorization": f"Token {key}",
+                                    "Content-Type": "application/json"},
+                           json={"text": text})
+        return r.content, "audio/mpeg", engine
+
+    if engine == "openai_speech":
+        key = _key(profile, engine)
+        r = await _request(engine, "POST",
+                           f"{_base(profile, 'https://api.openai.com/v1')}/audio/speech",
+                           headers={"Authorization": f"Bearer {key}",
+                                    "Content-Type": "application/json"},
+                           json={"model": extra.get("model_id", "gpt-4o-mini-tts"),
+                                 "voice": voice or "alloy",
+                                 "input": text,
+                                 "speed": max(0.25, min(4.0, speed)),
+                                 "response_format": "mp3"})
+        return r.content, "audio/mpeg", engine
+
+    if engine == "google_speech":
+        key = _key(profile, engine)
+        lang = extra.get("language_code") or LANG_CODE.get(language, "en-US")
+        voice_cfg = {"languageCode": lang}
+        if voice:
+            voice_cfg["name"] = voice
+        r = await _request(engine, "POST",
+                           f"{_base(profile, 'https://texttospeech.googleapis.com')}"
+                           "/v1/text:synthesize",
+                           headers={"X-Goog-Api-Key": key,
+                                    "Content-Type": "application/json"},
+                           json={"input": {"text": text}, "voice": voice_cfg,
+                                 "audioConfig": {"audioEncoding": "MP3",
+                                                 "speakingRate": speed,
+                                                 "pitch": (pitch - 1.0) * 10}})
+        try:
+            audio = base64.b64decode(r.json()["audioContent"])
+        except (KeyError, ValueError):
+            raise VoiceError("google_speech: unexpected response (no audioContent)",
+                             code="provider_error")
+        return audio, "audio/mpeg", engine
+
+    if engine == "azure_speech":
+        key = _key(profile, engine)
+        region = extra.get("region", "")
+        host = profile.get("endpoint") or (
+            f"https://{region}.tts.speech.microsoft.com" if region else "")
+        if not host:
+            raise VoiceError("Azure Speech needs a region on the profile "
+                             "(e.g. centralindia) or a full endpoint host.",
+                             status=400, code="missing_region")
+        voice_name = voice or AZURE_DEFAULT_VOICE.get(language, "en-US-AriaNeural")
+        lang = extra.get("language_code") or LANG_CODE.get(language, "en-US")
+        rate_pct = int(round((speed - 1.0) * 100))
+        pitch_pct = int(round((pitch - 1.0) * 50))
+        ssml = (f'<speak version="1.0" xml:lang="{lang}">'
+                f'<voice name="{xml_escape(voice_name)}">'
+                f'<prosody rate="{rate_pct:+d}%" pitch="{pitch_pct:+d}%">'
+                f'{xml_escape(text)}</prosody></voice></speak>')
+        r = await _request(engine, "POST",
+                           f"{host.rstrip('/')}/cognitiveservices/v1",
+                           headers={"Ocp-Apim-Subscription-Key": key,
+                                    "Content-Type": "application/ssml+xml",
+                                    "X-Microsoft-OutputFormat":
+                                        "audio-24khz-48kbitrate-mono-mp3",
+                                    "User-Agent": "ITACHI"},
+                           content=ssml.encode())
+        return r.content, "audio/mpeg", engine
+
+    if engine in ("custom_voice", "kokoro"):
+        # OpenAI-compatible /audio/speech (Kokoro-FastAPI and similar).
+        if not profile.get("endpoint"):
+            raise VoiceError(f"{engine}: set the endpoint (base URL of your "
+                             "local/custom speech server) on the profile.",
+                             status=400, code="missing_endpoint")
+        key = crypto.decrypt(profile.get("encrypted_key") or "")
+        headers = {"Content-Type": "application/json"}
+        if key:
+            headers["Authorization"] = f"Bearer {key}"
+        r = await _request(engine, "POST",
+                           f"{profile['endpoint'].rstrip('/')}/audio/speech",
+                           headers=headers,
+                           json={"model": extra.get("model_id", "kokoro"),
+                                 "voice": voice or "af_heart",
+                                 "input": text, "speed": speed,
+                                 "response_format": "mp3"})
+        return r.content, "audio/mpeg", engine
+
+    if engine == "piper":
+        if not profile.get("endpoint"):
+            raise VoiceError("piper: set the endpoint of your local Piper HTTP "
+                             "server on the profile.", status=400,
+                             code="missing_endpoint")
+        r = await _request(engine, "POST", profile["endpoint"],
+                           json={"text": text, "voice": voice})
+        ctype = r.headers.get("content-type", "audio/wav").split(";")[0]
+        return r.content, ctype, engine
+
+    raise VoiceError(f"Engine '{engine}' is not a server TTS engine "
+                     "(browser voice runs in the PWA).", status=400,
+                     code="unsupported_engine")
+
+
+# ------------------------------------------------------- discovery / testing
+async def list_voices(profile: dict) -> dict:
+    """Voice discovery where the official API supports it; otherwise a
+    clearly-labelled documented static list."""
+    engine = profile.get("provider", "")
+    extra = _extra(profile)
+    if engine == "fish_audio":
+        # GET https://api.fish.audio/model (official docs): page_size<=100,
+        # language, self, sort_by... returns {total, items:[{_id,title,...}]}
+        key = _key(profile, engine)
+        params = {"page_size": 50, "page_number": 1, "sort_by": "score"}
+        lang = {"en": "en", "hi": "hi", "hinglish": "hi"}.get(
+            profile.get("language") or "en")
+        if lang and not extra.get("all_languages"):
+            params["language"] = lang
+        if extra.get("self_only"):
+            params["self"] = "true"
+        r = await _request(engine, "GET",
+                           f"{_base(profile, 'https://api.fish.audio')}/model",
+                           params=params,
+                           headers={"Authorization": f"Bearer {key}"})
+        data = r.json()
+        items = data.get("items", []) if isinstance(data, dict) else []
+        voices = [{"id": v.get("_id") or v.get("id", ""),
+                   "name": v.get("title") or v.get("name", ""),
+                   "languages": v.get("languages", [])}
+                  for v in items if isinstance(v, dict)]
+        return {"voices": voices, "source": "api",
+                "total": data.get("total") if isinstance(data, dict) else None,
+                "note": "Use a voice id as reference_id (Voice name field), "
+                        "or paste any reference_id manually."}
+    if engine == "openai_speech":
+        _key(profile, engine)
+        return {"voices": [{"id": v, "name": v} for v in OPENAI_VOICES],
+                "source": "static_documented",
+                "note": "OpenAI has no voices-list API; this is the documented voice set."}
+    if engine == "deepgram":
+        key = _key(profile, engine)
+        try:
+            r = await _request(engine, "GET",
+                               f"{_base(profile, 'https://api.deepgram.com')}/v1/models",
+                               headers={"Authorization": f"Token {key}"})
+            data = r.json()
+            tts = data.get("tts", []) if isinstance(data, dict) else []
+            voices = [{"id": m.get("canonical_name") or m.get("name", ""),
+                       "name": m.get("name", "")} for m in tts if isinstance(m, dict)]
+            if voices:
+                return {"voices": voices, "source": "api"}
+        except VoiceError:
+            raise
+        return {"voices": [{"id": v, "name": v} for v in DEEPGRAM_STATIC_VOICES],
+                "source": "static_documented",
+                "note": "Models API returned no TTS models; documented Aura voices shown."}
+    if engine == "fish_audio":
+        # PRIMARY cloud TTS. Official API (verified 2026-12-24 against
+        # https://docs.fish.audio/features/text-to-speech and the official
+        # fishaudio/docs repo): POST https://api.fish.audio/v1/tts,
+        # Authorization: Bearer <key>, model header (s3-pro recommended,
+        # s3-pro-free for testing), JSON {text, reference_id, format,
+        # prosody:{speed 0.5-2.0, volume dB}, language (BCP-47, used by
+        # text normalization), latency, normalize}. Response is chunked
+        # streaming audio bytes. Pitch/stability are NOT API parameters —
+        # emotion is via [bracket] tags inside the text on s2/s3 models.
+        key = _key(profile, engine)
+        body = {"text": text, "format": extra.get("format", "mp3"),
+                "prosody": {"speed": max(0.5, min(2.0, speed)),
+                            "volume": float(extra.get("volume_db", 0))},
+                "latency": extra.get("latency", "balanced"),
+                "normalize": True,
+                # hinglish -> hi for normalization (documented mapping)
+                "language": {"en": "en", "hi": "hi", "hinglish": "hi"}.get(language, "en")}
+        if voice:  # voice_name holds the Fish reference_id (manual entry ok)
+            body["reference_id"] = voice
+        if extra.get("temperature") is not None:
+            body["temperature"] = float(extra["temperature"])
+        r = await _request(engine, "POST",
+                           f"{_base(profile, 'https://api.fish.audio')}/v1/tts",
+                           headers={"Authorization": f"Bearer {key}",
+                                    "Content-Type": "application/json",
+                                    "model": extra.get("model_id", "s3-pro")},
+                           json=body)
+        return r.content, "audio/mpeg", engine
+
+    if engine == "elevenlabs":
+        key = _key(profile, engine)
+        r = await _request(engine, "GET",
+                           f"{_base(profile, 'https://api.elevenlabs.io')}/v1/voices",
+                           headers={"xi-api-key": key})
+        voices = [{"id": v.get("voice_id", ""), "name": v.get("name", "")}
+                  for v in r.json().get("voices", [])]
+        return {"voices": voices, "source": "api"}
+    if engine == "cartesia":
+        key = _key(profile, engine)
+        r = await _request(engine, "GET",
+                           f"{_base(profile, 'https://api.cartesia.ai')}/voices/",
+                           headers={"X-API-Key": key,
+                                    "Cartesia-Version": extra.get("api_version", "2024-06-10")})
+        data = r.json()
+        items = data if isinstance(data, list) else data.get("data", [])
+        voices = [{"id": v.get("id", ""), "name": v.get("name", "")}
+                  for v in items if isinstance(v, dict)]
+        return {"voices": voices, "source": "api"}
+    if engine == "google_speech":
+        key = _key(profile, engine)
+        lang = extra.get("language_code") or LANG_CODE.get(
+            profile.get("language") or "en", "en-US")
+        r = await _request(engine, "GET",
+                           f"{_base(profile, 'https://texttospeech.googleapis.com')}/v1/voices",
+                           params={"languageCode": lang},
+                           headers={"X-Goog-Api-Key": key})
+        voices = [{"id": v.get("name", ""), "name": v.get("name", ""),
+                   "languages": v.get("languageCodes", [])}
+                  for v in r.json().get("voices", [])]
+        return {"voices": voices, "source": "api"}
+    if engine == "azure_speech":
+        key = _key(profile, engine)
+        region = extra.get("region", "")
+        host = profile.get("endpoint") or (
+            f"https://{region}.tts.speech.microsoft.com" if region else "")
+        if not host:
+            raise VoiceError("Azure Speech needs a region on the profile.",
+                             status=400, code="missing_region")
+        r = await _request(engine, "GET",
+                           f"{host.rstrip('/')}/cognitiveservices/voices/list",
+                           headers={"Ocp-Apim-Subscription-Key": key})
+        voices = [{"id": v.get("ShortName", ""), "name": v.get("DisplayName", ""),
+                   "languages": [v.get("Locale", "")]}
+                  for v in r.json() if isinstance(v, dict)]
+        return {"voices": voices, "source": "api"}
+    return {"voices": [], "source": "none",
+            "note": f"No voice-discovery API for '{engine}'."}
+
+
+async def test_connection(profile: dict) -> dict:
+    """Cheap authenticated call per engine (voices/models/usage). Never
+    synthesises, so it costs no characters where avoidable."""
+    engine = profile.get("provider", "")
+    t0 = time.monotonic()
+    try:
+        if engine == "fish_audio":
+            # GET /wallet/self/api-credit (official docs): authenticated,
+            # free, and returns usage/credit info.
+            key = _key(profile, engine)
+            r = await _request(engine, "GET",
+                               f"{_base(profile, 'https://api.fish.audio')}"
+                               "/wallet/self/api-credit",
+                               headers={"Authorization": f"Bearer {key}"})
+            data = r.json()
+            detail = {"usage": {"api_credit": data.get("credit"),
+                                "has_free_credit": data.get("has_free_credit")},
+                      "model": _extra(profile).get("model_id", "s3-pro")}
+        elif engine == "openai_speech":
+            key = _key(profile, engine)
+            r = await _request(engine, "GET",
+                               f"{_base(profile, 'https://api.openai.com/v1')}/models",
+                               headers={"Authorization": f"Bearer {key}"})
+            detail = {"model_count": len(r.json().get("data", []))}
+        elif engine in ("custom_voice", "kokoro", "piper"):
+            if not profile.get("endpoint"):
+                raise VoiceError("Set the endpoint on the profile first.",
+                                 status=400, code="missing_endpoint")
+            detail = {"note": "Endpoint configured; use Preview for a real synthesis test."}
+            return {"ok": True, "engine": engine, "latency_ms": 0, **detail}
+        else:
+            found = await list_voices(profile)
+            detail = {"voice_count": len(found["voices"]), "source": found["source"]}
+            if engine == "elevenlabs":  # usage info where the API exposes it
+                try:
+                    key = _key(profile, engine)
+                    r = await _request(
+                        engine, "GET",
+                        f"{_base(profile, 'https://api.elevenlabs.io')}/v1/user/subscription",
+                        headers={"xi-api-key": key})
+                    sub = r.json()
+                    detail["usage"] = {
+                        "tier": sub.get("tier"),
+                        "character_count": sub.get("character_count"),
+                        "character_limit": sub.get("character_limit")}
+                except VoiceError:
+                    detail["usage"] = "unavailable with this key"
+        return {"ok": True, "engine": engine,
+                "latency_ms": int((time.monotonic() - t0) * 1000), **detail}
+    except VoiceError as e:
+        return {"ok": False, "engine": engine, "code": e.code,
+                "latency_ms": int((time.monotonic() - t0) * 1000),
+                "error": str(e)}
+
+
+async def synthesize_stream(profile: dict, text: str):
+    """Yield audio chunks. Fish Audio streams chunked bytes from /v1/tts
+    (official); other engines yield their full audio as one chunk
+    (documented non-streaming)."""
+    engine = profile.get("provider", "edge")
+    if engine != "fish_audio":
+        audio, _media, _eng = await synthesize(profile, text)
+        yield audio
+        return
+    extra = _extra(profile)
+    key = _key(profile, engine)
+    speed = float(profile.get("speed") or 1.0)
+    language = profile.get("language") or "en"
+    body = {"text": text, "format": extra.get("format", "mp3"),
+            "prosody": {"speed": max(0.5, min(2.0, speed)),
+                        "volume": float(extra.get("volume_db", 0))},
+            "latency": extra.get("latency", "balanced"), "normalize": True,
+            "language": {"en": "en", "hi": "hi", "hinglish": "hi"}.get(language, "en")}
+    voice = (profile.get("voice_name") or "").strip()
+    if voice:
+        body["reference_id"] = voice
+    try:
+        async with _client(120) as client:
+            async with client.stream(
+                    "POST", f"{_base(profile, 'https://api.fish.audio')}/v1/tts",
+                    headers={"Authorization": f"Bearer {key}",
+                             "Content-Type": "application/json",
+                             "model": extra.get("model_id", "s3-pro")},
+                    json=body) as r:
+                if r.status_code >= 400:
+                    await r.aread()
+                    raise _map_error(engine, r)
+                async for chunk in r.aiter_bytes():
+                    if chunk:
+                        yield chunk
+    except httpx.TimeoutException:
+        raise VoiceError("fish_audio: stream timed out.", status=504, code="timeout")
+    except httpx.HTTPError as e:
+        raise VoiceError(f"fish_audio: connection failed: {e}",
+                         status=502, code="connection_failed")

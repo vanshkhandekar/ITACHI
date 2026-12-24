@@ -1,0 +1,57 @@
+# Companion cross-compile matrix — CI-NOT-HARDWARE.
+# Cross-compiling for windows/darwin proves the code type-checks and links
+# for that GOOS/GOARCH. It does NOT run Windows UIA / macOS code paths and
+# must never be reported as runtime-verified on those platforms.
+name: Companion cross-compile (CI-not-hardware)
+
+on:
+  push:
+    paths: ["companion-go/**", ".github/workflows/companion-crosscompile.yml"]
+  pull_request:
+    paths: ["companion-go/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  crosscompile:
+    name: ${{ matrix.goos }}/${{ matrix.goarch }} [cross-compile only, NOT runtime-tested]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: linux,   goarch: amd64 }
+          - { goos: linux,   goarch: arm64 }
+          - { goos: windows, goarch: amd64 }
+          - { goos: windows, goarch: arm64 }
+          - { goos: darwin,  goarch: amd64 }
+          - { goos: darwin,  goarch: arm64 }
+    defaults:
+      run:
+        working-directory: companion-go
+    env:
+      GOOS: ${{ matrix.goos }}
+      GOARCH: ${{ matrix.goarch }}
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: companion-go/go.mod
+          cache-dependency-path: companion-go/go.sum
+      - name: vet for target
+        run: go vet ./...
+      - name: build for target
+        shell: bash
+        run: |
+          ext=""; [ "$GOOS" = "windows" ] && ext=".exe"
+          go build -trimpath -ldflags="-s -w" -o "dist-ci/itachi-companion-$GOOS-$GOARCH$ext" .
+          ls -lh dist-ci/
+          (cd dist-ci && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: companion-${{ matrix.goos }}-${{ matrix.goarch }}-ci-not-hardware
+          path: companion-go/dist-ci/
+          if-no-files-found: error

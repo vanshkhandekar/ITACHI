@@ -1,0 +1,26 @@
+# ITACHI Companion — Arch Linux (AUR-style) PKGBUILD
+# Status: script ready, NOT TESTED on Arch (laptop access not granted).
+# Build: makepkg -si   (expects itachi-companion-linux-amd64 beside PKGBUILD
+# or set source to a release tarball once releases exist)
+pkgname=itachi-companion
+pkgver=0.2.0
+pkgrel=1
+pkgdesc="ITACHI lightweight PC companion (tray, outbound-only)"
+arch=('x86_64')
+license=('custom')
+depends=()
+optdepends=('libnotify: notifications'
+            'brightnessctl: brightness control'
+            'playerctl: media control'
+            'networkmanager: wifi status/toggle'
+            'bluez-utils: bluetooth status/toggle'
+            'spectacle: KDE screenshot'
+            'kdotool: KDE Wayland window control'
+            'pipewire: volume via wpctl')
+source=("itachi-companion-linux-amd64")
+sha256sums=('SKIP')
+
+package() {
+  install -Dm755 "$srcdir/itachi-companion-linux-amd64" \
+    "$pkgdir/usr/bin/itachi-companion"
+}

@@ -1,0 +1,2036 @@
+"""ITACHI backend (internal codename: venom) — single FastAPI service.
+
+Merge note (JARVIS): mount this app's router under JARVIS or run it as the
+one backend service; auth is optional token middleware (VENOM_AUTH_TOKEN)
+that can be disabled when JARVIS auth already guards the routes. See
+MERGE_GUIDE.md.
+"""
+import asyncio
+import os
+import hashlib
+import hmac
+import time
+import json
+import secrets
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import (FastAPI, File, Form, Header, HTTPException, Request,
+                     UploadFile)
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import (__version__, agents as agent_mod, automation, browser_agent,
+               computer_use, config, crypto, cyber, db, doctor, gateway,
+               orchestration, permissions, personal, planner, presets,
+               providers, reports, resources, skills, supabase_adapter,
+               tools, vision, voice, voice_cloud, backend040)
+
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    db.init_db()
+    cyber.ensure_agents()      # Step 3b: 13 cyber specialist agents
+    skills.ensure_builtins()   # Step 3b: builtin skills (disabled)
+    # Task recovery: resume persisted computer-use tasks after restart
+    # (uncertain side-effecting steps pause as needs_human, never dup).
+    computer_use.recover_on_startup()
+    task = asyncio.create_task(automation.background_loop())
+    startup_ms = resources.mark_startup_complete()
+    db.log("info", "venom",
+           f"ITACHI v{__version__} started (startup {startup_ms} ms, "
+           f"resource mode {resources.current_mode()})")
+    yield
+    task.cancel()
+
+
+app = FastAPI(title="ITACHI", version=__version__, lifespan=lifespan)
+
+
+_auth_failures: dict[str, list[float]] = {}  # ip -> failure timestamps
+# 0.4.0 rate limiting: generous defaults for local single-user use,
+# tighter on expensive endpoints. Env-tunable; tests may lower these.
+RATE_LIMIT_PER_MIN = int(os.environ.get("VENOM_RATE_LIMIT_PER_MIN", "600"))
+RATE_LIMIT_SENSITIVE_PER_MIN = int(os.environ.get(
+    "VENOM_RATE_LIMIT_SENSITIVE_PER_MIN", "120"))
+_rate_buckets: dict[str, list[float]] = {}
+_SENSITIVE_PREFIXES = ("/api/chat", "/api/files/upload", "/api/voice/tts",
+                       "/api/voice/stt", "/api/orchestrate")
+
+
+def _rate_limited(ip: str, path: str) -> bool:
+    sensitive = path.startswith(_SENSITIVE_PREFIXES)
+    limit = RATE_LIMIT_SENSITIVE_PER_MIN if sensitive else RATE_LIMIT_PER_MIN
+    if limit <= 0:
+        return False
+    key = f"{ip}:{'sensitive' if sensitive else 'general'}"
+    now = time.time()
+    bucket = [t for t in _rate_buckets.get(key, []) if now - t < 60]
+    if len(bucket) >= limit:
+        _rate_buckets[key] = bucket
+        return True
+    bucket.append(now)
+    _rate_buckets[key] = bucket
+    return False
+
+
+@app.middleware("http")
+async def security_middleware(request: Request, call_next):
+    """Optional bearer token (constant-time compare, failure rate-limit) +
+    security headers. Token disabled when VENOM_AUTH_TOKEN is empty (local
+    dev on 127.0.0.1, or merged behind JARVIS auth). Companion endpoints
+    use device tokens instead. No CORS middleware is installed, so the API
+    is same-origin only by default."""
+    if config.AUTH_TOKEN and request.url.path.startswith("/api/") \
+            and not request.url.path.startswith("/api/companion/"):
+        ip = request.client.host if request.client else "unknown"
+        now = time.time()
+        recent = [t for t in _auth_failures.get(ip, []) if now - t < 300]
+        _auth_failures[ip] = recent
+        if len(recent) >= 20:
+            return JSONResponse(
+                {"detail": "Too many failed auth attempts - wait 5 minutes."},
+                status_code=429)
+        supplied = request.headers.get("authorization", "")
+        if not hmac.compare_digest(supplied, f"Bearer {config.AUTH_TOKEN}"):
+            recent.append(now)
+            db.log("warn", "security", f"Failed API auth from {ip}")
+            return JSONResponse({"detail": "Unauthorized - set Authorization: Bearer <VENOM_AUTH_TOKEN>"},
+                                status_code=401)
+    if request.url.path.startswith("/api/") and not request.url.path.startswith("/api/companion/"):
+        ip = request.client.host if request.client else "unknown"
+        if _rate_limited(ip, request.url.path):
+            return JSONResponse(
+                {"detail": "Rate limit exceeded — wait a minute and retry."},
+                status_code=429, headers={"Retry-After": "60"})
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; "
+        "media-src 'self' blob:; connect-src 'self'")
+    return response
+
+
+# ---------------------------------------------------------------- models
+class ProviderIn(BaseModel):
+    name: str
+    kind: str = "openai_compatible"
+    base_url: str
+    model_id: str = ""
+    enabled: bool = True
+    is_primary: bool = False
+    fallback_order: int = 99
+    temperature: float = 0.7
+    max_tokens: int = 1024
+    timeout_s: float = 60
+    retries: int = 1
+    scope: str = "both"  # personal|cyber|both (gateway routing)
+    data_sharing: bool = True  # may receive shared context (memory/instructions)
+    api_key: str = ""  # optional first key, stored encrypted, never echoed
+
+
+class KeyIn(BaseModel):
+    api_key: str
+    label: str = ""
+
+
+class VoiceProfileIn(BaseModel):
+    name: str
+    provider: str = "fish_audio"
+    voice_name: str = ""
+    language: str = "en"  # en | hi | hinglish
+    speed: float = 1.0
+    pitch: float = 1.0
+    stability: float = 0.5
+    emotion: str = "neutral"
+    endpoint: str = ""
+    api_key: str = ""
+    is_default: bool = False
+    stt_provider: str = "browser"  # browser only (user rule: one voice API = Fish)
+    extra: dict = {}  # engine options: region (Azure), model_id, language_code...
+
+
+class AgentAssignIn(BaseModel):
+    provider_id: str | None = None
+    model_id: str | None = None
+    voice_profile_id: str | None = None
+    instructions: str | None = None
+    enabled: bool | None = None
+
+
+class ChatIn(BaseModel):
+    message: str = Field(..., min_length=1, max_length=100_000)
+    agent_id: str = Field("main", max_length=80)
+    history: list[dict] = Field(default_factory=list, max_length=100)
+    conversation_id: str = Field("", max_length=80)  # tab id (usage/isolation)
+    allow_fallback: bool = True  # False = never switch providers silently
+
+
+class MemoryIn(BaseModel):
+    title: str
+    content: str = ""
+    kind: str = "fact"
+    tags: str = ""
+    source: str = "manual"
+    expires_at: float | None = None
+    pinned: bool = False
+
+
+class TaskIn(BaseModel):
+    title: str
+    action: str = "reminder"
+    payload: dict = {}
+    due_at: float | None = None
+    interval_minutes: int | None = None
+    list_name: str = ""
+    priority: str = "normal"  # low|normal|high
+    notify: bool = True  # dashboard notification on delivery
+
+
+class TaskUpdateIn(BaseModel):
+    title: str | None = None
+    due_at: float | None = None
+    interval_minutes: int | None = None
+    list_name: str | None = None
+    priority: str | None = None
+    notify: bool | None = None
+    status: str | None = None  # pending|done|cancelled
+
+
+class DeviceIn(BaseModel):
+    name: str
+    platform: str = ""
+    expires_days: float | None = None  # None = no expiry (legacy behaviour)
+
+
+class DeviceTaskIn(BaseModel):
+    device_id: str
+    action: str
+    params: dict = {}
+    confirmed: bool = False
+    dry_run: bool = False  # plan + verification method only; never executes
+    typed_confirmation: str | None = None  # for DESTRUCTIVE=typed_confirm
+
+
+class AgentActionIn(BaseModel):
+    action: str
+    params: dict = {}
+    confirmed: bool = False
+    typed_confirmation: str | None = None
+
+
+class PermissionsIn(BaseModel):
+    permissions: dict | None = None  # legacy categories
+    policy: dict | None = None  # READ/CONTROL/MODIFY/ELEVATED/DESTRUCTIVE
+    emergency_stop: bool | None = None
+
+
+class ProfileIn(BaseModel):
+    name: str
+    kind: str = "custom"  # personal|cyber|hybrid|custom
+    description: str = ""
+    selection_mode: str = "auto"  # auto|manual
+    routing: dict = {}
+
+
+class ProfileUpdateIn(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    selection_mode: str | None = None
+    enabled: bool | None = None
+    is_default: bool | None = None
+    routing: dict | None = None
+
+
+class ProfileMemberIn(BaseModel):
+    provider_id: str
+    role: str = "member"  # primary|fallback|member
+    position: int = 0
+    model_id: str = ""
+    key_id: str | None = None  # credential reference, never a copy
+
+
+class AgentModelAssignIn(BaseModel):
+    profile_id: str | None = None
+    provider_id: str | None = None
+    model_id: str = ""
+    selection_mode: str | None = None  # None = inherit profile mode
+
+
+class PricingIn(BaseModel):
+    provider_id: str
+    model_id: str
+    input_per_1m: float
+    output_per_1m: float
+    currency: str = "USD"
+
+
+class RetentionIn(BaseModel):
+    auto_expire_days: int | None = None
+    extraction_mode: str | None = None  # off|explicit|approved
+
+
+class CustomInstructionsIn(BaseModel):
+    text: str = ""
+    enabled: bool = True
+
+
+class ComputerUseTaskIn(BaseModel):
+    goal: str
+    device_id: str | None = None
+    steps: list[dict] | None = None  # explicit steps; else planner
+
+
+class TtsIn(BaseModel):
+    text: str
+    profile_id: str | None = None
+    language: str = "en"
+    voice_name: str = ""
+    speed: float = 1.0
+    allow_fallback: bool = True  # automatic local fallback on cloud failure (logged)
+
+
+# ---------------------------------------------------------------- helpers
+def public_provider(p: dict) -> dict:
+    keys = db.rows("SELECT id,label,masked,enabled,created_at FROM provider_keys "
+                   "WHERE provider_id=? ORDER BY created_at", (p["id"],))
+    return {**p, "keys": keys, "key_count": len(keys)}
+
+
+def get_provider_or_404(pid: str) -> dict:
+    p = db.row("SELECT * FROM providers WHERE id=?", (pid,))
+    if not p:
+        raise HTTPException(404, "Provider not found")
+    return p
+
+
+# ---------------------------------------------------------------- health / home
+@app.get("/api/health")
+def health():
+    return {"ok": True, "app": "ITACHI", "version": __version__,
+            "tagline": "Your Intelligence. Your Control. No Limits.",
+            "emergency_stop": db.emergency_stopped(),
+            "supabase": supabase_adapter.status()}
+
+
+@app.get("/api/status")
+def status():
+    provs = db.rows("SELECT id,name,enabled,is_primary,health,last_latency_ms FROM providers")
+    return {
+        "system": tools.system_info(),
+        "providers": provs,
+        "providers_configured": len(provs),
+        "providers_enabled": sum(1 for p in provs if p["enabled"]),
+        "agents": db.rows("SELECT id,name,enabled,provider_id,voice_profile_id FROM agents"),
+        "memory_count": db.row("SELECT COUNT(*) c FROM memory")["c"],
+        "pending_tasks": db.row("SELECT COUNT(*) c FROM tasks WHERE status='pending'")["c"],
+        "devices": db.rows("SELECT id,name,platform,last_seen_at FROM devices"),
+        "emergency_stop": db.emergency_stopped(),
+        "supabase": supabase_adapter.status(),
+        "allowed_dir": str(config.ALLOWED_DIR),
+        "active_mode": db.get_setting("active_mode", "personal"),
+        "active_profile": (gateway.profile_view(gateway.active_profile())
+                           if gateway.active_profile() else None),
+        "resource_mode": resources.current_mode(),
+        "unread_notifications": personal.list_notifications(limit=1)["unread"],
+    }
+
+
+# ---------------------------------------------------------------- providers
+@app.get("/api/presets")
+def get_presets():
+    return {"providers": presets.PROVIDER_PRESETS, "voices": presets.VOICE_PRESETS}
+
+
+@app.get("/api/providers")
+def list_providers():
+    return [public_provider(p) for p in db.rows(
+        "SELECT * FROM providers ORDER BY is_primary DESC, fallback_order, created_at")]
+
+
+@app.post("/api/providers")
+def create_provider(body: ProviderIn):
+    pid = db.new_id()
+    if body.is_primary:
+        db.execute("UPDATE providers SET is_primary=0")
+    if body.scope not in ("personal", "cyber", "both"):
+        raise HTTPException(400, "scope must be personal|cyber|both")
+    db.execute(
+        "INSERT INTO providers(id,name,kind,base_url,model_id,enabled,is_primary,"
+        "fallback_order,temperature,max_tokens,timeout_s,retries,created_at,"
+        "scope,data_sharing) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (pid, body.name, body.kind, body.base_url.rstrip("/"), body.model_id,
+         int(body.enabled), int(body.is_primary), body.fallback_order,
+         body.temperature, body.max_tokens, body.timeout_s, body.retries,
+         db.now(), body.scope, int(body.data_sharing)))
+    if body.api_key:
+        _add_key(pid, body.api_key, "primary")
+    db.log("info", "providers", f"Provider created: {body.name}")
+    return public_provider(get_provider_or_404(pid))
+
+
+def _add_key(provider_id: str, api_key: str, label: str) -> str:
+    kid = db.new_id()
+    db.execute("INSERT INTO provider_keys(id,provider_id,label,encrypted_key,masked,"
+               "enabled,created_at) VALUES(?,?,?,?,?,1,?)",
+               (kid, provider_id, label, crypto.encrypt(api_key),
+                crypto.mask(api_key), db.now()))
+    return kid
+
+
+@app.put("/api/providers/{pid}")
+def update_provider(pid: str, body: ProviderIn):
+    get_provider_or_404(pid)
+    if body.is_primary:
+        db.execute("UPDATE providers SET is_primary=0 WHERE id!=?", (pid,))
+    if body.scope not in ("personal", "cyber", "both"):
+        raise HTTPException(400, "scope must be personal|cyber|both")
+    db.execute(
+        "UPDATE providers SET name=?,kind=?,base_url=?,model_id=?,enabled=?,"
+        "is_primary=?,fallback_order=?,temperature=?,max_tokens=?,timeout_s=?,"
+        "retries=?,scope=?,data_sharing=? WHERE id=?",
+        (body.name, body.kind, body.base_url.rstrip("/"), body.model_id,
+         int(body.enabled), int(body.is_primary), body.fallback_order,
+         body.temperature, body.max_tokens, body.timeout_s, body.retries,
+         body.scope, int(body.data_sharing), pid))
+    if body.api_key:
+        _add_key(pid, body.api_key, "added")
+    return public_provider(get_provider_or_404(pid))
+
+
+@app.delete("/api/providers/{pid}")
+def delete_provider(pid: str):
+    get_provider_or_404(pid)
+    db.execute("DELETE FROM profile_providers WHERE provider_id=?", (pid,))
+    db.execute("DELETE FROM model_pricing WHERE provider_id=?", (pid,))
+    db.execute("UPDATE agent_model_assignments SET provider_id=NULL "
+               "WHERE provider_id=?", (pid,))
+    db.execute("DELETE FROM provider_keys WHERE provider_id=?", (pid,))
+    db.execute("DELETE FROM providers WHERE id=?", (pid,))
+    db.execute("UPDATE agents SET provider_id=NULL WHERE provider_id=?", (pid,))
+    db.log("info", "providers", f"Provider deleted: {pid}")
+    return {"deleted": pid}
+
+
+@app.post("/api/providers/{pid}/keys")
+def add_key(pid: str, body: KeyIn):
+    get_provider_or_404(pid)
+    if not body.api_key.strip():
+        raise HTTPException(400, "api_key is empty")
+    kid = _add_key(pid, body.api_key.strip(), body.label)
+    return {"id": kid, "masked": crypto.mask(body.api_key.strip())}
+
+
+@app.delete("/api/providers/{pid}/keys/{kid}")
+def delete_key(pid: str, kid: str):
+    db.execute("DELETE FROM provider_keys WHERE id=? AND provider_id=?", (kid, pid))
+    return {"deleted": kid}
+
+
+@app.post("/api/providers/{pid}/test-connection")
+async def test_connection(pid: str):
+    return await providers.test_connection(get_provider_or_404(pid))
+
+
+@app.post("/api/providers/{pid}/test-model")
+async def test_model(pid: str, body: dict = {}):
+    return await providers.test_model_response(
+        get_provider_or_404(pid), body.get("model_id", ""))
+
+
+@app.post("/api/providers/{pid}/self-test")
+async def provider_self_test(pid: str):
+    """One-click verification: connection + model response + streaming.
+    BLOCKED (honest) when no key is saved for a cloud provider."""
+    return await providers.self_test(get_provider_or_404(pid))
+
+
+@app.get("/api/providers/{pid}/models")
+async def fetch_models(pid: str):
+    try:
+        return {"models": await providers.fetch_models(get_provider_or_404(pid))}
+    except providers.ProviderError as e:
+        raise HTTPException(502, str(e))
+
+
+# ---------------------------------------------------------------- chat
+def _chat_messages(body: ChatIn, agent: dict) -> list[dict]:
+    msgs = [{"role": "system", "content": agent["instructions"]}]
+    for h in body.history[-10:]:
+        if h.get("role") in ("user", "assistant") and h.get("content"):
+            msgs.append({"role": h["role"], "content": h["content"]})
+    msgs.append({"role": "user", "content": body.message})
+    return msgs
+
+
+SETUP_GUIDANCE = (
+    "No AI provider is configured yet, so ITACHI cannot reply. "
+    "Open Providers & Models, add Groq or Gemini (free keys available), "
+    "paste your API key, pick a model, and press Test. "
+    "Tool commands (system status, remember…, fetch a URL) work without a provider.")
+
+
+@app.post("/api/chat")
+async def chat(body: ChatIn):
+    if agent_mod.EMERGENCY_PHRASE.match(body.message or ""):
+        result = computer_use.emergency_stop_all(source="chat phrase")
+        return {"ok": True, "reply": "Emergency stop ON — sab actions ruk "
+                "gaye. Dashboard se OFF karo jab ready ho.",
+                "emergency_stop": result}
+    agent = db.row("SELECT * FROM agents WHERE id=?", (body.agent_id,)) \
+        or db.row("SELECT * FROM agents WHERE id='main'")
+    try:
+        out = await gateway.chat(agent, _chat_messages(body, agent),
+                                 context_block=personal.context_block(),
+                                 allow_fallback=body.allow_fallback,
+                                 conversation_id=body.conversation_id)
+    except gateway.GatewayError as e:
+        if e.status == 503:
+            return JSONResponse({"ok": False, "error": SETUP_GUIDANCE,
+                                 "detail": str(e), "setup_required": True,
+                                 "attempts": e.attempts}, status_code=503)
+        return JSONResponse({"ok": False, "error": str(e),
+                             "attempts": e.attempts}, status_code=e.status)
+    db.execute("INSERT INTO conversations(id,role,content,agent_id,provider_name,created_at) "
+               "VALUES(?,?,?,?,?,?)", (db.new_id(), "user", body.message,
+                                       agent["id"], out["provider"], db.now()))
+    db.execute("INSERT INTO conversations(id,role,content,agent_id,provider_name,created_at) "
+               "VALUES(?,?,?,?,?,?)", (db.new_id(), "assistant", out["reply"],
+                                       agent["id"], out["provider"], db.now()))
+    # Memory extraction follows the user's policy (default: candidates
+    # wait for approval; nothing is saved indiscriminately).
+    extraction = personal.extract_and_store(body.message, source="chat")
+    return {"ok": True, **out,
+            "memory_extraction": {
+                "mode": extraction["mode"],
+                "saved": [m["title"] for m in extraction["saved"]],
+                "pending_approval": len(extraction["pending"]),
+                "note": extraction["note"]}}
+
+
+@app.post("/api/chat/stream")
+async def chat_stream(body: ChatIn):
+    agent = db.row("SELECT * FROM agents WHERE id=?", (body.agent_id,)) \
+        or db.row("SELECT * FROM agents WHERE id='main'")
+    resolved = gateway.resolve_chain(agent)
+    if not resolved["candidates"]:
+        return JSONResponse({"ok": False, "error": SETUP_GUIDANCE,
+                             "setup_required": True,
+                             "skipped": resolved["skipped"]},
+                            status_code=503)
+    messages = _chat_messages(body, agent)
+    context = personal.context_block()
+    profile = resolved["profile"]
+
+    async def gen():
+        if not await resources.chat_gate.acquire(timeout_s=30):
+            yield f"data: {json.dumps({'error': 'Chat concurrency cap reached for ' + resources.current_mode() + ' resource mode'})}\n\n"
+            return
+        try:
+            last_err = ""
+            for i, cand in enumerate(resolved["candidates"]):
+                prov = cand["provider"]
+                msgs = gateway._apply_context(messages, context,
+                                              cand["include_context"])
+                chunks, t0 = [], time.monotonic()
+                try:
+                    yield f"data: {json.dumps({'provider': prov['name'], 'model': cand['model_id'], 'profile': profile['name'] if profile else None})}\n\n"
+                    async for chunk in providers.stream_chat(
+                            prov, msgs,
+                            cand["model_id"]
+                            if cand["model_id"] != prov["model_id"] else ""):
+                        chunks.append(chunk)
+                        yield f"data: {json.dumps({'chunk': chunk})}\n\n"
+                except providers.ProviderError as e:
+                    last_err = f"{prov['name']}: {e}"
+                    if e.status == 429:
+                        gateway.note_rate_limited(prov["id"], e.retry_after)
+                    gateway.record_usage(
+                        prov, cand["model_id"], agent["id"],
+                        profile["id"] if profile else None, "stream", False,
+                        int((time.monotonic() - t0) * 1000), None, msgs,
+                        error=e, attempt=i)
+                    continue
+                gateway.note_success(prov["id"])
+                usage = gateway.record_usage(
+                    prov, cand["model_id"], agent["id"],
+                    profile["id"] if profile else None, "stream", True,
+                    int((time.monotonic() - t0) * 1000), None, msgs,
+                    reply="".join(chunks), attempt=i)
+                yield f"data: {json.dumps({'usage': usage})}\n\n"
+                yield "data: [DONE]\n\n"
+                return
+            yield f"data: {json.dumps({'error': 'All providers failed: ' + last_err})}\n\n"
+        finally:
+            resources.chat_gate.release()
+
+    return StreamingResponse(gen(), media_type="text/event-stream")
+
+
+@app.get("/api/conversations")
+def conversations(limit: int = 50, q: str = "", agent_id: str = ""):
+    if q:
+        return personal.search_conversations(q, agent_id, limit)
+    return db.rows("SELECT * FROM conversations ORDER BY created_at DESC LIMIT ?",
+                   (min(limit, 200),))
+
+
+@app.get("/api/conversations/search")
+def conversations_search(q: str, agent_id: str = "", limit: int = 50):
+    return {"query": q,
+            "results": personal.search_conversations(q, agent_id, limit)}
+
+
+@app.post("/api/orchestrate")
+async def orchestrate(body: ChatIn):
+    try:
+        return await agent_mod.orchestrate(body.message)
+    except agent_mod.PermissionDenied as e:
+        raise HTTPException(403, str(e))
+
+
+# ---------------------------------------------------------------- voice studio
+@app.get("/api/voice/profiles")
+def list_voice_profiles():
+    return [voice.public_profile(p) for p in db.rows(
+        "SELECT * FROM voice_profiles ORDER BY is_default DESC, created_at")]
+
+
+def _fish_only(body: VoiceProfileIn):
+    """Voice = ek hi API (Fish Audio), user rule 2026-12-24. Other cloud
+    TTS engines are dormant backend code, not creatable profiles."""
+    if body.provider != "fish_audio":
+        raise HTTPException(400, "Voice ke liye ek hi API hai: Fish Audio. "
+                                 f"'{body.provider}' profile nahi ban sakta.")
+    body.stt_provider = "browser"  # STT = browser speech recognition only
+    body.endpoint = ""
+
+@app.post("/api/voice/profiles")
+def create_voice_profile(body: VoiceProfileIn):
+    _fish_only(body)
+    vid = db.new_id()
+    if body.is_default:
+        db.execute("UPDATE voice_profiles SET is_default=0")
+    db.execute(
+        "INSERT INTO voice_profiles(id,name,provider,voice_name,language,speed,pitch,"
+        "stability,emotion,endpoint,encrypted_key,masked,is_default,created_at,"
+        "stt_provider,extra) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (vid, body.name, body.provider, body.voice_name, body.language, body.speed,
+         body.pitch, body.stability, body.emotion, body.endpoint,
+         crypto.encrypt(body.api_key) if body.api_key else "",
+         crypto.mask(body.api_key), int(body.is_default), db.now(),
+         body.stt_provider, json.dumps(body.extra or {})))
+    return voice.public_profile(db.row("SELECT * FROM voice_profiles WHERE id=?", (vid,)))
+
+
+@app.put("/api/voice/profiles/{vid}")
+def update_voice_profile(vid: str, body: VoiceProfileIn):
+    _fish_only(body)
+    existing = db.row("SELECT * FROM voice_profiles WHERE id=?", (vid,))
+    if not existing:
+        raise HTTPException(404, "Voice profile not found")
+    if body.is_default:
+        db.execute("UPDATE voice_profiles SET is_default=0 WHERE id!=?", (vid,))
+    enc = crypto.encrypt(body.api_key) if body.api_key else existing["encrypted_key"]
+    masked = crypto.mask(body.api_key) if body.api_key else existing["masked"]
+    db.execute(
+        "UPDATE voice_profiles SET name=?,provider=?,voice_name=?,language=?,speed=?,"
+        "pitch=?,stability=?,emotion=?,endpoint=?,encrypted_key=?,masked=?,is_default=?,"
+        "stt_provider=?,extra=? WHERE id=?",
+        (body.name, body.provider, body.voice_name, body.language, body.speed,
+         body.pitch, body.stability, body.emotion, body.endpoint, enc, masked,
+         int(body.is_default), body.stt_provider,
+         json.dumps(body.extra or {}), vid))
+    return voice.public_profile(db.row("SELECT * FROM voice_profiles WHERE id=?", (vid,)))
+
+
+@app.delete("/api/voice/profiles/{vid}")
+def delete_voice_profile(vid: str):
+    db.execute("DELETE FROM voice_profiles WHERE id=?", (vid,))
+    db.execute("UPDATE agents SET voice_profile_id=NULL WHERE voice_profile_id=?", (vid,))
+    return {"deleted": vid}
+
+
+@app.post("/api/voice/tts")
+async def tts(body: TtsIn):
+    """Real server-side TTS. With profile_id, the profile's own engine
+    synthesises (ElevenLabs/Cartesia/Deepgram/OpenAI/Google/Azure/edge/
+    custom...). Missing key / provider error is returned honestly — edge
+    fallback only when allow_fallback=true is sent explicitly.
+    Independent of AI model settings."""
+    if not body.text.strip():
+        raise HTTPException(400, "text is empty")
+    text = body.text[:2000]
+    if not body.profile_id:
+        # Default TTS = the default voice profile (Fish Audio when its key
+        # is configured and profile marked default), else edge/browser.
+        default = db.row("SELECT * FROM voice_profiles WHERE is_default=1 "
+                         "ORDER BY created_at DESC LIMIT 1")
+        if default:
+            body.profile_id = default["id"]
+    if body.profile_id:
+        profile = db.row("SELECT * FROM voice_profiles WHERE id=?", (body.profile_id,))
+        if not profile:
+            raise HTTPException(404, "Voice profile not found")
+        try:
+            audio, media, engine = await voice.synthesize_profile(profile, text)
+            return Response(content=audio, media_type=media,
+                            headers={"X-ITACHI-TTS-Engine": engine})
+        except voice_cloud.VoiceError as e:
+            if not body.allow_fallback:
+                return JSONResponse({"ok": False, "code": e.code, "error": str(e)},
+                                    status_code=e.status)
+            db.log("warn", "voice", f"TTS {profile['provider']} failed ({e.code}); "
+                                   "automatic local (edge) fallback used")
+        except Exception as e:  # noqa: BLE001 - edge-tts network failure etc.
+            if not body.allow_fallback:
+                raise HTTPException(502, f"Server TTS failed: {e}. "
+                                         "Browser speechSynthesis preview still works.")
+    try:
+        audio = await voice.synthesize_edge(text, body.language,
+                                            body.voice_name, body.speed)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Server TTS failed: {e}. "
+                                 "Browser speechSynthesis preview still works offline.")
+    return Response(content=audio, media_type="audio/mpeg",
+                    headers={"X-ITACHI-TTS-Engine": "edge",
+                             "X-ITACHI-TTS-Fallback": "local"})
+
+
+@app.post("/api/voice/tts/stream")
+async def tts_stream(body: TtsIn):
+    """Streaming TTS: Fish Audio chunked stream; other engines one chunk.
+    Falls back to a clear JSON error (no fake audio) without a key."""
+    if not body.text.strip():
+        raise HTTPException(400, "text is empty")
+    profile = None
+    if body.profile_id:
+        profile = _voice_profile_or_404(body.profile_id)
+    else:
+        profile = db.row("SELECT * FROM voice_profiles WHERE is_default=1 "
+                         "ORDER BY created_at DESC LIMIT 1")
+    if not profile:
+        return JSONResponse({"ok": False, "code": "no_profile",
+                             "error": "No voice profile. Add Fish Audio in "
+                                      "Voice Studio (primary) or use browser voice."},
+                            status_code=503)
+    # Pre-flight key check so errors are JSON, not a broken audio stream.
+    if profile["provider"] in voice_cloud.CLOUD_ENGINES and \
+            profile["provider"] not in ("piper", "kokoro", "custom_voice") and \
+            not crypto.decrypt(profile.get("encrypted_key") or ""):
+        return JSONResponse({"ok": False, "code": "missing_key",
+                             "error": f"No API key on this {profile['provider']} "
+                                      "profile. Add it in Voice Studio."},
+                            status_code=503)
+
+    async def gen():
+        try:
+            async for chunk in voice_cloud.synthesize_stream(profile, body.text[:2000]):
+                yield chunk
+        except Exception as e:  # noqa: BLE001 - logged; stream ends
+            db.log("error", "voice", f"TTS stream failed: {e}")
+    return StreamingResponse(gen(), media_type="audio/mpeg",
+                             headers={"X-ITACHI-TTS-Engine": profile["provider"]})
+
+
+def _voice_profile_or_404(vid: str) -> dict:
+    profile = db.row("SELECT * FROM voice_profiles WHERE id=?", (vid,))
+    if not profile:
+        raise HTTPException(404, "Voice profile not found")
+    return profile
+
+
+@app.post("/api/voice/profiles/{vid}/test-connection")
+async def voice_test_connection(vid: str):
+    """Authenticated cheap call (voices/models/usage) — no synthesis cost."""
+    return await voice_cloud.test_connection(_voice_profile_or_404(vid))
+
+
+@app.get("/api/voice/profiles/{vid}/voices")
+async def voice_discover(vid: str):
+    try:
+        return await voice_cloud.list_voices(_voice_profile_or_404(vid))
+    except voice_cloud.VoiceError as e:
+        return JSONResponse({"ok": False, "code": e.code, "error": str(e)},
+                            status_code=e.status)
+
+
+@app.post("/api/voice/profiles/{vid}/preview")
+async def voice_preview(vid: str, body: dict = {}):
+    """Real synthesis preview with this profile's engine/voice/speed."""
+    profile = _voice_profile_or_404(vid)
+    text = (body.get("text") or "Hello, I am ITACHI. Your intelligence, "
+            "your control, no limits.")[:500]
+    try:
+        audio, media, engine = await voice.synthesize_profile(profile, text)
+    except voice_cloud.VoiceError as e:
+        return JSONResponse({"ok": False, "code": e.code, "error": str(e)},
+                            status_code=e.status)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Preview synthesis failed: {e}")
+    return Response(content=audio, media_type=media,
+                    headers={"X-ITACHI-TTS-Engine": engine})
+
+
+@app.post("/api/voice/stt")
+async def stt(file: UploadFile = File(...), provider_id: str = "", model: str = "",
+              profile_id: str = ""):
+    """Server STT: forwards audio to Groq/OpenAI-compatible Whisper when a
+    key is configured; clear setup error otherwise."""
+    audio = await file.read()
+    if not audio:
+        raise HTTPException(400, "Empty audio upload")
+    if len(audio) > 25 * 1024 * 1024:
+        raise HTTPException(413, "Audio upload too large (max 25 MB)")
+    result = await voice.transcribe(audio, file.filename or "audio.webm",
+                                    provider_id, model, profile_id)
+    if not result["ok"]:
+        return JSONResponse(result, status_code=503)
+    return result
+
+
+# ---------------------------------------------------------------- agents
+@app.get("/api/agents")
+def list_agents():
+    out = []
+    for a in db.rows("SELECT * FROM agents ORDER BY rowid"):
+        a["tools"] = json.loads(a["tools"] or "[]")
+        out.append(a)
+    return out
+
+
+@app.put("/api/agents/{agent_id}")
+def assign_agent(agent_id: str, body: AgentAssignIn):
+    """Assign model and/or voice to an agent. The two are independent:
+    sending only provider_id never touches voice_profile_id and vice versa
+    (proven by tests)."""
+    agent = db.row("SELECT * FROM agents WHERE id=?", (agent_id,))
+    if not agent:
+        raise HTTPException(404, "Agent not found")
+    updates = body.model_dump(exclude_unset=True)
+    if "enabled" in updates and updates["enabled"] is not None:
+        updates["enabled"] = int(updates["enabled"])
+    allowed_fields = {"provider_id", "model_id", "voice_profile_id",
+                      "instructions", "enabled"}
+    for field, value in updates.items():
+        if field not in allowed_fields:
+            raise HTTPException(400, f"Field '{field}' is not assignable")
+        db.execute(f"UPDATE agents SET {field}=? WHERE id=?", (value, agent_id))
+    updated = db.row("SELECT * FROM agents WHERE id=?", (agent_id,))
+    updated["tools"] = json.loads(updated["tools"] or "[]")
+    return updated
+
+
+@app.post("/api/agents/{agent_id}/action")
+async def agent_action(agent_id: str, body: AgentActionIn):
+    try:
+        return await agent_mod.run_agent_action(
+            agent_id, body.action, body.params, body.confirmed,
+            typed_confirmation=body.typed_confirmation)
+    except agent_mod.PermissionDenied as e:
+        raise HTTPException(403, str(e))
+    except (ValueError, KeyError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/browser/status")
+async def browser_status():
+    try:
+        return await browser_agent.run("browser_status", {})
+    except browser_agent.BrowserError as e:
+        return {"running": False, "error": str(e)}
+
+
+@app.get("/api/files/raw")
+def file_raw(path: str):
+    """Serve a file from inside the allowed dir only (screenshot preview /
+    download in dashboard). Path jail enforced by tools._jailed."""
+    try:
+        target = tools._jailed(path)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if not target.is_file():
+        raise HTTPException(404, "File not found in allowed directory")
+    return FileResponse(target)
+
+
+# ---------------------------------------------------------------- memory
+@app.get("/api/memory")
+def list_memory(q: str = ""):
+    if q:
+        like = f"%{q}%"
+        return db.rows("SELECT * FROM memory WHERE title LIKE ? OR content LIKE ? "
+                       "OR tags LIKE ? ORDER BY updated_at DESC", (like, like, like))
+    return db.rows("SELECT * FROM memory ORDER BY updated_at DESC LIMIT 200")
+
+
+@app.get("/api/memory/retention")
+def get_retention():
+    return {"policy": personal.retention_policy(),
+            "pending_candidates": db.row(
+                "SELECT COUNT(*) c FROM memory_candidates "
+                "WHERE status='pending'")["c"],
+            "memory_count": db.row("SELECT COUNT(*) c FROM memory")["c"]}
+
+
+@app.put("/api/memory/retention")
+def put_retention(body: RetentionIn):
+    try:
+        return {"policy": personal.set_retention_policy(
+            body.model_dump(exclude_unset=True))}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/memory/retention/run")
+def run_retention():
+    return personal.run_retention()
+
+
+@app.post("/api/memory/extract")
+def extract_memory(body: dict):
+    """Extraction under the user's policy: off saves nothing, explicit
+    saves only explicit remember-phrases, approved queues candidates."""
+    return personal.extract_and_store(body.get("text", ""),
+                                      body.get("source", "manual"))
+
+
+@app.get("/api/memory/candidates")
+def list_candidates(status: str = "pending"):
+    return db.rows("SELECT * FROM memory_candidates WHERE status=? "
+                   "ORDER BY created_at DESC LIMIT 100", (status,))
+
+
+@app.post("/api/memory/candidates/{cid}/approve")
+def approve_candidate(cid: str):
+    try:
+        return personal.decide_candidate(cid, True)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/memory/candidates/{cid}/reject")
+def reject_candidate(cid: str):
+    try:
+        return personal.decide_candidate(cid, False)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/memory/export")
+def export_memory():
+    return {"exported_at": db.now(), "memory": db.rows("SELECT * FROM memory")}
+
+
+@app.post("/api/memory/import")
+def import_memory(body: dict):
+    items = body.get("memory", [])
+    count = 0
+    for item in items:
+        if not item.get("title"):
+            continue
+        db.execute("INSERT OR REPLACE INTO memory(id,kind,title,content,tags,created_at,"
+                   "updated_at) VALUES(?,?,?,?,?,?,?)",
+                   (item.get("id") or db.new_id(), item.get("kind", "fact"),
+                    item["title"], item.get("content", ""), item.get("tags", ""),
+                    item.get("created_at", db.now()), db.now()))
+        count += 1
+    return {"imported": count}
+
+
+@app.post("/api/memory/sync-supabase")
+async def sync_supabase():
+    return await supabase_adapter.sync_memory()
+
+
+
+@app.get("/api/memory/{mid}")
+def inspect_memory(mid: str):
+    row = db.row("SELECT * FROM memory WHERE id=?", (mid,))
+    if not row:
+        raise HTTPException(404, "Memory not found")
+    return row
+
+
+@app.post("/api/memory")
+def create_memory(body: MemoryIn):
+    return personal.save_memory(body.title, body.content, body.kind,
+                                body.tags, body.source, body.expires_at,
+                                body.pinned)
+
+
+@app.put("/api/memory/{mid}")
+def update_memory(mid: str, body: MemoryIn):
+    if not db.row("SELECT id FROM memory WHERE id=?", (mid,)):
+        raise HTTPException(404, "Memory not found")
+    db.execute("UPDATE memory SET title=?,content=?,kind=?,tags=?,updated_at=?,"
+               "source=?,expires_at=?,pinned=? WHERE id=?",
+               (body.title, body.content, body.kind, body.tags, db.now(),
+                body.source, body.expires_at, int(body.pinned), mid))
+    return db.row("SELECT * FROM memory WHERE id=?", (mid,))
+
+
+@app.delete("/api/memory/{mid}")
+def delete_memory(mid: str):
+    db.execute("DELETE FROM memory WHERE id=?", (mid,))
+    return {"deleted": mid}
+
+
+# ---------------------------------------------------------------- automation
+@app.get("/api/tasks")
+def list_tasks(list_name: str = "", status: str = ""):
+    sql = "SELECT * FROM tasks WHERE 1=1"
+    params: list = []
+    if list_name:
+        sql += " AND list_name=?"
+        params.append(list_name)
+    if status:
+        sql += " AND status=?"
+        params.append(status)
+    return db.rows(sql + " ORDER BY due_at IS NULL, due_at, created_at DESC "
+                   "LIMIT 200", params)
+
+
+@app.get("/api/task-lists")
+def task_lists():
+    return {"lists": db.rows(
+        "SELECT COALESCE(NULLIF(list_name,''),'Inbox') AS list_name, "
+        "COUNT(*) total, SUM(status='pending') pending, "
+        "SUM(status='done') done FROM tasks GROUP BY list_name "
+        "ORDER BY list_name")}
+
+
+@app.post("/api/tasks")
+def create_task(body: TaskIn):
+    return automation.create_task(body.title, body.action, body.payload,
+                                  body.due_at, body.interval_minutes,
+                                  body.list_name, body.priority, body.notify)
+
+
+def _task_or_404(tid: str) -> dict:
+    task = db.row("SELECT * FROM tasks WHERE id=?", (tid,))
+    if not task:
+        raise HTTPException(404, "Task not found")
+    return task
+
+
+@app.put("/api/tasks/{tid}")
+def update_task(tid: str, body: TaskUpdateIn):
+    _task_or_404(tid)
+    updates = {k: v for k, v in body.model_dump(exclude_unset=True).items()
+               if v is not None}
+    if "status" in updates and updates["status"] not in (
+            "pending", "done", "cancelled"):
+        raise HTTPException(400, "status must be pending|done|cancelled")
+    if "notify" in updates:
+        updates["notify"] = int(bool(updates["notify"]))
+    for field, value in updates.items():
+        db.execute(f"UPDATE tasks SET {field}=? WHERE id=?", (value, tid))
+    if updates.get("status") == "done":
+        db.execute("UPDATE tasks SET completed_at=? WHERE id=?",
+                   (db.now(), tid))
+    return _task_or_404(tid)
+
+
+@app.post("/api/tasks/{tid}/snooze")
+def snooze_task(tid: str, body: dict = {}):
+    task = _task_or_404(tid)
+    if task["status"] != "pending":
+        raise HTTPException(409, f"Task is {task['status']} — cannot snooze")
+    minutes = float(body.get("minutes", 60))
+    if minutes <= 0:
+        raise HTTPException(400, "minutes must be positive")
+    due = db.now() + minutes * 60
+    db.execute("UPDATE tasks SET due_at=?, snoozed_until=? WHERE id=?",
+               (due, due, tid))
+    return _task_or_404(tid)
+
+
+@app.post("/api/tasks/{tid}/complete")
+def complete_task(tid: str):
+    _task_or_404(tid)
+    db.execute("UPDATE tasks SET status='done', completed_at=? WHERE id=?",
+               (db.now(), tid))
+    return _task_or_404(tid)
+
+
+@app.post("/api/tasks/{tid}/cancel")
+def cancel_task(tid: str):
+    task = _task_or_404(tid)
+    if task["status"] in ("done", "cancelled"):
+        raise HTTPException(409, f"Task already {task['status']}")
+    db.execute("UPDATE tasks SET status='cancelled' WHERE id=?", (tid,))
+    db.log("info", "automation", f"Task cancelled: {task['title']}")
+    return _task_or_404(tid)
+
+
+@app.delete("/api/tasks/{tid}")
+def delete_task(tid: str):
+    db.execute("DELETE FROM tasks WHERE id=?", (tid,))
+    return {"deleted": tid}
+
+
+@app.post("/api/tasks/run-due")
+async def run_due():
+    return {"ran": await automation.run_due()}
+
+
+# ---------------------------------------------------------------- devices / companion
+@app.get("/api/devices")
+def list_devices():
+    return db.rows("SELECT id,name,platform,last_seen_at,created_at FROM devices")
+
+
+@app.post("/api/devices")
+def pair_device(body: DeviceIn):
+    """Create a device + pairing token. The token is shown ONCE here; only
+    its SHA-256 hash is stored."""
+    did, token = db.new_id(), secrets.token_urlsafe(32)
+    expires_at = (db.now() + body.expires_days * 86400
+                  if body.expires_days is not None else None)
+    db.execute("INSERT INTO devices(id,name,platform,token_hash,created_at,"
+               "token_expires_at) VALUES(?,?,?,?,?,?)",
+               (did, body.name, body.platform,
+                hashlib.sha256(token.encode()).hexdigest(), db.now(), expires_at))
+    db.log("info", "devices", f"Device paired: {body.name}")
+    return {"id": did, "name": body.name, "pairing_token": token,
+            "token_expires_at": expires_at,
+            "note": "Copy this token into the companion config now — it is not stored in plain text and cannot be shown again."}
+
+
+@app.delete("/api/devices/{did}")
+def delete_device(did: str):
+    db.execute("DELETE FROM device_tasks WHERE device_id=?", (did,))
+    db.execute("DELETE FROM devices WHERE id=?", (did,))
+    return {"deleted": did}
+
+
+@app.post("/api/device-tasks")
+def create_device_task(body: DeviceTaskIn):
+    try:
+        return agent_mod.queue_device_task(
+            body.device_id, body.action, body.params, body.confirmed,
+            body.dry_run, typed_confirmation=body.typed_confirmation)
+    except agent_mod.PermissionDenied as e:
+        raise HTTPException(403, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/device-tasks")
+def list_device_tasks():
+    tasks = db.rows("SELECT * FROM device_tasks ORDER BY created_at DESC LIMIT 100")
+    for t in tasks:
+        t["permission_category"] = permissions.category_for(
+            action=t["action"], legacy=t["category"])
+    return tasks
+
+
+@app.post("/api/device-tasks/{tid}/cancel")
+def cancel_device_task(tid: str):
+    task = db.row("SELECT * FROM device_tasks WHERE id=?", (tid,))
+    if not task:
+        raise HTTPException(404, "Device task not found")
+    if task["status"] in ("done", "failed", "cancelled", "dry_run"):
+        raise HTTPException(409, f"Task already {task['status']} — cannot cancel")
+    db.execute("UPDATE device_tasks SET status='cancelled', updated_at=?, "
+               "finished_at=? WHERE id=?", (db.now(), db.now(), tid))
+    db.log("info", "devices", f"Device task cancelled: {tid}")
+    return db.row("SELECT * FROM device_tasks WHERE id=?", (tid,))
+
+
+def _companion_device(authorization: str | None) -> dict:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Companion token required")
+    token_hash = hashlib.sha256(authorization[7:].encode()).hexdigest()
+    device = db.row("SELECT * FROM devices WHERE token_hash=?", (token_hash,))
+    if not device:
+        raise HTTPException(401, "Invalid companion token")
+    if device.get("token_expires_at") and db.now() > device["token_expires_at"]:
+        raise HTTPException(401, "Companion token expired — re-pair the device")
+    db.execute("UPDATE devices SET last_seen_at=? WHERE id=?", (db.now(), device["id"]))
+    return device
+
+
+@app.get("/api/companion/poll")
+def companion_poll(wait: int = 0, authorization: str | None = Header(None)):
+    """Poll for queued device tasks. Optional ?wait=N (max 30) long-polls:
+    the request is held until a task appears or N seconds pass, so the
+    companion idles on one held connection instead of polling every 3 s.
+    Default wait=0 keeps the original immediate behaviour."""
+    device = _companion_device(authorization)
+    # Crash recovery: a task stuck 'running' (companion died mid-task or
+    # its complete POST was lost) is re-queued after the stale window.
+    # The companion's persisted dedupe cache prevents re-execution if it
+    # had actually finished the task before crashing.
+    stale_before = db.now() - 180
+    stale = db.rows("SELECT id FROM device_tasks WHERE device_id=? AND "
+                    "status='running' AND COALESCE(started_at,updated_at)<?",
+                    (device["id"], stale_before))
+    for s in stale:
+        db.execute("UPDATE device_tasks SET status='queued', updated_at=? "
+                   "WHERE id=? AND status='running'", (db.now(), s["id"]))
+        db.log("warn", "companion",
+               f"Stale running task re-queued (companion crash?): {s['id']}")
+    deadline = time.time() + max(0, min(wait, 30))
+    while True:
+        if db.emergency_stopped():
+            return {"tasks": [], "emergency_stop": True}
+        tasks = db.rows("SELECT * FROM device_tasks WHERE device_id=? AND status='queued' "
+                        "ORDER BY created_at LIMIT 5", (device["id"],))
+        if tasks or time.time() >= deadline:
+            break
+        time.sleep(0.5)
+    for t in tasks:
+        db.execute("UPDATE device_tasks SET status='running', updated_at=?, "
+                   "started_at=? WHERE id=?", (db.now(), db.now(), t["id"]))
+        t["status"] = "running"
+        t["params"] = json.loads(t["params"] or "{}")
+    return {"tasks": tasks, "emergency_stop": False}
+
+
+@app.post("/api/companion/complete")
+def companion_complete(body: dict, authorization: str | None = Header(None)):
+    device = _companion_device(authorization)
+    task = db.row("SELECT * FROM device_tasks WHERE id=? AND device_id=?",
+                  (body.get("task_id", ""), device["id"]))
+    if not task:
+        raise HTTPException(404, "Task not found for this device")
+    if task["status"] == "cancelled":
+        return {"ok": True, "note": "Task was cancelled; result discarded."}
+    if task["status"] in ("done", "failed"):
+        # Idempotent complete: a replayed/duplicate report never
+        # overwrites the first recorded result.
+        return {"ok": True, "status": task["status"],
+                "note": "Duplicate complete ignored (already recorded)."}
+    status = "done" if body.get("ok") else "failed"
+    result = dict(body.get("result", {}) or {})
+    image_b64 = result.pop("image_b64", None)
+    if image_b64:
+        # ITACHI Vision screenshot: held in memory only (never DB/disk),
+        # consumed by /api/vision/analyze-task, expires in 10 minutes.
+        import base64 as _b64
+        try:
+            raw = _b64.b64decode(image_b64)
+            vision.stash_screenshot(task["id"], raw)
+            result["image_received_bytes"] = len(raw)
+            result["image_storage"] = "memory-only, awaiting Vision analysis"
+        except Exception:
+            result["image_error"] = "Companion sent invalid base64 image"
+    db.execute("UPDATE device_tasks SET status=?, result=?, updated_at=?, "
+               "finished_at=? WHERE id=?",
+               (status, json.dumps(result)[:8000], db.now(), db.now(), task["id"]))
+    db.log("info" if status == "done" else "error", "companion",
+           f"Device task {task['action']} {status} on {device['name']}")
+    return {"ok": True, "status": status}
+
+
+# ---------------------------------------------------------------- computer use loop
+@app.post("/api/computer-use/tasks")
+async def create_cu_task(body: ComputerUseTaskIn):
+    if db.emergency_stopped():
+        raise HTTPException(403, "Emergency stop is ON — turn it off in "
+                                 "Permissions & Security first.")
+    try:
+        if body.steps is not None:
+            task = computer_use.create_task(body.goal, body.device_id,
+                                            steps=body.steps,
+                                            planner="explicit")
+        else:
+            steps, planner_label = await computer_use.plan_goal_async(
+                body.goal, body.device_id)
+            task = computer_use.create_task(body.goal, body.device_id,
+                                            steps=steps, planner=planner_label)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    computer_use.start_task_background(task["id"])
+    return computer_use.get_task(task["id"])
+
+
+@app.get("/api/computer-use/tasks")
+def list_cu_tasks(limit: int = 50):
+    return computer_use.list_tasks(limit)
+
+
+@app.get("/api/computer-use/tasks/{tid}")
+def get_cu_task(tid: str):
+    task = computer_use.get_task(tid)
+    if not task:
+        raise HTTPException(404, "Computer-use task not found")
+    return task
+
+
+@app.post("/api/computer-use/tasks/{tid}/cancel")
+def cancel_cu_task(tid: str):
+    try:
+        return computer_use.cancel_task(tid)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+
+
+@app.get("/api/computer-use/confirmations")
+def list_cu_confirmations(status: str = ""):
+    return computer_use.list_confirmations(status)
+
+
+@app.post("/api/computer-use/confirmations/{cid}/approve")
+def approve_cu_confirmation(cid: str):
+    try:
+        return computer_use.decide_confirmation(cid, approve=True)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+
+
+@app.post("/api/computer-use/confirmations/{cid}/deny")
+def deny_cu_confirmation(cid: str):
+    try:
+        return computer_use.decide_confirmation(cid, approve=False)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+
+
+@app.get("/api/computer-use/history")
+def cu_history(limit: int = 100):
+    """Timestamped action history: every click/type/execute/modify with
+    tier, target and result (loop audit + direct device tasks)."""
+    return {"history": computer_use.action_history(limit)}
+
+
+@app.post("/api/computer-use/emergency-stop")
+def cu_emergency_stop():
+    """One-click stop-all: loop tasks, device tasks, terminal queue."""
+    return computer_use.emergency_stop_all(source="dashboard button")
+
+
+# ---------------------------------------------------------------- permissions / logs / settings
+@app.get("/api/permissions")
+def get_permissions():
+    return {"permissions": db.permissions(), "emergency_stop": db.emergency_stopped(),
+            "device_actions": tools.DEVICE_ACTIONS,
+            "policy": permissions.policy(),
+            "categories": list(permissions.CATEGORIES),
+            "legacy_mapping": permissions.LEGACY_TO_V2,
+            "device_action_categories": {
+                a: permissions.category_for(action=a, legacy=c)
+                for a, c in tools.DEVICE_ACTIONS.items()},
+            "tier_mapping": {f"T{k}": v for k, v in
+                             permissions.TIER_TO_CATEGORY.items()},
+            "session_grants": permissions.session_grants(),
+            "typed_phrase_hint": "typed_confirm policy requires "
+                                 "typed_confirmation='CONFIRM'"}
+
+@app.put("/api/permissions")
+def put_permissions(body: PermissionsIn):
+    if body.policy is not None:
+        permissions.set_policy(body.policy)
+    if body.permissions is not None:
+        valid = {"auto", "confirm", "deny"}
+        cleaned = {k: v for k, v in body.permissions.items() if v in valid}
+        db.set_setting("permissions", json.dumps({**db.permissions(), **cleaned}))
+        permissions.sync_from_legacy()
+    if body.emergency_stop is not None:
+        if body.emergency_stop:
+            # Stop ALL: loop tasks + queued/running device tasks too.
+            computer_use.emergency_stop_all(source="dashboard")
+        else:
+            db.set_setting("emergency_stop", "0")
+            db.log("warn", "security", "Emergency stop OFF")
+    return get_permissions()
+
+
+@app.get("/api/logs")
+def list_logs(limit: int = 100):
+    return crypto.redact_text(db.rows(
+        "SELECT * FROM logs ORDER BY created_at DESC LIMIT ?",
+        (min(limit, 500),)))
+
+
+@app.get("/api/settings")
+def get_settings():
+    return {"allowed_dir": str(config.ALLOWED_DIR),
+            "auth_enabled": bool(config.AUTH_TOKEN),
+            "bind_host": config.HOST,
+            "exposure_warning": ("" if config.HOST in ("127.0.0.1", "localhost")
+                                 or config.AUTH_TOKEN else
+                                 "Bound beyond localhost WITHOUT auth token — "
+                                 "set VENOM_AUTH_TOKEN before LAN exposure!"),
+            "supabase": supabase_adapter.status(),
+            "version": __version__,
+            "resource_mode": resources.current_mode(),
+            "active_mode": db.get_setting("active_mode", "personal"),
+            "calendar": personal.integration_status("calendar"),
+            "email": personal.integration_status("email")}
+
+
+# ---------------------------------------------------------------- doctor / planner
+@app.get("/api/doctor")
+def doctor_endpoint():
+    """Plain-words diagnostics. No secret values, no paid API calls."""
+    return doctor.run_checks()
+
+
+@app.get("/api/planner/today")
+def planner_today():
+    return planner.today_plan()
+
+
+@app.post("/api/planner/plan")
+async def planner_plan(body: dict = {}):
+    return await planner.plan_my_day(bool(body.get("use_ai")))
+
+
+# ---------------------------------------------------------------- ITACHI Vision
+@app.get("/api/vision/status")
+def vision_status():
+    return vision.vision_status()
+
+
+@app.post("/api/vision/analyze")
+async def vision_analyze(file: UploadFile = File(...),
+                         question: str = Form(""),
+                         confirmed: bool = Form(False),
+                         ask_first: bool = Form(True),
+                         save_to_memory: bool = Form(False)):
+    """Explicit-trigger image analysis. Ask-first gate: with ask_first on
+    (default), confirmed=true is required. Image analysed in memory, not
+    stored. Without a provider key: metadata/OCR + honest BLOCKED."""
+    if ask_first and not confirmed:
+        return JSONResponse(
+            {"ok": False, "status": "needs_confirmation",
+             "error": "Ask-first is ON: confirm before ITACHI looks at this "
+                      "image (re-send with confirmed=true)."},
+            status_code=409)
+    data = await file.read()
+    if len(data) > vision.MAX_IMAGE_BYTES:
+        raise HTTPException(413, "Image too large (max 10 MB)")
+    return await vision.analyze(data, file.filename or "upload",
+                                question, save_to_memory)
+
+
+@app.post("/api/vision/analyze-task")
+async def vision_analyze_task(body: dict):
+    """Analyse a companion screenshot held in memory (see companion
+    screenshot action with return_base64=true). Consumed on use."""
+    if body.get("ask_first", True) and not body.get("confirmed"):
+        return JSONResponse(
+            {"ok": False, "status": "needs_confirmation",
+             "error": "Ask-first is ON: confirm before ITACHI looks at the "
+                      "screenshot."}, status_code=409)
+    data = vision.pop_screenshot(body.get("task_id", ""))
+    if data is None:
+        return JSONResponse(
+            {"ok": False, "status": "BLOCKED",
+             "error": "No screenshot in memory for this task (not taken yet, "
+                      "already analysed, or expired after 10 min). Queue a "
+                      "screenshot action with return_base64=true first."},
+            status_code=404)
+    return await vision.analyze(data, "companion-screenshot.png",
+                                body.get("question", ""),
+                                bool(body.get("save_to_memory")))
+
+
+# ---------------------------------------------------------------- action replay
+@app.get("/api/replay")
+def action_replay(status: str = "", source: str = "", limit: int = 50):
+    """Filterable action history: device tasks with step timelines
+    (queued → running → done/failed/cancelled/dry_run) + audit logs."""
+    tasks = db.rows("SELECT * FROM device_tasks ORDER BY created_at DESC "
+                    "LIMIT ?", (min(max(limit, 1), 200),))
+    if status:
+        tasks = [t for t in tasks if t["status"] == status]
+    replay = []
+    for t in tasks:
+        steps = [{"step": "queued", "at": t["created_at"]}]
+        if t.get("dry_run"):
+            steps = [{"step": "dry_run_planned", "at": t["created_at"],
+                      "note": "Planned only — never sent to laptop"}]
+        else:
+            if t.get("started_at"):
+                steps.append({"step": "running", "at": t["started_at"]})
+            if t["status"] in ("done", "failed", "cancelled"):
+                steps.append({"step": t["status"],
+                              "at": t.get("finished_at") or t["updated_at"]})
+        try:
+            result = json.loads(t["result"] or "{}")
+        except json.JSONDecodeError:
+            result = {"raw": (t["result"] or "")[:300]}
+        verified = None
+        if isinstance(result, dict):
+            verified = result.get("verified")
+            if verified is None and t["status"] == "done" and not t.get("dry_run"):
+                verified = "result reported by companion (see result)"
+        replay.append({
+            "id": t["id"], "action": t["action"], "category": t["category"],
+            "status": t["status"], "dry_run": bool(t.get("dry_run")),
+            "device_id": t["device_id"], "steps": steps,
+            "verification_method": tools.DEVICE_VERIFICATION.get(t["action"], ""),
+            "verified": verified, "result": result})
+    logs = db.rows("SELECT * FROM logs ORDER BY created_at DESC LIMIT 200")
+    if source:
+        logs = [l for l in logs if source.lower() in l["source"].lower()
+                or source.lower() in l["message"].lower()]
+    return {"device_tasks": replay, "logs": logs[:100]}
+
+
+
+# ---------------------------------------------------------------- model gateway
+@app.get("/api/gateway/profiles")
+def list_profiles():
+    return {"profiles": gateway.list_profiles(),
+            "active_mode": db.get_setting("active_mode", "personal"),
+            "active_profile_id": db.get_setting("active_profile_id", "")}
+
+
+@app.post("/api/gateway/profiles")
+def create_profile(body: ProfileIn):
+    try:
+        return gateway.create_profile(body.name, body.kind, body.description,
+                                      body.selection_mode, body.routing)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.put("/api/gateway/profiles/{pid}")
+def update_profile(pid: str, body: ProfileUpdateIn):
+    try:
+        return gateway.update_profile(
+            pid, body.model_dump(exclude_unset=True))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/gateway/profiles/{pid}")
+def delete_profile(pid: str):
+    try:
+        return gateway.delete_profile(pid)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/gateway/profiles/{pid}/activate")
+def activate_profile(pid: str):
+    try:
+        return gateway.set_active_profile(pid)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/gateway/mode")
+def set_mode(body: dict):
+    """Personal / Cyber / Hybrid mode selector."""
+    try:
+        profile = gateway.set_active_mode(body.get("mode", ""))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"active_mode": body["mode"], "profile": profile}
+
+
+@app.post("/api/gateway/profiles/{pid}/members")
+def add_profile_member(pid: str, body: ProfileMemberIn):
+    try:
+        return gateway.set_profile_member(
+            pid, body.provider_id, body.role, body.position, body.model_id,
+            body.key_id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/gateway/profiles/{pid}/members/{provider_id}")
+def remove_profile_member(pid: str, provider_id: str):
+    try:
+        return gateway.remove_profile_member(pid, provider_id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/gateway/agents")
+def gateway_agents():
+    """Agent registry incl. cyber placeholders (honestly labelled)."""
+    return {"agents": gateway.agent_registry()}
+
+
+@app.put("/api/gateway/agents/{agent_id}/model")
+def assign_agent_model(agent_id: str, body: AgentModelAssignIn):
+    try:
+        return gateway.assign_agent_model(
+            agent_id, body.profile_id, body.provider_id, body.model_id,
+            body.selection_mode)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/gateway/resolve")
+def gateway_resolve(agent_id: str = "main", profile_id: str = ""):
+    """Show exactly what would be routed (and what is skipped, why)."""
+    agent = db.row("SELECT * FROM agents WHERE id=?", (agent_id,))
+    resolved = gateway.resolve_chain(agent, profile_id or None,
+                                     agent_id=agent_id)
+    return {"profile": resolved["profile"],
+            "selection_mode": resolved["selection_mode"],
+            "candidates": [{"provider": c["provider"]["name"],
+                            "provider_id": c["provider"]["id"],
+                            "model": c["model_id"], "role": c["role"],
+                            "key_id": c["key_id"],
+                            "include_context": c["include_context"],
+                            "cooldown_s": c["cooldown_s"]}
+                           for c in resolved["candidates"]],
+            "skipped": resolved["skipped"]}
+
+
+@app.get("/api/gateway/usage")
+def gateway_usage(since_hours: float = 24 * 30):
+    return gateway.usage_stats(since_hours)
+
+
+@app.get("/api/gateway/pricing")
+def list_pricing():
+    return {"pricing": db.rows(
+        "SELECT mp.*, pr.name AS provider_name FROM model_pricing mp "
+        "JOIN providers pr ON pr.id=mp.provider_id ORDER BY pr.name, mp.model_id")}
+
+
+@app.put("/api/gateway/pricing")
+def put_pricing(body: PricingIn):
+    try:
+        return gateway.set_pricing(body.provider_id, body.model_id,
+                                   body.input_per_1m, body.output_per_1m,
+                                   body.currency)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/gateway/pricing")
+def delete_pricing(provider_id: str, model_id: str):
+    db.execute("DELETE FROM model_pricing WHERE provider_id=? AND model_id=?",
+               (provider_id, model_id))
+    return {"deleted": {"provider_id": provider_id, "model_id": model_id},
+            "note": "Cost for this model is unknown again (NULL), "
+                    "never invented."}
+
+
+@app.post("/api/gateway/health-check")
+async def gateway_health_check():
+    return await gateway.health_check_all()
+
+
+@app.get("/api/gateway/health")
+def gateway_health():
+    return {"providers": db.rows(
+                "SELECT id,name,enabled,health,last_latency_ms,last_error,"
+                "last_tested_at,scope,data_sharing FROM providers "
+                "ORDER BY fallback_order"),
+            "rate_limit_cooldowns": gateway.rate_limit_state()}
+
+
+# ---------------------------------------------------------------- personal AI
+@app.get("/api/personal/custom-instructions")
+def get_custom_instructions():
+    return personal.custom_instructions()
+
+
+@app.put("/api/personal/custom-instructions")
+def put_custom_instructions(body: CustomInstructionsIn):
+    return personal.set_custom_instructions(body.text, body.enabled)
+
+
+@app.get("/api/notifications")
+def list_notifications(status: str = "", limit: int = 50):
+    return personal.list_notifications(status, limit)
+
+
+@app.post("/api/notifications/{nid}/read")
+def read_notification(nid: str):
+    try:
+        return personal.set_notification_status(nid, "read")
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+
+
+@app.post("/api/notifications/{nid}/dismiss")
+def dismiss_notification(nid: str):
+    try:
+        return personal.set_notification_status(nid, "dismissed")
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+
+
+@app.post("/api/notifications/read-all")
+def read_all_notifications():
+    db.execute("UPDATE notifications SET status='read', read_at=? "
+               "WHERE status='unread'", (db.now(),))
+    return personal.list_notifications(limit=1)
+
+
+@app.get("/api/integrations/calendar")
+def calendar_status():
+    return personal.integration_status("calendar")
+
+
+@app.get("/api/integrations/email")
+def email_status():
+    return personal.integration_status("email")
+
+
+# ---------------------------------------------------------------- resources
+@app.get("/api/resources")
+def get_resources():
+    return resources.report()
+
+
+@app.put("/api/resources/mode")
+def put_resource_mode(body: dict):
+    try:
+        return resources.set_mode(body.get("mode", ""))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+# ---------------------------------------------------------------- activity
+@app.get("/api/activity")
+def activity():
+    """Live progress + agent activity from real state (dashboard panel)."""
+    profile = gateway.active_profile()
+    return {
+        "active_mode": db.get_setting("active_mode", "personal"),
+        "active_profile": profile["name"] if profile else None,
+        "resource_mode": resources.current_mode(),
+        "backend": resources.process_metrics(),
+        "concurrency": {"agents": resources.agent_gate.state(),
+                        "chats": resources.chat_gate.state()},
+        "computer_use_active": db.rows(
+            "SELECT id,goal,status,progress,current_step,total_steps "
+            "FROM cu_tasks WHERE status IN ('planned','running',"
+            "'needs_confirmation','needs_human') ORDER BY created_at DESC "
+            "LIMIT 10"),
+        "device_tasks_active": db.rows(
+            "SELECT id,action,category,status,created_at FROM device_tasks "
+            "WHERE status IN ('queued','running') ORDER BY created_at DESC "
+            "LIMIT 10"),
+        "pending_confirmations": db.row(
+            "SELECT COUNT(*) c FROM cu_confirmations "
+            "WHERE status='pending'")["c"],
+        "pending_tasks": db.row(
+            "SELECT COUNT(*) c FROM tasks WHERE status='pending'")["c"],
+        "unread_notifications": personal.list_notifications(limit=1)["unread"],
+        "emergency_stop": db.emergency_stopped(),
+        "recent_logs": db.rows(
+            "SELECT level,source,message,created_at FROM logs "
+            "ORDER BY created_at DESC LIMIT 20"),
+        "orchestration": orchestration.activity(),
+        "cyber_open_findings": db.row(
+            "SELECT COUNT(*) c FROM cyber_findings WHERE status IN "
+            "('CONFIRMED','LIKELY','REGRESSION')")["c"],
+    }
+
+
+@app.post("/api/permissions/session-grant")
+def session_grant(body: dict):
+    return permissions.grant_session(body.get("category", ""),
+                                     body.get("session_id", "default"))
+
+
+@app.post("/api/permissions/session-revoke")
+def session_revoke(body: dict = {}):
+    return permissions.revoke_session(body.get("category"),
+                                      body.get("session_id", "default"))
+
+
+# ------------------------------------- Step 3b: cyber / reports / orch / skills
+def _cyber_err(fn):
+    try:
+        return fn()
+    except cyber.ApprovalRequired as e:
+        raise HTTPException(403, str(e))
+    except cyber.ScopeError as e:
+        raise HTTPException(403, str(e))
+    except skills.PermissionDenied as e:
+        raise HTTPException(403, str(e))
+    except (ValueError, skills.SkillError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/cyber/agents")
+def cyber_agents():
+    return {"agents": cyber.list_agents()}
+
+
+@app.put("/api/cyber/agents/{agent_id}/enabled")
+def cyber_agent_enabled(agent_id: str, body: dict):
+    return _cyber_err(lambda: cyber.set_agent_enabled(
+        agent_id, bool(body.get("enabled"))))
+
+
+@app.get("/api/cyber/targets")
+def cyber_targets():
+    return {"targets": cyber.list_targets()}
+
+
+@app.post("/api/cyber/targets")
+def cyber_create_target(body: dict):
+    return _cyber_err(lambda: cyber.register_target(
+        body.get("name", ""), body.get("base_url", ""),
+        body.get("local_path", ""), body.get("allowed_hosts"),
+        body.get("allowed_paths"), body.get("allowed_ports"),
+        bool(body.get("allow_active")), body.get("authorization", "")))
+
+
+@app.put("/api/cyber/targets/{tid}")
+def cyber_update_target(tid: str, body: dict):
+    return _cyber_err(lambda: cyber.update_target(
+        tid, body.get("allow_active"), body.get("authorization")))
+
+
+@app.delete("/api/cyber/targets/{tid}")
+def cyber_delete_target(tid: str):
+    return _cyber_err(lambda: cyber.delete_target(tid))
+
+
+@app.post("/api/cyber/targets/{tid}/scan")
+def cyber_scan(tid: str, body: dict = {}):
+    return _cyber_err(lambda: cyber.scan_target(
+        tid, body.get("mode", "passive")))
+
+
+@app.post("/api/cyber/agents/{agent_id}/run")
+def cyber_run_agent(agent_id: str, body: dict):
+    return _cyber_err(lambda: cyber.run_agent(
+        agent_id, body.get("target_id", ""), body.get("mode", "passive"),
+        params=body.get("params") or {}))
+
+
+@app.get("/api/cyber/findings")
+def cyber_findings(target_id: str = "", status: str = ""):
+    findings = cyber.list_findings(target_id, status)
+    return {"findings": findings, "summary": cyber.summarize(findings)}
+
+
+@app.put("/api/cyber/findings/{fid}/status")
+def cyber_finding_status(fid: str, body: dict):
+    return _cyber_err(lambda: cyber.set_finding_status(
+        fid, body.get("status", "")))
+
+
+@app.post("/api/cyber/targets/{tid}/verify")
+def cyber_verify(tid: str, body: dict = {}):
+    return _cyber_err(lambda: cyber.verify_findings(
+        tid, body.get("finding_ids")))
+
+
+@app.post("/api/cyber/targets/{tid}/retest")
+def cyber_retest(tid: str, body: dict = {}):
+    return _cyber_err(lambda: cyber.retest_findings(
+        tid, body.get("finding_ids")))
+
+
+@app.get("/api/cyber/remediations")
+def cyber_remediations(target_id: str = ""):
+    return {"remediations": cyber.list_remediations(target_id)}
+
+
+@app.post("/api/cyber/targets/{tid}/remediation-plans")
+def cyber_remediation_plans(tid: str):
+    return _cyber_err(lambda: {"plans":
+                               cyber.create_remediation_plans(tid)})
+
+
+@app.post("/api/cyber/remediations/{rid}/decide")
+def cyber_remediation_decide(rid: str, body: dict):
+    return _cyber_err(lambda: cyber.decide_remediation(
+        rid, bool(body.get("approve"))))
+
+
+@app.post("/api/cyber/remediations/{rid}/apply")
+def cyber_remediation_apply(rid: str):
+    return _cyber_err(lambda: cyber.apply_remediation(rid))
+
+
+@app.get("/api/cyber/tools")
+def cyber_tools():
+    return {"tools": cyber.detect_tools()}
+
+
+@app.put("/api/cyber/tools/{name}/enabled")
+def cyber_tool_enabled(name: str, body: dict):
+    return _cyber_err(lambda: cyber.set_tool_enabled(
+        name, bool(body.get("enabled"))))
+
+
+@app.post("/api/cyber/tools/{name}/install")
+def cyber_tool_install(name: str, body: dict = {}):
+    return _cyber_err(lambda: cyber.install_tool(
+        name, bool(body.get("approved")), body.get("confirm", "")))
+
+
+@app.post("/api/cyber/reports")
+def cyber_create_report(body: dict):
+    return _cyber_err(lambda: reports.generate_report(
+        body.get("target_id", ""), body.get("title", "")))
+
+
+@app.get("/api/cyber/reports")
+def cyber_list_reports():
+    return {"reports": reports.list_reports()}
+
+
+@app.get("/api/cyber/reports/{rid}/download")
+def cyber_download_report(rid: str, fmt: str = "pdf"):
+    row = db.row("SELECT * FROM cyber_reports WHERE id=?", (rid,))
+    if not row:
+        raise HTTPException(404, "Unknown report")
+    path = row["pdf_path"] if fmt == "pdf" else row["html_path"]
+    if not Path(path).is_file():
+        raise HTTPException(404, "Report file missing on disk")
+    return FileResponse(path, filename=Path(path).name)
+
+
+@app.get("/api/orchestration/agents")
+def orch_agents():
+    return {"agents": orchestration.unified_registry()}
+
+
+@app.put("/api/orchestration/agents/{agent_id}/enabled")
+def orch_agent_enabled(agent_id: str, body: dict):
+    return _cyber_err(lambda: orchestration.set_agent_enabled(
+        agent_id, bool(body.get("enabled"))))
+
+
+@app.get("/api/orchestration/runs")
+def orch_runs():
+    return {"runs": orchestration.list_runs(),
+            "activity": orchestration.activity()}
+
+
+@app.post("/api/orchestration/runs")
+def orch_create_run(body: dict):
+    return _cyber_err(lambda: orchestration.create_run(
+        body.get("title", "Run"), body.get("steps") or [],
+        body.get("kind", "custom"), body.get("context")))
+
+
+@app.post("/api/orchestration/hybrid-audit")
+def orch_hybrid_audit(body: dict):
+    return _cyber_err(lambda: orchestration.hybrid_audit_run(
+        body.get("target_id", ""), body.get("mode", "passive"),
+        body.get("title", "")))
+
+
+@app.get("/api/orchestration/runs/{rid}")
+def orch_get_run(rid: str):
+    return _cyber_err(lambda: orchestration.get_run(rid))
+
+
+@app.post("/api/orchestration/runs/{rid}/cancel")
+def orch_cancel(rid: str):
+    return _cyber_err(lambda: orchestration.cancel_run(rid))
+
+
+@app.post("/api/orchestration/runs/{rid}/steps/{idx}/approve")
+def orch_approve(rid: str, idx: int, body: dict = {}):
+    return _cyber_err(lambda: orchestration.approve_step(
+        rid, idx, bool(body.get("approve", True))))
+
+
+@app.post("/api/orchestration/runs/{rid}/steps/{idx}/retry")
+def orch_retry(rid: str, idx: int):
+    return _cyber_err(lambda: orchestration.retry_step(rid, idx))
+
+
+@app.post("/api/orchestration/runs/{rid}/steps/{idx}/reassign")
+def orch_reassign(rid: str, idx: int, body: dict):
+    return _cyber_err(lambda: orchestration.reassign_step(
+        rid, idx, body.get("agent_id", "")))
+
+
+@app.get("/api/skills")
+def skills_list():
+    return {"skills": skills.list_skills(),
+            "permissions": skills.PERMISSIONS,
+            "operations": skills.OPERATIONS,
+            "mcp_note": "MCP-compatible tools/list + tools/call over "
+                        "ITACHI skills; external MCP client not "
+                        "implemented yet"}
+
+
+@app.post("/api/skills/install")
+def skills_install(body: dict):
+    if body.get("package_path"):
+        return _cyber_err(lambda: skills.install_from_package(
+            body["package_path"]))
+    return _cyber_err(lambda: skills.install_skill(
+        body.get("manifest") or body, body.get("source", "custom")))
+
+
+@app.put("/api/skills/{skill_id}/enabled")
+def skills_enabled(skill_id: str, body: dict):
+    return _cyber_err(lambda: skills.set_skill_enabled(
+        skill_id, bool(body.get("enabled")),
+        body.get("grant_permissions")))
+
+
+@app.delete("/api/skills/{skill_id}")
+def skills_remove(skill_id: str):
+    return _cyber_err(lambda: skills.remove_skill(skill_id))
+
+
+@app.post("/api/skills/{skill_id}/approve-draft")
+def skills_approve_draft(skill_id: str):
+    return _cyber_err(lambda: skills.approve_draft(skill_id))
+
+
+@app.post("/api/skills/{skill_id}/run")
+def skills_run(skill_id: str, body: dict):
+    return _cyber_err(lambda: skills.run_tool(
+        skill_id, body.get("tool", ""), body.get("args") or {}))
+
+
+@app.get("/api/skills/mcp/tools")
+def skills_mcp_tools():
+    return skills.mcp_tools_list()
+
+
+@app.post("/api/skills/mcp")
+def skills_mcp(body: dict):
+    method = body.get("method", "")
+    if method == "tools/list":
+        result = skills.mcp_tools_list()
+    elif method == "tools/call":
+        params = body.get("params") or {}
+        result = _cyber_err(lambda: skills.mcp_call(
+            params.get("name", ""), params.get("arguments")))
+    else:
+        raise HTTPException(400, f"Unsupported MCP method {method}; "
+                                 "supported: tools/list, tools/call")
+    return {"jsonrpc": "2.0", "id": body.get("id"), "result": result}
+
+
+@app.post("/api/skills/from-run")
+def skills_from_run(body: dict):
+    return _cyber_err(lambda: skills.skill_from_run(
+        body.get("run_id", ""), body.get("skill_id", ""),
+        body.get("name", "")))
+
+
+app.include_router(backend040.router)
+
+# ---------------------------------------------------------------- PWA static
+@app.get("/")
+def index():
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+if __name__ == "__main__":
+    import uvicorn
+    if config.HOST not in ("127.0.0.1", "localhost") and not config.AUTH_TOKEN:
+        print("WARNING: VENOM_HOST is beyond localhost but VENOM_AUTH_TOKEN "
+              "is empty — anyone on the network can control ITACHI. "
+              "Set VENOM_AUTH_TOKEN first.")
+    uvicorn.run(app, host=config.HOST, port=config.PORT)
