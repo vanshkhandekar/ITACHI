@@ -1,0 +1,95 @@
+ITACHI 0.5.1 — Android install guide
+Created by Cyber Franky
+====================================
+
+ITACHI runs on your PC. The Android app is a window into that PC:
+your phone connects to ITACHI over your home Wi-Fi. There is no
+cloud server and nothing to sign up for.
+
+STEP 1 — Allow LAN access on the PC (one time)
+----------------------------------------------
+By default ITACHI only listens on the PC itself (127.0.0.1), so a
+phone cannot reach it. Before starting ITACHI, set:
+
+  VENOM_HOST=0.0.0.0
+  VENOM_AUTH_TOKEN=<pick a strong token, e.g. a long password>
+
+Linux (terminal, in the ITACHI folder):
+  VENOM_HOST=0.0.0.0 VENOM_AUTH_TOKEN=your-token-here ./start.sh
+  (or export both variables first, then start ITACHI normally)
+
+Windows (Command Prompt):
+  set VENOM_HOST=0.0.0.0
+  set VENOM_AUTH_TOKEN=your-token-here
+  then start ITACHI
+
+ITACHI refuses to start on the network without a token — that is
+deliberate. Keep the token private: anyone on your Wi-Fi who has it
+can control ITACHI. Do NOT forward port 8765 on your router to the
+internet.
+
+Find your PC's Wi-Fi address:
+  Linux:   ip a            (look for 192.168.x.x)
+  Windows: ipconfig        (look for IPv4 Address, 192.168.x.x)
+
+If the phone cannot connect, allow port 8765 in the PC firewall
+(Windows Defender may ask the first time — allow on Private network).
+
+STEP 2A — Install the APK (recommended)
+---------------------------------------
+1. Copy ITACHI-0.5.1-Android.apk to your phone (USB, WhatsApp to
+   yourself, etc.) and tap it.
+2. Android will warn about installing from this source / unknown
+   apps. Allow it for your file manager or browser, then Install.
+   This is normal for apps installed outside the Play Store.
+   The APK is debug-signed for personal sideloading, not a Play
+   Store release.
+3. Open ITACHI, enter your PC address, e.g. 192.168.1.5:8765,
+   and tap Connect. The address is saved for next time.
+4. ITACHI asks for the auth token once — enter the same
+   VENOM_AUTH_TOKEN you set on the PC.
+5. To change the address later, tap the small gear button at the
+   bottom-right corner.
+
+STEP 2B — No APK? Use Chrome "Add to Home screen" (PWA)
+-------------------------------------------------------
+1. Phone and PC on the same Wi-Fi. Open Chrome on the phone and go
+   to http://192.168.1.5:8765 (your PC address).
+2. Enter the auth token when asked.
+3. Tap Chrome's menu (three dots) -> "Add to Home screen"
+   (on some phones: "Install app").
+4. An ITACHI icon appears on your home screen and opens full-screen
+   like an app.
+
+Note: over plain http on a LAN address, Chrome may refuse the
+"Install app" prompt and only offer a home-screen shortcut — it
+still works, it just opens in Chrome. The APK avoids this.
+
+EVERYDAY USE
+------------
+- Phone and PC must be on the same Wi-Fi, and ITACHI must be
+  running on the PC. If the PC sleeps or ITACHI stops, the app
+  shows a "could not reach" screen — start ITACHI and reconnect.
+- Away from home: use a VPN you control (e.g. Tailscale on both PC
+  and phone) and enter the PC's Tailscale address (100.x.x.x:8765).
+  Never expose port 8765 directly to the internet.
+- Voice / microphone: the app asks for microphone permission when
+  you use voice input. Android/Chrome only allow microphone capture
+  on secure (https) pages, so over plain http://192.168.x.x the mic
+  may be blocked even with permission granted. Typing works fully.
+  If voice is blocked, use ITACHI on the PC for voice, or put
+  ITACHI behind https (e.g. Tailscale Serve) — advanced, optional.
+
+TROUBLESHOOTING
+---------------
+- "Could not reach ...": ITACHI not running on PC, different Wi-Fi,
+  wrong IP (PC address can change after router restart — check
+  again), firewall blocking 8765, or VENOM_HOST not set to 0.0.0.0.
+- Token asked again / unauthorized: token does not match
+  VENOM_AUTH_TOKEN on the PC. Restart ITACHI after changing it.
+- Page loads but API errors: same token issue, or ITACHI was
+  started without VENOM_HOST=0.0.0.0.
+
+Android runtime status: this package was built and signature-
+verified on the build machine; it has NOT been tested on a physical
+Android phone yet. Please report what happens on your phone.
