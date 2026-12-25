@@ -35,13 +35,20 @@ function toast(msg) {
 const UI_DEFAULTS = {eye_style: "sharingan", main_anim: true, mini_anim: true, theme: "crimson",
   font_scale: 1, motion_level: "full", sound_cues: true,
   recognition_lang: "hi-IN", followup_seconds: 0, address_term: "",
-  user_name: "", daily_ai_cap: 200, anim_speed: 1, eye_size: 1,
+  user_name: "Cyber Franky", daily_ai_cap: 200, anim_speed: 1, eye_size: 1,
   popup_size: "medium", popup_position: "bottom-right",
   density: "comfortable", bg_style: "moon", bg_intensity: "normal",
   accent_color: "#e01e37", glow_intensity: 1, panel_opacity: .92,
   panel_blur: 0, sidebar_width: 248, sidebar_collapsed: false,
   quiet_hours_enabled: false, quiet_start: "22:00", quiet_end: "07:00",
-  lite_mode: false, briefing_enabled: true};
+  lite_mode: false, briefing_enabled: true,
+  eye_transform_fx: true, popup_visible: true,
+  activation_state: "off", sleep_timeout_seconds: 120,
+  continuous_conversation: true, voice_battery_saver: false,
+  mood_adapt: true, followup_ask: true, quiet_mode: false,
+  work_mode: "normal", phone_notifications: false,
+  routine_learning: true, learn_preferences: true,
+  adaptive_perf: true};
 let uiSettings = {...UI_DEFAULTS};
 function hexToRgb(hex) {
   const n = parseInt((hex || "#e01e37").slice(1), 16);
@@ -90,6 +97,16 @@ function applyUiSettings() {
   chk("uiLiteMode", uiSettings.lite_mode);
   chk("uiBriefing", uiSettings.briefing_enabled);
   chk("uiQuietEnabled", uiSettings.quiet_hours_enabled);
+  chk("eyeTransformToggle", uiSettings.eye_transform_fx);
+  chk("uiContinuousConv", uiSettings.continuous_conversation);
+  chk("uiVoiceBattery", uiSettings.voice_battery_saver);
+  chk("uiMoodAdapt", uiSettings.mood_adapt);
+  chk("uiFollowupAsk", uiSettings.followup_ask);
+  chk("uiLearnPref", uiSettings.learn_preferences);
+  chk("uiAdaptivePerf", uiSettings.adaptive_perf);
+  chk("uiPhoneNotify", uiSettings.phone_notifications);
+  chk("uiRoutineLearning", uiSettings.routine_learning);
+  set("uiSleepTimeout", String(uiSettings.sleep_timeout_seconds));
   const lbl = (id, v) => { if ($(id)) $(id).textContent = v; };
   lbl("uiGlowVal", uiSettings.glow_intensity + "x");
   lbl("uiEyeSizeVal", uiSettings.eye_size + "x");
@@ -150,6 +167,8 @@ async function loadUiSettings() {
   return uiSettings;
 }
 async function saveUiSetting(key, value) {
+  if (key === "eye_style" && value !== uiSettings.eye_style &&
+      typeof triggerEyeTransform === "function") triggerEyeTransform();
   uiSettings[key] = value; applyUiSettings();
   try {
     uiSettings = {...uiSettings,
@@ -238,8 +257,399 @@ async function handleEyeCommand(text, fromVoice) {
   return true;
 }
 function setEyeStyleToggle(on) {
+  triggerEyeTransform();
   saveUiSetting("eye_style", on ? "rinnegan" : "sharingan");
   toast(on ? "Rinnegan activated." : "Sharingan activated.");
+}
+// ---------- 0.5.0 complete voice access + transformation FX ----------
+// Backend parser (app/voice_commands.py) is the source of truth; this
+// handler executes UI/device actions. Destructive/ELEVATED commands
+// ask first: the next utterance "yes / haan / confirm" executes,
+// "no / nahi" cancels. Physical laptop/mic: NOT TESTED in VM.
+let pendingVoiceConfirm = null;   // {parsed, fromVoice, expires}
+let miniPopupWindow = null;
+function triggerEyeTransform() {
+  if (uiSettings.eye_transform_fx === false) return;
+  if (typeof orbState !== "undefined") {
+    orbState.transformAt = performance.now();
+    orbState.flash = 1;
+    orbState.ripples.push({r: .56, a: .95}, {r: .44, a: .8});
+  }
+  playCue("done");
+}
+const VOICE_HINT = /(focus|popup|mini|animation|wallpaper|background|emergency|briefing|screenshot|screen|reminder|yaad|pentest|scan|vs ?code|visual studio|spotify|chrome|firefox|brave|vlc|obsidian|volume|brightness|wifi|bluetooth|gaana|music|clipboard|terminal|browser|website|theme|lite mode|sidebar|font|glow|window|notification|memory|agents?|settings|chat|dashboard|status|voice|awaaz|file|folder|commands|rinnegan|sharingan|renegan|regenag)/i;
+function looksLikeVoiceCommand(text) {
+  return !!parseEyeCommand(text) || VOICE_HINT.test(String(text || ""));
+}
+async function queueVoiceDevice(action, params, confirmed) {
+  const devices = await api("/api/devices");
+  if (!devices.length)
+    throw new Error("Laptop not connected — pair the companion in PC Control first");
+  const task = await post("/api/device-tasks", {device_id: devices[0].id,
+    action, params, confirmed: !!confirmed});
+  // Poll briefly for a real result; queued is reported honestly.
+  for (let i = 0; i < 8; i++) {
+    await new Promise((r) => setTimeout(r, 1200));
+    const tasks = await api("/api/device-tasks");
+    const t = tasks.find((x) => x.id === task.id);
+    if (!t) break;
+    if (t.status === "done")
+      return {status: "done", result: t.result};
+    if (["failed", "cancelled"].includes(t.status))
+      throw new Error("Laptop task " + t.status + ": " +
+        (typeof t.result === "string" ? t.result
+         : JSON.stringify(t.result || "").slice(0, 200)));
+  }
+  return {status: "queued", result: null};
+}
+async function executeVoiceParsed(parsed, fromVoice, confirmed) {
+  const p = parsed.params || {};
+  if (parsed.settings) {
+    uiSettings = {...uiSettings, ...parsed.settings}; applyUiSettings();
+  }
+  const say = (text) => {
+    if (fromVoice || ($("speakReplies") && $("speakReplies").checked))
+      speak(text); else setOrb("idle");
+  };
+  switch (parsed.command) {
+    case "eye_style": triggerEyeTransform(); break;
+    case "activation":
+      await setActivation(p.state, false);
+      break;
+    case "deep_focus": showPage(p.on ? "focus" : "dashboard"); break;
+    case "popup":
+      if (p.on) {
+        const sizes = {small: [260, 340], medium: [320, 420],
+                       large: [400, 520]};
+        const [w, h] = sizes[uiSettings.popup_size] || sizes.medium;
+        miniPopupWindow = window.open("/mini.html", "itachi-mini",
+          `width=${w},height=${h},popup=yes`);
+        if (!miniPopupWindow)
+          toast("Popup blocked by browser — allow popups for ITACHI");
+      } else if (miniPopupWindow && !miniPopupWindow.closed) {
+        miniPopupWindow.close(); miniPopupWindow = null;
+      }
+      break;
+    case "voice_replies": {
+      const cb = $("speakReplies");
+      if (cb) { cb.checked = !!p.on;
+        cb.dispatchEvent(new Event("change")); }
+      if (!p.on) { toast(parsed.confirmation);
+        addMsg(parsed.confirmation, "venom", "voice command"); return true; }
+      break; }
+    case "emergency_stop":
+      await setEmergency(!!p.on); break;
+    case "open_page": showPage(p.page); break;
+    case "voice_command_list":
+      showPage("settings");
+      setTimeout(() => { const el = $("voiceCommandList");
+        if (el) el.scrollIntoView({behavior: "smooth"}); }, 350);
+      break;
+    case "system_status": {
+      const s = await api("/api/status");
+      const sys = s.system || {};
+      const text = `CPU ${sys.cpu_count || "?"} cores · load ` +
+        `${sys.load_avg_1m ?? "?"} · RAM available ` +
+        `${sys.ram_available_mb ?? "?"} MB · disk free ` +
+        `${sys.disk_free_gb ?? "?"} GB · ${s.pending_tasks} pending tasks`;
+      addMsg(text, "venom", "voice command · system status");
+      toast("System status"); say(text); return true; }
+    case "briefing":
+      showPage("dashboard");
+      addMsg(parsed.briefing || parsed.confirmation, "venom",
+             "voice command · morning briefing");
+      toast("Morning briefing"); say(parsed.spoken); return true;
+    case "screenshot_vision":
+      showPage("vision");
+      toast(parsed.confirmation); say(parsed.spoken);
+      await visionCompanionScreenshot(); return true;
+    case "pentest_scan":
+      showPage("pentest");
+      if ($("pentestUrl")) $("pentestUrl").value = p.url;
+      if ($("pentestOwn")) $("pentestOwn").checked = true;
+      toast(parsed.confirmation); say(parsed.spoken);
+      await startPentest(); return true;
+    case "pentest_control":
+      showPage("pentest");
+      if (typeof pentestScanId !== "undefined" && pentestScanId)
+        await pentestControl(p.action === "status" ? "resume" : p.action)
+          .catch((e) => toast(e.message));
+      else toast("No scan is running");
+      break;
+    case "browser_open": {
+      showPage("browser");
+      const r = await post("/api/agents/browser/action",
+        {action: "browser_open", params: {url: p.url}, confirmed: true});
+      addMsg(JSON.stringify(r.result || {}).slice(0, 400), "venom",
+             "voice command · browser");
+      break; }
+    case "memory_search": {
+      showPage("memory");
+      const rows = await api("/api/memory?q=" +
+        encodeURIComponent(p.query || ""));
+      addMsg(rows.length ? rows.slice(0, 5)
+              .map((r) => r.title).join("\n")
+            : "No memory matches.", "venom", "voice command · memory");
+      break; }
+    case "translate": {
+      const r = await post("/api/chat", {message:
+        `Translate to ${p.target} only, no explanation: ${p.text}`,
+        agent_id: $("chatAgent") ? $("chatAgent").value : "main"})
+        .catch((e) => ({reply: "", error: e.message}));
+      const out = r.reply || ("Translation unavailable: " +
+        (r.error || "add a Groq/Gemini key first"));
+      addMsg(out, "venom", "voice command · translate");
+      toast("Translation"); say(out); return true; }
+    case "read_aloud": {
+      let text = "";
+      if (p.path) {
+        const r = await post("/api/agents/coding/action",
+          {action: "read_file", params: {path: p.path}});
+        text = (r.result && r.result.content) || "";
+      } else {
+        const page = document.querySelector("section.page.active");
+        text = page ? page.innerText.slice(0, 4000) : "";
+      }
+      if (!text) throw new Error("Nothing to read");
+      addMsg(text.slice(0, 600), "venom", "voice command · read aloud");
+      speak(text.slice(0, 2000)); return true; }
+    case "read_stop": stopSpeaking(); break;
+    case "annotate": {
+      // Screen annotation: outline + label matching element, explain.
+      const target = (p.target || "").toLowerCase();
+      const els = [...document.querySelectorAll(
+        "button, a, h2, h3, input, select, .card")];
+      const el = els.find((e) => target &&
+        (e.textContent || "").toLowerCase().includes(target)) || els[0];
+      document.querySelectorAll(".itachi-annotate")
+        .forEach((e) => e.classList.remove("itachi-annotate"));
+      if (el) { el.classList.add("itachi-annotate");
+        el.scrollIntoView({behavior: "smooth", block: "center"}); }
+      break; }
+    case "phone_notifications":
+      if (p.on && "Notification" in window &&
+          Notification.permission === "default")
+        await Notification.requestPermission();
+      break;
+    case "food_booking": case "travel": {
+      const r = await post("/api/chat", {message:
+        (parsed.command === "travel"
+          ? "Plan my trip, compare options and prices: "
+          : "Find food/restaurant options near me, compare prices: ")
+        + "Do NOT book or pay; ask me first.", agent_id: "main"})
+        .catch((e) => ({reply: e.message}));
+      addMsg(r.reply || "", "venom", "voice command · " + parsed.command);
+      say((r.reply || "").slice(0, 500)); return true; }
+    case "form_fill": case "form_submit":
+      addMsg("Form helper: I fill fields from your saved details and "
+        + "show you everything before submitting. Submit happens only "
+        + "after your approval.", "venom", "form helper");
+      break;
+    case "shopping_compare": case "video_summary":
+    case "code_write": case "code_fix": {
+      const prompts = {
+        shopping_compare: "Compare prices/options for: " + (p.item || "")
+          + ". Give best value pick. Do NOT place any order.",
+        video_summary: "Summarize this video (title, key points, "
+          + "conclusion): " + (p.url || "ask me for the link"),
+        code_write: "Write code for: " + (p.task || "")
+          + ". Explain briefly, then give the code.",
+        code_fix: "Fix the code I share next: find mistakes, explain, "
+          + "give corrected code."};
+      const r = await post("/api/chat",
+        {message: prompts[parsed.command], agent_id: "main"})
+        .catch((e) => ({reply: e.message}));
+      addMsg(r.reply || "", "venom", "voice command · " + parsed.command);
+      say((r.reply || "").slice(0, 500)); return true; }
+    case "shopping_order":
+      addMsg("Order approval noted. I never place orders silently — "
+        + "confirm the exact item/site and I will open checkout for "
+        + "your final tap.", "venom", "shopping guardrail");
+      break;
+    case "code_run": showPage("coding"); break;
+    case "course_open":
+      if (p.url) window.open(p.url, "_blank");
+      addMsg("Course helper: I will navigate, read lessons, summarize "
+        + "and give practice questions. Non-graded tasks only with "
+        + "your approval. Graded exams/certifications are yours to "
+        + "take yourself — no impersonation, no fake completion.",
+        "venom", "course helper guardrail");
+      break;
+    case "course_summarize": case "course_practice": {
+      const prompt = parsed.command === "course_practice"
+        ? "Give me 5 practice questions on my current course lesson, "
+          + "with answers hidden until I reply."
+        : "Summarize my current course lesson in simple steps.";
+      const r = await post("/api/chat", {message: prompt,
+        agent_id: "main"}).catch((e) => ({reply: e.message}));
+      addMsg(r.reply || "", "venom", "course helper");
+      say((r.reply || "").slice(0, 500)); return true; }
+    case "photo_vision": showPage("vision"); break;
+    case "review_mistakes": showPage("coding"); break;
+    case "delegate": showPage("orchestration"); break;
+    case "pc_open_app":
+    case "pc_device": {
+      const action = parsed.command === "pc_open_app" ? "open_app"
+        : p.action;
+      const params = parsed.command === "pc_open_app"
+        ? {app: p.app, path: p.path || ""} : (p.device_params || {});
+      toast(parsed.confirmation);
+      const r = await queueVoiceDevice(action, params, confirmed);
+      const note = r.status === "done"
+        ? parsed.confirmation + " Done on laptop."
+        : parsed.confirmation + " Queued for laptop (companion will run it).";
+      addMsg(note, "venom", "voice command · " + action +
+             (parsed.permission_tier ? " · " + parsed.permission_tier : ""));
+      say(r.status === "done" ? parsed.spoken : note);
+      return true; }
+  }
+  toast(parsed.confirmation);
+  addMsg(parsed.confirmation, "venom", "voice command · " +
+         parsed.command + (parsed.permission_tier
+           ? " · " + parsed.permission_tier : ""));
+  playCue("done");
+  notifyWorkDone("ITACHI", parsed.confirmation);
+  if (fromVoice && uiSettings.followup_ask && !uiSettings.quiet_mode &&
+      !["activation", "voice_replies"].includes(parsed.command))
+    say(parsed.spoken + " Aur kuch karu, " +
+        (uiSettings.user_name || "Cyber Franky") + "?");
+  else say(parsed.spoken);
+  return true;
+}
+function notifyWorkDone(title, body) {
+  if (!uiSettings.phone_notifications) return;
+  try {
+    if ("Notification" in window && Notification.permission === "granted")
+      new Notification(title, {body});
+  } catch (e) {}
+}
+async function handleVoiceCommand(text, fromVoice) {
+  // Multi-command: "VS Code kholo aur phir volume 50 karo"
+  const parts = String(text || "").split(
+    /\s+(?:aur phir|phir|and then|then)\s+|\s*;\s*/i)
+    .map((x) => x.trim()).filter(Boolean);
+  if (parts.length > 1 && parts.every((x) => looksLikeVoiceCommand(x))) {
+    for (const part of parts) await handleVoiceCommand(part, fromVoice);
+    return true;
+  }
+  const norm = String(text || "").toLowerCase().trim();
+  // Pending confirmation: yes/haan executes, no/nahi cancels.
+  if (pendingVoiceConfirm && Date.now() < pendingVoiceConfirm.expires) {
+    if (/^(yes|haan|ha|confirm|pakka|sure|ok|okay)\b/.test(norm)) {
+      const {parsed} = pendingVoiceConfirm; pendingVoiceConfirm = null;
+      const r = await post("/api/voice/command",
+        {text: "confirm " + (parsed._raw || ""), confirmed: true})
+        .catch(() => null);
+      const exec = r && r.matched && !r.needs_confirmation ? r : parsed;
+      try { return await executeVoiceParsed(exec, fromVoice, true); }
+      catch (e) { toast(e.message); addMsg(e.message, "venom",
+        "voice command error", true); setOrb("idle"); return true; }
+    }
+    if (/^(no|nahi|nahin|cancel|mat|ruk)\b/.test(norm)) {
+      pendingVoiceConfirm = null;
+      toast("Cancelled"); addMsg("Cancelled.", "venom", "voice command");
+      if (fromVoice) speak("Theek hai, cancel kar diya.");
+      else setOrb("idle");
+      return true;
+    }
+    pendingVoiceConfirm = null;  // new command replaces pending confirm
+  }
+  if (await handleEyeCommand(text, fromVoice)) {
+    triggerEyeTransform(); return true;
+  }
+  let parsed;
+  try { parsed = await post("/api/voice/command", {text}); }
+  catch (e) { return false; }  // backend down: normal chat path
+  if (!parsed || !parsed.matched) return false;
+  parsed._raw = text;
+  if (parsed.refused) {
+    toast(parsed.confirmation);
+    addMsg(parsed.confirmation, "venom", "voice command · refused", true);
+    playCue("error");
+    if (fromVoice) speak(parsed.spoken); else setOrb("idle");
+    return true;
+  }
+  if (parsed.needs_confirmation) {
+    pendingVoiceConfirm = {parsed, fromVoice,
+                           expires: Date.now() + 60000};
+    toast(parsed.confirmation);
+    addMsg(parsed.confirmation, "venom", "voice command · confirm?");
+    if (fromVoice || ($("speakReplies") && $("speakReplies").checked))
+      speak(parsed.spoken); else setOrb("idle");
+    return true;
+  }
+  try { return await executeVoiceParsed(parsed, fromVoice, false); }
+  catch (e) {
+    toast(e.message);
+    addMsg(e.message, "venom", "voice command error", true);
+    playCue("error"); setOrb("idle");
+    if (fromVoice) speak("Problem ho gayi: " + e.message);
+    return true;
+  }
+}
+// ---------- 0.5.0 free Fish voices: fetch, listen, select ----------
+let freeVoicesCache = [];
+async function fetchFreeVoices() {
+  const out = $("freeVoiceList");
+  out.innerHTML = '<div class="muted">Fetching free voices…</div>';
+  try {
+    const r = await post("/api/voice/free-voices",
+      {api_key: val("vpKey"), language: $("vpLang").value});
+    if (r.ok === false) throw new Error(r.error || "Fetch failed");
+    freeVoicesCache = r.voices || [];
+    out.innerHTML = freeVoicesCache.length ? freeVoicesCache.map((v) => `
+      <div class="card" style="margin:8px 0">
+        <h3>${esc(v.name)} ${v.preselected
+          ? '<span class="badge ok">default · neel</span>' : ""}
+          <span class="badge ok">free · s3-pro-free</span></h3>
+        <div class="muted">${esc((v.languages || []).join(", ") || "—")}
+          · reference_id ${esc(v.id)}</div>
+        <div class="btnrow">
+          <button onclick="previewFreeVoice('${esc(v.id)}')">▶ Preview</button>
+          <button class="act" onclick="selectFreeVoice('${esc(v.id)}','${esc(v.name)}')">Select as default</button>
+        </div>
+      </div>`).join("")
+      : '<div class="empty">No free voices returned.</div>';
+    toast(freeVoicesCache.length + " free voices — preview and select");
+  } catch (e) {
+    out.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+    toast(e.message);
+  }
+}
+async function previewFreeVoice(referenceId) {
+  setOrb("thinking", "Synthesising free preview…");
+  try {
+    const r = await fetch("/api/voice/free-voices/preview", {method: "POST",
+      headers: {"Content-Type": "application/json",
+                ...(authToken ? {Authorization: "Bearer " + authToken} : {})},
+      body: JSON.stringify({api_key: val("vpKey"),
+        reference_id: referenceId,
+        text: val("previewText") || "Hello, I am ITACHI.",
+        language: $("vpLang").value})});
+    if (!r.ok) { const d = await r.json().catch(() => ({}));
+      throw new Error(d.error || d.detail || ("HTTP " + r.status)); }
+    const blob = await r.blob();
+    if (!blob.size) throw new Error("Preview returned empty audio");
+    const a = $("studioAudio");
+    a.src = URL.createObjectURL(blob);
+    attachTtsAnalyser(a);
+    a.onended = () => setOrb("idle");
+    setOrb("speaking", "Free voice preview (s3-pro-free)");
+    await a.play();
+  } catch (e) { setOrb("idle"); toast("Preview failed: " + e.message); }
+}
+async function selectFreeVoice(referenceId, name) {
+  try {
+    const r = await post("/api/voice/free-voices/select",
+      {api_key: val("vpKey"), reference_id: referenceId, name,
+       language: $("vpLang").value});
+    $("vpVoice").value = referenceId;
+    $("vpName").value = "ITACHI " + name;
+    $("vpModel").value = "s3-pro-free";
+    $("vpKey").value = "";
+    toast("Default voice: " + name + " (free · s3-pro-free)");
+    loadVoices();
+  } catch (e) { toast(e.message); }
 }
 function uploadWallpaper(input) {
   const f = input.files && input.files[0]; if (!f) return;
@@ -578,7 +988,7 @@ async function sendChat(streaming) {
   // 0.4.9: eye-switch command (typed or spoken) runs locally and
   // instantly — no provider round-trip, works without any API key.
   const fromVoice = lastInputWasVoice; lastInputWasVoice = false;
-  if (await handleEyeCommand(text, fromVoice)) return;
+  if (await handleVoiceCommand(text, fromVoice)) return;
   setOrb("thinking");
   try {
     const routed = await post("/api/orchestrate", {message: text});
@@ -635,6 +1045,7 @@ async function sendChat(streaming) {
 let recognition = null, wakeOn = false, listening = false;
 let speakSeq = 0, ttsObjectUrl = null;
 async function speak(text) {
+  if (uiSettings.quiet_mode) { setOrb("idle"); return; }  // text-only
   // Fish voice first (0.4.4 fix: replies never used the server TTS, so a
   // configured Fish profile was silent). Default profile -> POST
   // /api/voice/tts and play the returned audio; no profile -> browser TTS;
@@ -704,8 +1115,14 @@ function stopSpeaking() {
 function onSpeechEnd() {
   // Real playback end (not a timer): idle + done cue + follow-up window.
   setOrb("idle"); playCue("done");
+  if (typeof activationState !== "undefined" &&
+      activationState === "listening" &&
+      uiSettings.continuous_conversation !== false) {
+    setOrb("listening", "Listening — speak freely, no wake word needed");
+    armSleepTimer(); return;
+  }
   const secs = uiSettings.followup_seconds || 0;
-  if (secs > 0 && !wakeOn) startFollowupListen(secs);
+  if (secs > 0 && activationState === "off") startFollowupListen(secs);
 }
 function startFollowupListen(secs) {
   const rec = makeRecognition(false, (text) => {
@@ -727,7 +1144,9 @@ function startFollowupListen(secs) {
 }
 function setWakeButtons() {
   for (const id of ["wakeBtn", "wakeBtn2", "wakeBtnHud"])
-    if ($(id)) $(id).textContent = "Hey Itachi: " + (wakeOn ? "ON" : "OFF");
+    if ($(id)) $(id).textContent = "Voice: " +
+      ({off: "OFF", sleep: "SLEEP", listening: "LISTENING"}[
+        typeof activationState !== "undefined" ? activationState : "off"]);
 }
 function makeRecognition(continuous, onText, onEnd) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -735,8 +1154,22 @@ function makeRecognition(continuous, onText, onEnd) {
   const rec = new SR();
   rec.lang = uiSettings.recognition_lang || "hi-IN"; rec.continuous = continuous; rec.interimResults = false;
   rec.onresult = (ev) => {
-    const text = [...ev.results].slice(ev.resultIndex)
-      .map((r) => r[0].transcript).join(" ").trim();
+    const results = [...ev.results].slice(ev.resultIndex);
+    const text = results.map((r) => r[0].transcript).join(" ").trim();
+    const conf = results.length ? results[0][0].confidence : 1;
+    if (text && conf && conf < 0.45 &&
+        typeof activationState !== "undefined" &&
+        activationState === "listening") {
+      // Mis-heard: ask clarification instead of acting blindly.
+      pendingVoiceConfirm = null;
+      toast("Did you say: " + text + "?");
+      addMsg("Samajh nahi aaya pakka. Kya aapne kaha: \"" + text +
+             "\"? Dobara bolo ya haan bolo.", "venom", "clarification");
+      speak("Samajh nahi aaya pakka. Kya aapne kaha: " + text +
+            "? Dobara bolo.");
+      window._clarifyText = text;
+      return;
+    }
     if (text) onText(text);
   };
   // 0.4.6: a recognition error must never leave the label stuck on
@@ -749,7 +1182,9 @@ function makeRecognition(continuous, onText, onEnd) {
     if ($("voiceStatus")) $("voiceStatus").textContent = "Mic: " + err;
     if (["not-allowed", "service-not-allowed", "audio-capture"].includes(err)) {
       rec._fatal = true;
-      if (wakeOn) { wakeOn = false; setWakeButtons(); }
+      if (typeof activationState !== "undefined" &&
+          activationState !== "off") {
+        activationState = "off"; setActivationUi(); }
     }
     if (err !== "aborted" && err !== "no-speech")
       toast("Mic error: " + err + " — check mic permission / browser, or type instead");
@@ -757,7 +1192,9 @@ function makeRecognition(continuous, onText, onEnd) {
   };
   rec.onend = () => {
     listening = false;
-    if (wakeOn && continuous && !rec._fatal) {
+    if (continuous && !rec._fatal &&
+        typeof activationState !== "undefined" &&
+        activationState !== "off") {
       try { rec.start(); listening = true; return; } catch (e) {}
     }
     if (document.body.dataset.orb === "listening") setOrb("idle");
@@ -798,35 +1235,111 @@ function toggleMic() {
   playCue("listen");
   startRecognition(recognition, "Listening… speak now");
 }
-function toggleWake() {
-  wakeOn = !wakeOn;
+// ---------- 0.5.0 activation state machine ----------
+// Wake phrase: (?:hey )?(?:itachi|venom) then command; SLEEP only
+// acts on the activate phrase (privacy).
+// OFF: mic fully closed, nothing heard. SLEEP: recognizer runs but
+// ONLY "Itachi activate" (and variants) acts — everything else is
+// ignored locally, never sent anywhere. LISTENING: continuous
+// conversation, every command/chat works, follow-ups need no wake
+// word. "Band ho ja / deactivate" -> SLEEP. "Pura band ho ja" -> OFF.
+// Emergency stop is separate (tools block, confirmation required).
+let activationState = "off";   // off | sleep | listening
+let sleepTimer = null;
+const ACTIVATE_RE = /\b(itachi\s+)?(activate|jaag jao|chalu ho ja|wake up|uth jao)\b/i;
+const DEACTIVATE_RE = /\b(deactivate|band ho ja|so jao|sleep|chup ho ja)\b/i;
+function setActivationUi() {
+  document.body.dataset.activation = activationState;
+  wakeOn = activationState !== "off";
   setWakeButtons();
-  if (!wakeOn) {
+  const label = {off: "OFF — mic closed",
+    sleep: "SLEEP — say “Itachi activate”",
+    listening: "LISTENING — speak freely"}[activationState];
+  for (const id of ["activationState", "activationStateHud"])
+    if ($(id)) $(id).textContent = label;
+  if (activationState === "sleep") setOrb("idle", "Sleeping — say “Itachi activate”");
+  if (activationState === "listening")
+    setOrb("listening", "Listening — speak freely, no wake word needed");
+  if (activationState === "off") setOrb("idle");
+}
+function armSleepTimer() {
+  clearTimeout(sleepTimer);
+  const secs = uiSettings.sleep_timeout_seconds ?? 120;
+  if (activationState !== "listening" || !secs) return;
+  sleepTimer = setTimeout(() => {
+    if (activationState === "listening")
+      setActivation("sleep", true,
+        "Bahut der se kuch nahi suna, so raha hoon. 'Itachi activate' bolna.");
+  }, secs * 1000);
+}
+async function setActivation(state, announce, spokenText) {
+  activationState = state;
+  uiSettings.activation_state = state;
+  put("/api/settings/ui", {activation_state: state}).catch(() => {});
+  setActivationUi();
+  if (state === "off") {
+    clearTimeout(sleepTimer);
     listening = false;
     if (recognition) { try { recognition.stop(); } catch (e) {} }
-    setOrb("idle"); return;
+    stopMicAnalyser();
+    if (announce) speak(spokenText || "Theek hai, pura band ho raha hoon.");
+    return true;
   }
-  recognition = makeRecognition(true, (text) => {
-    $("voiceTranscript").textContent = "Heard: " + text;
-    const m = text.toLowerCase().match(/(?:hey )?(?:itachi|venom)[,. ]+(.*)/);
-    if (m) {
-      stopSpeaking();
-      const cmd = (m[1] || "").trim();
-      if (cmd) { lastInputWasVoice = true;
-        showPage("chat"); $("chatInput").value = cmd; sendChat(); }
-      else { setOrb("listening", "Yes? Please speak…"); speak("Yes, boliye."); }
-    } else if (parseEyeCommand(text)) {
-      // Wake mode is already opt-in listening: a bare eye command
-      // ("Rinnegan chalu kar") switches without the wake name.
-      stopSpeaking(); lastInputWasVoice = true;
-      showPage("chat"); $("chatInput").value = text; sendChat();
+  if (!recognition || !listening) {
+    if (!startActivationRecognizer()) {
+      activationState = "off"; setActivationUi();
+      toast("Mic unavailable — check permission / browser");
+      return false;
     }
-  });
-  if (!recognition) { wakeOn = false; setWakeButtons(); return; }
-  startMicAnalyser();
-  if (!startRecognition(recognition, "Wake word on — say “Hey Itachi …”")) {
-    wakeOn = false; setWakeButtons();
   }
+  if (state === "sleep" && uiSettings.voice_battery_saver)
+    stopMicAnalyser();  // battery: no analyser/waves while sleeping
+  if (state === "listening") {
+    triggerEyeTransform();
+    if (!uiSettings.voice_battery_saver) startMicAnalyser();
+    armSleepTimer();
+  }
+  if (announce) speak(spokenText ||
+    (state === "listening" ? "Haan bhai, sun raha hoon. Bolo kya karna hai?"
+     : "Theek hai, so raha hoon. Zarurat ho to 'Itachi activate' bolna."));
+  return true;
+}
+function startActivationRecognizer() {
+  recognition = makeRecognition(true, (text) => {
+    const t = text.trim();
+    if ($("voiceTranscript")) $("voiceTranscript").textContent =
+      (activationState === "sleep" ? "Sleep heard: " : "Heard: ") + t;
+    if (activationState === "sleep") {
+      // Privacy: in SLEEP only the activate phrase acts; all other
+      // speech is ignored here and never sent to chat/backend.
+      if (ACTIVATE_RE.test(t) && !/rinnegan|sharingan/i.test(t))
+        setActivation("listening", true);
+      return;
+    }
+    if (activationState !== "listening") return;
+    armSleepTimer();
+    if (DEACTIVATE_RE.test(t) && !/rinnegan|sharingan|popup|animation|focus/i.test(t)) {
+      const off = /\b(pura|poora|completely|full)\b/i.test(t);
+      setActivation(off ? "off" : "sleep", true);
+      return;
+    }
+    stopSpeaking();  // barge-in
+    const cmd = t.replace(/^(hey\s+)?(itachi|venom)[,. ]+/i, "").trim();
+    if (!cmd) { speak("Haan bhai, bolo."); return; }
+    lastInputWasVoice = true;
+    showPage("chat"); $("chatInput").value = cmd; sendChat();
+  });
+  if (!recognition) return false;
+  if (!uiSettings.voice_battery_saver) startMicAnalyser();
+  return startRecognition(recognition,
+    activationState === "sleep" ? "Sleeping — say “Itachi activate”"
+                                : "Listening — speak freely");
+}
+function toggleWake() {
+  // Wake button now cycles the state machine: OFF -> SLEEP -> OFF.
+  // (LISTENING is entered by saying "Itachi activate".)
+  if (activationState === "off") setActivation("sleep", false);
+  else setActivation("off", false);
 }
 async function micTest() {
   try {
@@ -1815,6 +2328,24 @@ function drawOrb(cv, gold) {
   ctx.save();
   ctx.beginPath(); ctx.arc(C, C, pupilR, 0, 7);
   ctx.fillStyle = "#050103"; ctx.fill(); ctx.restore();
+  const fxP = orbState.transformAt
+    ? (performance.now() - orbState.transformAt) / 550 : 9;
+  if (fxP < 1) {  // transformation glow burst: expanding rings + core flash
+    for (let i = 0; i < 3; i++) {
+      const rp = Math.max(0, fxP - i * .16);
+      if (rp <= 0) continue;
+      ctx.beginPath();
+      ctx.arc(C, C, irisR * (1 + rp * 1.5), 0, 7);
+      ctx.lineWidth = 4 - i;
+      ctx.strokeStyle = `rgba(${hot},${(1 - rp) * .85})`;
+      ctx.stroke();
+    }
+    const core = ctx.createRadialGradient(C, C, 0, C, C, irisR * 1.3);
+    core.addColorStop(0, `rgba(255,255,255,${(1 - fxP) * .55})`);
+    core.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = core;
+    ctx.beginPath(); ctx.arc(C, C, irisR * 1.3, 0, 7); ctx.fill();
+  }
   if (orbState.flash > .02) {  // snap-stop / morph-peak glow flash
     ctx.beginPath(); ctx.arc(C, C, irisR * (1.06 + (1 - orbState.flash) * .30), 0, 7);
     ctx.lineWidth = 3; ctx.strokeStyle = `rgba(${hot},${orbState.flash * .8})`;
@@ -1908,6 +2439,15 @@ function orbLoop(ts) {
   if (ts - fpsWindowStart >= 1000) {
     window.__itachiFps = Math.round(
       fpsCount * 1000 / (ts - fpsWindowStart));
+    // Adaptive: PC slow (FPS low) -> lighten animation automatically.
+    if (uiSettings.adaptive_perf && !uiSettings.lite_mode &&
+        window.__itachiFps > 0 && window.__itachiFps < 22 &&
+        !window._adaptiveWarned) {
+      window._adaptiveWarned = true;
+      uiSettings.lite_mode = true; applyUiSettings();
+      toast("PC slow detected — animation lightened (adaptive)");
+      put("/api/settings/ui", {lite_mode: true}).catch(() => {});
+    }
     fpsCount = 0; fpsWindowStart = ts;
   }
   const state = state0;
@@ -1940,6 +2480,10 @@ function orbLoop(ts) {
   if (uiSettings.motion_level === "less") targetEye *= .4;
   targetEye *= (uiSettings.anim_speed || 1) * (uiSettings.lite_mode ? .6 : 1);
   if (state === "idle") targetEye *= 1 + .16 * Math.sin(orbState.t * .8);
+  // 0.5.0 transformation: 0.55s spin-up burst on eye switch
+  const fxAge = orbState.transformAt
+    ? (performance.now() - orbState.transformAt) / 550 : 9;
+  if (fxAge < 1) targetEye += 7 * (1 - fxAge) * (1 - fxAge);
   // critically-damped style easing: speed glides, never snaps
   orbState.eyeSpeed += (targetEye - orbState.eyeSpeed)
     * (1 - Math.exp(-dt * 2.4));

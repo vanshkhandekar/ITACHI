@@ -573,12 +573,13 @@ async function sendChat() {
   input.value = ""; t.input = ""; autoGrow(input); renderTabs();
   // 0.4.9: eye-switch command (typed or spoken) — local + instant,
   // no provider needed. Parser/handler live in app.js.
-  if (text && !t.attachments.length && typeof parseEyeCommand === "function"
-      && parseEyeCommand(text)) {
+  if (text && !t.attachments.length &&
+      typeof handleVoiceCommand === "function" &&
+      (looksLikeVoiceCommand(text) ||
+       (typeof pendingVoiceConfirm !== "undefined" && pendingVoiceConfirm))) {
     addMsg(text, "user");
     const fromVoice = lastInputWasVoice; lastInputWasVoice = false;
-    await handleEyeCommand(text, fromVoice);
-    return;
+    if (await handleVoiceCommand(text, fromVoice)) return;
   }
   await dispatchSend(t, text || "Analyze the attached file(s).");
 }

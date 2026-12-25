@@ -68,11 +68,23 @@ def open_app(p):
     if app not in ALLOWED_APPS:
         raise RuntimeError(f"App '{app}' not in companion allowlist {sorted(ALLOWED_APPS)}")
     need(ALLOWED_APPS[app][0])
-    subprocess.Popen(ALLOWED_APPS[app], stdout=subprocess.DEVNULL,
+    argv = list(ALLOWED_APPS[app])
+    opened = ""
+    if p.get("path"):
+        if app != "code":
+            raise RuntimeError("path argument only supported for VS Code")
+        home = os.path.expanduser("~")
+        target = os.path.realpath(os.path.join(home, str(p["path"]))
+                                   if not os.path.isabs(str(p["path"]))
+                                   else str(p["path"]))
+        if os.path.commonpath([home, target]) != home:
+            raise RuntimeError("project path must be inside your home folder")
+        argv.append(target); opened = target
+    subprocess.Popen(argv, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True)
     time.sleep(1)
     code, out = run(["pgrep", "-f", ALLOWED_APPS[app][0]])
-    return {"app": app, "running": code == 0, "pids": out.split()[:5]}
+    return {"app": app, "running": code == 0, "pids": out.split()[:5], "path": opened}
 
 
 def close_app(p):

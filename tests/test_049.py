@@ -32,10 +32,10 @@ def setup_db():
     client.post("/api/settings/ui/reset")
 
 
-def test_version_049():
-    assert __version__ == "0.4.9"
-    assert client.get("/api/health").json()["version"] == "0.4.9"
-    assert ">0.4.9</span>" in client.get("/").text
+def test_version_current():
+    assert __version__ == "0.5.0"
+    assert client.get("/api/health").json()["version"] == "0.5.0"
+    assert ">0.5.0</span>" in client.get("/").text
 
 
 @pytest.mark.parametrize("text,style", [

@@ -141,18 +141,31 @@ var windowsApps = map[string]string{
 	"explorer": "explorer.exe", "files": "explorer.exe", "terminal": "wt.exe",
 }
 
-func (windowsAdapter) OpenApp(app string) (map[string]any, error) {
+func (windowsAdapter) OpenApp(app, path string) (map[string]any, error) {
 	exe, ok := windowsApps[app]
 	if !ok || !AllowedApps[app] {
 		return nil, fmt.Errorf("app %q not in companion allowlist", app)
 	}
-	cmd := exec.Command("cmd.exe", "/c", "start", "", exe)
+	startArgs := []string{"/c", "start", "", exe}
+	openedPath := ""
+	if path != "" {
+		if app != "code" {
+			return nil, fmt.Errorf("path argument only supported for VS Code")
+		}
+		jailed, err := HomeJailed(path)
+		if err != nil {
+			return nil, err
+		}
+		startArgs = append(startArgs, jailed)
+		openedPath = jailed
+	}
+	cmd := exec.Command("cmd.exe", startArgs...)
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
 	time.Sleep(1 * time.Second)
 	code, out := runWin("tasklist.exe", "/FI", "IMAGENAME eq "+exe, "/NH")
-	return map[string]any{"app": app, "running": code == 0 && strings.Contains(strings.ToLower(out), strings.ToLower(exe))}, nil
+	return map[string]any{"app": app, "running": code == 0 && strings.Contains(strings.ToLower(out), strings.ToLower(exe)), "path": openedPath}, nil
 }
 
 func (windowsAdapter) CloseApp(app string) (map[string]any, error) {

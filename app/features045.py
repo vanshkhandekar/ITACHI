@@ -29,7 +29,7 @@ UI_DEFAULTS = {
     "recognition_lang": "hi-IN",  # hi-IN|en-IN|en-US
     "followup_seconds": 0,      # 0 = off; >0 re-listen after TTS ends
     "address_term": "",         # e.g. "Sir" (optional)
-    "user_name": "",
+    "user_name": "Cyber Franky",  # default name, settable
     "daily_ai_cap": 200,        # 0 = unlimited
     # Full customization panel (live preview, persisted)
     "anim_speed": 1.0,          # 0.25 .. 2.5 eye rotation speed
@@ -50,6 +50,21 @@ UI_DEFAULTS = {
     "quiet_end": "07:00",
     "lite_mode": False,         # fewer particles/animation, no blur
     "briefing_enabled": True,   # opening briefing card on dashboard
+    "eye_transform_fx": True,   # 0.5.0 glow-burst on eye switch
+    "popup_visible": True,      # mini popup shown (voice command toggles)
+    "activation_state": "off",  # off|sleep|listening (voice state machine)
+    "sleep_timeout_seconds": 120,  # auto-sleep after inactivity (0=never)
+    "continuous_conversation": True,  # follow-up without wake word
+    "voice_battery_saver": False,  # sleep: no mic analyser/waves
+    "mood_adapt": True,         # tone adapts to detected mood
+    "followup_ask": True,       # ask "aur kuch karu?" after tasks
+    "quiet_mode": False,        # text-only, no speech/cues
+    "work_mode": "normal",      # normal|game|work
+    "phone_notifications": False,  # browser/PWA notification on done
+    "routine_learning": True,   # recognise routines, ask first
+    "learn_preferences": True,  # learn likes from choices
+    "adaptive_perf": True,      # auto-lighten animation if PC slow
+    "teacher_mode": False,      # step-by-step teaching tone
 }
 _THEMES = {"crimson", "oled", "dim", "high-contrast", "gold", "cyan"}
 _MOTION = {"full", "less", "off"}
@@ -63,6 +78,8 @@ _ENUMS = {
     "bg_style": {"moon", "grid", "plain", "crimson-eye", "rinnegan-eye", "custom"},
     "bg_intensity": {"dim", "normal", "strong"},
     "eye_style": {"sharingan", "rinnegan"},
+    "activation_state": {"off", "sleep", "listening"},
+    "work_mode": {"normal", "game", "work"},
 }
 _RANGES = {  # key -> (min, max, round_digits or None for int)
     "font_scale": (0.85, 1.3, 2), "anim_speed": (0.25, 2.5, 2),
@@ -70,9 +87,15 @@ _RANGES = {  # key -> (min, max, round_digits or None for int)
     "panel_opacity": (0.5, 1.0, 2), "panel_blur": (0, 20, None),
     "sidebar_width": (200, 320, None), "followup_seconds": (0, 60, None),
     "daily_ai_cap": (0, 100000, None),
+    "sleep_timeout_seconds": (0, 3600, None),
 }
 _BOOLS = {"main_anim", "mini_anim", "sound_cues", "sidebar_collapsed",
-          "quiet_hours_enabled", "lite_mode", "briefing_enabled"}
+          "quiet_hours_enabled", "lite_mode", "briefing_enabled",
+          "eye_transform_fx", "popup_visible",
+          "continuous_conversation", "voice_battery_saver",
+          "mood_adapt", "followup_ask", "quiet_mode",
+          "phone_notifications", "routine_learning",
+          "learn_preferences", "adaptive_perf", "teacher_mode"}
 
 
 def _validate_ui(patch: dict) -> dict:
@@ -137,6 +160,11 @@ def put_ui_settings(patch: dict) -> dict:
     clean = _validate_ui(patch)
     merged = {**get_ui_settings(), **clean}
     db.set_setting("ui_settings", json.dumps(merged))
+    if merged.get("learn_preferences"):
+        for k in ("theme", "eye_style", "bg_style", "accent_color",
+                  "work_mode"):
+            if k in clean:
+                append_audit("preference", f"{k}={clean[k]}")
     append_audit("ui_settings", json.dumps(clean, sort_keys=True))
     return merged
 

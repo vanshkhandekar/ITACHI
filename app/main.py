@@ -29,7 +29,7 @@ from . import (__version__, agents as agent_mod, automation, browser_agent,
                pentest, providers, reports, resources, skills,
                supabase_adapter,
                tools, vision, voice, voice_cloud, backend040, features045,
-               eye_commands)
+               eye_commands, voice_commands, persona)
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -677,7 +677,8 @@ async def chat(body: ChatIn):
                       "abhi bhi chalte hain."}, status_code=429)
     try:
         out = await gateway.chat(agent, _chat_messages(body, agent),
-                                 context_block=personal.context_block(),
+                                 context_block=(personal.context_block() + "\n\n" +
+                                 persona.persona_context(body.message)).strip(),
                                  allow_fallback=body.allow_fallback,
                                  conversation_id=body.conversation_id)
     except gateway.GatewayError as e:
@@ -740,7 +741,8 @@ async def chat_stream(body: ChatIn):
                              "skipped": resolved["skipped"]},
                             status_code=503)
     messages = _chat_messages(body, agent)
-    context = personal.context_block()
+    context = (personal.context_block() + "\n\n" +
+               persona.persona_context(body.message)).strip()
     profile = resolved["profile"]
 
     async def gen():
@@ -2322,6 +2324,437 @@ def voice_eye_command(body: dict):
     settings = features045.put_ui_settings(
         {"eye_style": parsed["eye_style"]})
     return {"matched": True, **parsed, "settings": settings}
+
+
+@app.post("/api/voice/command")
+def voice_command(body: dict):
+    """0.5.0 general voice/text commands. Settings/memory/reminder/
+    briefing execute here; UI actions (focus/popup/page/voice replies/
+    emergency/pentest/pc/vision) return for the frontend to run.
+    needs_confirmation commands never execute on first utterance."""
+    text_in = str(body.get("text") or "")
+    # Learned voice shortcuts win: exact phrase -> stored command text.
+    _sc = db.row("SELECT content FROM memory WHERE kind='shortcut' AND "
+                 "lower(title)=? ORDER BY updated_at DESC LIMIT 1",
+                 (text_in.strip().lower(),))
+    if _sc and _sc["content"].strip().lower() != text_in.strip().lower():
+        text_in = _sc["content"]
+    parsed = voice_commands.parse_voice_command(text_in)
+    if not parsed:
+        return {"matched": False}
+    out = {"matched": True, **parsed}
+    if parsed["needs_confirmation"]:
+        return out
+    cmd, params = parsed["command"], parsed["params"]
+    # Permission tier + audit history for every voice command.
+    tier = "READ"
+    if cmd == "pc_device":
+        from . import permissions as _perm
+        tier = _perm.category_for(action=params.get("action", ""))
+        if params.get("action") == "term_run":
+            tc = tools.classify_terminal(
+                params["device_params"].get("command", ""))
+            out["terminal_tier"] = tc
+            if tc["tier_num"] >= 3:
+                out["matched"] = True
+                out["refused"] = True
+                out["confirmation"] = ("Refused: destructive terminal "
+                                       f"command ({tc['reason']}).")
+                out["spoken"] = "Ye command destructive hai, nahi chalaunga."
+                features045.append_audit(
+                    "voice_command_refused",
+                    f"term_run T3: {params['device_params'].get('command','')[:80]}")
+                return out
+            if tc["tier_num"] == 2 and not body.get("confirmed"):
+                out["needs_confirmation"] = True
+                out["confirmation"] += " Say yes to confirm."
+                out["spoken"] += " Pakka? Haan bolo."
+                return out
+            tier = "MODIFY" if tc["tier_num"] >= 1 else "READ"
+    elif cmd in ("emergency_stop", "pentest_scan"):
+        tier = "ELEVATED"
+    elif cmd in ("remember", "reminder", "ui_setting", "animation",
+                 "wallpaper", "eye_style", "popup"):
+        tier = "MODIFY" if cmd in ("remember", "reminder") else "CONTROL"
+    out["permission_tier"] = tier
+    features045.append_audit(
+        "voice_command", f"{cmd} tier={tier} "
+        f"text={str(body.get('text') or '')[:80]}")
+    if cmd == "eye_style":
+        out["settings"] = features045.put_ui_settings(
+            {"eye_style": params["eye_style"]})
+    elif cmd == "animation":
+        patch = {}
+        if params["target"] in ("main", "both"):
+            patch["main_anim"] = params["on"]
+        if params["target"] in ("popup", "both"):
+            patch["mini_anim"] = params["on"]
+        out["settings"] = features045.put_ui_settings(patch)
+    elif cmd == "popup":
+        out["settings"] = features045.put_ui_settings(
+            {"popup_visible": params["on"]})
+    elif cmd == "wallpaper":
+        style = params["bg_style"]
+        if style == "cycle":
+            order = ["moon", "grid", "plain", "crimson-eye", "rinnegan-eye"]
+            cur = features045.get_ui_settings()["bg_style"]
+            style = order[(order.index(cur) + 1) % len(order)] \
+                if cur in order else "moon"
+            out["params"] = {**params, "bg_style": style}
+            out["confirmation"] = f"Wallpaper: {style}."
+        out["settings"] = features045.put_ui_settings({"bg_style": style})
+    elif cmd == "remember":
+        content = params["content"]
+        mid = db.new_id()
+        db.execute("INSERT INTO memory(id,kind,title,content,tags,"
+                   "created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                   (mid, "fact", content[:80], content, "voice",
+                    db.now(), db.now()))
+        out["memory_id"] = mid
+    elif cmd == "reminder":
+        import time as _time
+        from datetime import datetime as _dt, timedelta as _td
+        due = None
+        if params.get("due_in_minutes"):
+            due = _time.time() + params["due_in_minutes"] * 60
+        elif params.get("due_hour") is not None:
+            when = _dt.now().replace(hour=params["due_hour"], minute=0,
+                                     second=0, microsecond=0)
+            if params.get("tomorrow") or when.timestamp() <= _time.time():
+                when += _td(days=1)
+            due = when.timestamp()
+        task = automation.create_task(params["content"], "reminder",
+                                      {"source": "voice"}, due)
+        out["task"] = task
+        out["due_at"] = due
+    elif cmd == "activation":
+        out["settings"] = features045.put_ui_settings(
+            {"activation_state": params["state"]})
+    elif cmd == "ui_setting":
+        out["settings"] = features045.put_ui_settings(params["patch"])
+    elif cmd == "correction":
+        if params.get("content"):
+            out.update(persona.save_correction(params["content"]))
+    elif cmd == "conversation_recall":
+        out["recall"] = persona.recent_conversation_topics()
+        out["confirmation"] = out["recall"] or "No recent conversation yet."
+        out["spoken"] = ("Humari pichli baat: " + out["recall"][:400]
+                         if out["recall"] else
+                         "Abhi koi pichli baat yaad nahi hai.")
+    elif cmd == "today_activity":
+        out.update(persona.today_activity())
+        out["confirmation"] = out["summary"] + "\n" + "\n".join(out["items"])
+        out["spoken"] = out["summary"]
+    elif cmd == "routines":
+        out.update(persona.routines())
+        out["confirmation"] = out["spoken"]
+    elif cmd == "shortcut_create":
+        mid = db.new_id()
+        db.execute("INSERT INTO memory(id,kind,title,content,tags,"
+                   "created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                   (mid, "shortcut", params["phrase"].lower(),
+                    params["action_text"], "shortcut voice",
+                    db.now(), db.now()))
+        out["memory_id"] = mid
+    elif cmd == "backup":
+        out["backup"] = features045.create_backup()
+        out["bundle"] = {"settings": features045.get_ui_settings(),
+                         "memory_count": db.row(
+                             "SELECT COUNT(*) c FROM memory")["c"]}
+    elif cmd == "restore":
+        import glob as _glob
+        files = sorted(_glob.glob(str(features045.backup_dir() / "venom-*.db")))
+        out["restore_available"] = bool(files)
+        out["confirmation"] = ("Latest backup ready. Restore from "
+                               "Settings > Backup to apply safely."
+                               if files else "No backup found yet.")
+        out["spoken"] = out["confirmation"]
+    elif cmd == "work_mode":
+        presets = {"game": {"lite_mode": True, "glow_intensity": 1.3,
+                            "anim_speed": 1.4, "quiet_hours_enabled": True},
+                   "work": {"lite_mode": False, "density": "compact",
+                            "briefing_enabled": True, "glow_intensity": 0.7},
+                   "normal": {"lite_mode": False, "density": "comfortable",
+                              "glow_intensity": 1.0,
+                              "quiet_hours_enabled": False}}
+        out["settings"] = features045.put_ui_settings(
+            {"work_mode": params["mode"], **presets[params["mode"]]})
+    elif cmd == "phone_notifications":
+        out["settings"] = features045.put_ui_settings(
+            {"phone_notifications": params["on"]})
+    elif cmd == "preferences":
+        rows = db.rows("SELECT detail FROM audit_history WHERE "
+                       "event='preference' ORDER BY ts DESC LIMIT 100")
+        from collections import Counter as _Counter
+        top = _Counter(r["detail"] for r in rows).most_common(5)
+        out["preferences"] = [{"choice": k, "count": v} for k, v in top]
+        out["confirmation"] = ("Learned preferences: " + ", ".join(
+            f"{k} x{v}" for k, v in top)) if top else \
+            "No preferences learned yet — choices will be learned."
+        out["spoken"] = out["confirmation"]
+    elif cmd == "integration_status":
+        which = params["which"]
+        if which == "notes":
+            notes = db.rows("SELECT title, content FROM memory WHERE "
+                            "kind='note' ORDER BY updated_at DESC LIMIT 10")
+            out["notes"] = notes
+            out["confirmation"] = ("Notes: " + "; ".join(
+                n["title"] for n in notes)) if notes else "No notes yet."
+        else:
+            st = personal.integration_status(which)
+            out["integration"] = st
+            out["confirmation"] = f"{which}: {st['status']}. {st['detail']}"
+        out["spoken"] = out["confirmation"]
+    elif cmd == "note_create":
+        mid = db.new_id()
+        db.execute("INSERT INTO memory(id,kind,title,content,tags,"
+                   "created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                   (mid, "note", params["content"][:80],
+                    params["content"], "note voice", db.now(), db.now()))
+        out["memory_id"] = mid
+    elif cmd == "schedule_voice_task":
+        import datetime as _dt
+        if params.get("minutes"):
+            due = db.now() + params["minutes"] * 60
+        else:
+            target = _dt.datetime.now().replace(
+                hour=params["hour"] % 24, minute=params["minute"],
+                second=0, microsecond=0)
+            if params.get("tomorrow") or target.timestamp() <= db.now():
+                target += _dt.timedelta(days=1)
+            due = target.timestamp()
+        task = automation.create_task(
+            f"Scheduled: {params['command_text']}", "voice_task",
+            {"command_text": params["command_text"]}, due_at=due)
+        out["task"] = task
+        out["confirmation"] = (f"Scheduled '{params['command_text']}' "
+                               f"for {_dt.datetime.fromtimestamp(due)}.")
+        out["spoken"] = out["confirmation"]
+    elif cmd == "teacher":
+        out["settings"] = features045.put_ui_settings(
+            {"teacher_mode": params["on"]})
+        if params.get("topic"):
+            out["confirmation"] = f"Teacher mode: {params['topic']}"
+    elif cmd == "delegate":
+        out["confirmation"] = ("Delegation ready: open Orchestration, "
+                               "task: " + (params.get("task") or ""))
+        out["page"] = "orchestration"
+    elif cmd == "conversation_search":
+        rows = db.rows("SELECT role, content, created_at FROM conversations "
+                       "WHERE content LIKE ? ORDER BY created_at DESC "
+                       "LIMIT 10", (f"%{params['query']}%",))
+        out["results"] = rows
+        out["confirmation"] = ("Found: " + " | ".join(
+            r["content"][:120] for r in rows)) if rows else \
+            f"No old conversation found for '{params['query']}'."
+        out["spoken"] = out["confirmation"][:400]
+    elif cmd in ("course_open", "course_summarize", "course_practice",
+                 "course_progress"):
+        # Course helper guardrail: learn/practice only, no impersonation.
+        out["guardrail"] = ("ITACHI helps you learn: navigate, read "
+                            "lessons, summarize, practice questions and "
+                            "non-graded tasks with your approval. Graded "
+                            "exams and certifications are yours to take "
+                            "yourself — no impersonation, no fake "
+                            "completion.")
+        features045.append_audit("course_helper", cmd)
+        if cmd == "course_progress":
+            rows = db.rows("SELECT detail, ts FROM audit_history WHERE "
+                           "event='course_helper' ORDER BY ts DESC LIMIT 20")
+            out["progress"] = rows
+            out["confirmation"] = f"Course helper sessions: {len(rows)}."
+            out["spoken"] = out["confirmation"]
+    elif cmd == "photo_vision":
+        out["page"] = "vision"
+    elif cmd == "review_mistakes":
+        out["page"] = "coding"
+        out["confirmation"] = ("Open Coding / paste code or text and I "
+                               "will point out mistakes with fixes.")
+    elif cmd == "money":
+        if params.get("amount"):
+            mid = db.new_id()
+            db.execute("INSERT INTO memory(id,kind,title,content,tags,"
+                       "created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                       (mid, "fact",
+                        f"Expense {params['amount']} {params['note']}"[:80],
+                        f"{params['amount']} {params['note']}",
+                        "money expense", db.now(), db.now()))
+            out["memory_id"] = mid
+            out["confirmation"] = f"Expense noted: {params['amount']}."
+        else:
+            rows = db.rows("SELECT title FROM memory WHERE tags LIKE "
+                           "'%money%' ORDER BY updated_at DESC LIMIT 20")
+            out["expenses"] = rows
+            out["confirmation"] = ("Recent expenses: " + "; ".join(
+                r["title"] for r in rows)) if rows else "No expenses noted."
+        out["spoken"] = out["confirmation"]
+    elif cmd == "health_reminder":
+        due = db.now() + (params.get("minutes") or 60) * 60
+        task = automation.create_task(
+            params["what"], "reminder", {}, due_at=due,
+            interval_minutes=None if params.get("minutes") else 1440)
+        out["task"] = task
+        out["due_at"] = due
+    elif cmd in ("food_booking", "travel"):
+        out["guardrail"] = ("Options and comparison only until you "
+                            "approve; payment/booking final step is "
+                            "always yours.")
+    elif cmd == "briefing":
+        st = status()
+        plan = planner.today_plan()
+        counts = plan.get("counts", {})
+        sysinfo = st.get("system", {})
+        parts = [f"Good morning. {st['pending_tasks']} pending tasks, "
+                 f"{counts.get('due_today', 0)} due today, "
+                 f"{counts.get('overdue', 0)} overdue.",
+                 f"{st['memory_count']} memories saved. "
+                 f"{st['providers_enabled']} of "
+                 f"{st['providers_configured']} AI providers on."]
+        if sysinfo.get("ram_available_mb"):
+            parts.append(f"RAM available {sysinfo['ram_available_mb']} MB, "
+                         f"disk free {sysinfo.get('disk_free_gb', '?')} GB.")
+        if st["emergency_stop"]:
+            parts.append("Emergency stop is ON.")
+        out["briefing"] = " ".join(parts)
+        out["confirmation"] = out["briefing"]
+        out["spoken"] = out["briefing"]
+    return out
+
+
+def _fish_key_from(body: dict) -> str:
+    key = str(body.get("api_key") or "").strip()
+    if key:
+        return key
+    profile = None
+    if body.get("profile_id"):
+        profile = db.row("SELECT * FROM voice_profiles WHERE id=?",
+                         (body["profile_id"],))
+    if profile is None:
+        profile = db.row("SELECT * FROM voice_profiles WHERE "
+                         "provider='fish_audio' AND encrypted_key!='' "
+                         "ORDER BY is_default DESC, created_at LIMIT 1")
+    if profile and profile.get("encrypted_key"):
+        return crypto.decrypt(profile["encrypted_key"])
+    return ""
+
+
+@app.post("/api/voice/free-voices")
+async def free_voices(body: dict = {}):
+    """0.5.0: list free Fish voices (s3-pro-free) to listen + select.
+    Key may be just-typed (transient, not stored) or from a profile."""
+    try:
+        return await voice_cloud.list_free_fish_voices(
+            _fish_key_from(body), str(body.get("language") or "hi"))
+    except voice_cloud.VoiceError as e:
+        return JSONResponse({"ok": False, "code": e.code, "error": str(e)},
+                            status_code=e.status)
+
+
+@app.post("/api/voice/free-voices/preview")
+async def free_voice_preview(body: dict = {}):
+    """Preview a free voice — s3-pro-free forced, never the paid model."""
+    try:
+        audio, media, engine = await voice_cloud.preview_free_fish_voice(
+            _fish_key_from(body), str(body.get("reference_id") or ""),
+            str(body.get("text") or ""), str(body.get("language") or "hi"))
+    except voice_cloud.VoiceError as e:
+        return JSONResponse({"ok": False, "code": e.code, "error": str(e)},
+                            status_code=e.status)
+    return Response(content=audio, media_type=media,
+                    headers={"X-ITACHI-TTS-Engine": engine,
+                             "X-ITACHI-TTS-Model": voice_cloud.FISH_FREE_MODEL})
+
+
+@app.post("/api/voice/free-voices/select")
+def free_voice_select(body: dict = {}):
+    """Select a free voice as default (creates/updates Fish profile,
+    model locked to s3-pro-free). neel is the preselected default."""
+    reference_id = str(body.get("reference_id") or "").strip()
+    if not reference_id:
+        raise HTTPException(400, "reference_id required")
+    name = str(body.get("name") or "Fish voice").strip()[:60]
+    key = _fish_key_from(body)
+    existing = db.row("SELECT * FROM voice_profiles WHERE "
+                      "provider='fish_audio' ORDER BY is_default DESC, "
+                      "created_at LIMIT 1")
+    extra = json.dumps({"model_id": voice_cloud.FISH_FREE_MODEL})
+    db.execute("UPDATE voice_profiles SET is_default=0")
+    if existing:
+        enc = crypto.encrypt(key) if key else existing["encrypted_key"]
+        masked = crypto.mask(key) if key else existing["masked"]
+        db.execute("UPDATE voice_profiles SET name=?,voice_name=?,"
+                   "language=?,encrypted_key=?,masked=?,is_default=1,"
+                   "extra=? WHERE id=?",
+                   (f"ITACHI {name}", reference_id,
+                    str(body.get("language") or "hi"), enc, masked,
+                    extra, existing["id"]))
+        vid = existing["id"]
+    else:
+        vid = db.new_id()
+        db.execute(
+            "INSERT INTO voice_profiles(id,name,provider,voice_name,"
+            "language,speed,pitch,stability,emotion,endpoint,encrypted_key,"
+            "masked,is_default,created_at,stt_provider,extra) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (vid, f"ITACHI {name}", "fish_audio", reference_id,
+             str(body.get("language") or "hi"), 1.0, 1.0, 0.5, "neutral",
+             "", crypto.encrypt(key) if key else "",
+             crypto.mask(key), 1, db.now(), "browser", extra))
+    return {"selected": voice.public_profile(
+        db.row("SELECT * FROM voice_profiles WHERE id=?", (vid,))),
+        "model": voice_cloud.FISH_FREE_MODEL, "free_only": True}
+
+
+@app.get("/api/activity/today")
+def activity_today():
+    return persona.today_activity()
+
+
+@app.get("/api/routines")
+def routines_list():
+    return persona.routines()
+
+
+@app.get("/api/backup/bundle")
+def backup_bundle():
+    """Settings + memory export bundle (restore source)."""
+    return {"settings": features045.get_ui_settings(),
+            "memory": db.rows("SELECT kind,title,content,tags FROM memory"),
+            "exported_at": db.now()}
+
+
+@app.post("/api/backup/restore-bundle")
+def restore_bundle(body: dict):
+    """Restore settings + memory from a bundle (confirmation in UI)."""
+    if body.get("settings"):
+        features045.put_ui_settings(
+            {k: v for k, v in body["settings"].items()
+             if k in features045.UI_DEFAULTS})
+    count = 0
+    for item in body.get("memory", []):
+        if item.get("title"):
+            db.execute("INSERT INTO memory(id,kind,title,content,tags,"
+                       "created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                       (db.new_id(), item.get("kind", "fact"),
+                        item["title"], item.get("content", ""),
+                        item.get("tags", ""), db.now(), db.now()))
+            count += 1
+    features045.append_audit("backup_restore", f"memory={count}")
+    return {"restored_memory": count,
+            "settings": features045.get_ui_settings()}
+
+
+@app.get("/api/remote/status")
+def remote_status():
+    """Phone -> laptop remote command readiness (honest setup state)."""
+    devices = db.rows("SELECT id,name,platform,last_seen_at FROM devices")
+    return {"devices": devices,
+            "auth_required": bool(config.AUTH_TOKEN),
+            "setup": ("Phone and laptop on same Wi-Fi (or Tailscale/VPN), "
+                      "open ITACHI on phone browser/PWA, enter auth token "
+                      "if set, companion paired on laptop. Voice commands "
+                      "from phone queue to the laptop companion. "
+                      "No public internet exposure without a token.")}
 
 
 @app.get("/api/usage/daily")

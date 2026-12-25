@@ -19,7 +19,7 @@
   <button id="sidebarToggle" class="tb-btn" aria-expanded="true" aria-controls="sidebar" title="Collapse sidebar (Ctrl+B)">&#9776; <span class="nav-label">Collapse</span></button>
   <div id="brand">
     <svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><circle cx="24.0" cy="24.0" r="19.200000000000003" fill="#050103"/><circle cx="24.0" cy="24.0" r="18.14" fill="#d9041d"/><circle cx="24.0" cy="24.0" r="10.94" fill="none" stroke="#050103" stroke-width="1.00"/><g fill="#050103"><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(-90 24.0 24.0)"/><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(30 24.0 24.0)"/><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(150 24.0 24.0)"/></g><circle cx="24.0" cy="24.0" r="3.55" fill="#050103"/></svg>
-    <div><h1>ITACHI <span class="ver-tag" title="Signature UI refinement">0.4.9</span></h1><div class="tag">Your Intelligence. Your Control.<br>No Limits.</div><div class="tag creator-brand" style="margin-top:8px;font-size:17px;font-weight:800;letter-spacing:.03em;line-height:1.3;color:#ffd7db;text-transform:uppercase">ITACHI — Created by Cyber Franky</div></div>
+    <div><h1>ITACHI <span class="ver-tag" title="Signature UI refinement">0.5.0</span></h1><div class="tag">Your Intelligence. Your Control.<br>No Limits.</div><div class="tag creator-brand" style="margin-top:8px;font-size:17px;font-weight:800;letter-spacing:.03em;line-height:1.3;color:#ffd7db;text-transform:uppercase">ITACHI — Created by Cyber Franky</div></div>
   </div>
   <nav id="tabs" aria-label="Primary">
       <button data-page="dashboard" class="active" onclick="showPage('dashboard')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span class="nav-label">Main Dashboard</span></button>
@@ -131,7 +131,7 @@
             <canvas id="waveCanvas" width="220" height="44"></canvas>
             <div class="small" id="hudVoiceState">Mic closed · tap ring or say "Hey Itachi"</div>
             <div class="btnrow" style="justify-content:center">
-              <button onclick="toggleWake()" id="wakeBtnHud">Hey Itachi: OFF</button>
+              <button onclick="toggleWake()" id="wakeBtnHud">Voice: OFF</button>
               <button onclick="stopSpeaking()">Interrupt</button>
             </div>
           </div></div>
@@ -211,7 +211,7 @@
       <div class="composer-bar">
         <button type="button" id="attachBtn" title="Attach files (drag-drop and paste also work)">&#128206; Attach</button>
         <button type="button" id="micBtn" onclick="toggleMic()" title="Voice input (browser speech recognition)">Mic</button>
-        <button type="button" id="wakeBtn" onclick="toggleWake()" title="Wake word">Hey Itachi: OFF</button>
+        <button type="button" id="wakeBtn" onclick="toggleWake()" title="Wake word">Voice: OFF</button>
         <label class="sr-only" for="chatAgent">Agent</label>
         <select id="chatAgent" title="Specialist agent for this tab"></select>
         <label class="checkline" style="margin:0"><input type="checkbox" id="speakReplies" checked> 🔊 Speak replies (Fish voice)</label>
@@ -241,12 +241,42 @@
     <div class="bars"><i></i><i></i><i></i><i></i><i></i></div>
     <div class="btnrow" style="justify-content:center">
       <button class="act" onclick="toggleMic()">Mic</button>
-      <button onclick="toggleWake()" id="wakeBtn2">Hey Itachi: OFF</button>
+      <button onclick="toggleWake()" id="wakeBtn2">Voice: OFF</button>
       <button onclick="stopSpeaking()">Interrupt (barge-in)</button>
       <button onclick="micTest()">Mic test</button>
       <span id="micLevel" class="badge">mic idle</span>
     </div>
   </div></div>
+  <div class="card"><h3>Activation — hands-free voice</h3>
+    <p class="muted">State: <b id="activationState">OFF — mic closed</b></p>
+    <p class="muted"><b>OFF</b> microphone fully closed. <b>SLEEP</b> only
+    “Itachi activate” is acted on — everything else is ignored on this
+    device and never sent anywhere. <b>LISTENING</b> continuous
+    conversation, no wake word needed. Say <b>“band ho ja”</b> to sleep,
+    <b>“pura band ho ja”</b> to switch fully off. Emergency stop is
+    separate (blocks tools, asks confirmation).</p>
+    <div class="btnrow">
+      <button class="act" onclick="setActivation('listening',true)">Activate</button>
+      <button onclick="setActivation('sleep',true)">Sleep</button>
+      <button onclick="setActivation('off',true)">Off</button>
+    </div>
+    <div class="row">
+      <div><label>Auto-sleep after inactivity</label>
+        <select id="uiSleepTimeout" onchange="saveUiSetting('sleep_timeout_seconds',+this.value)">
+          <option value="0">Never</option><option value="60">1 minute</option>
+          <option value="120">2 minutes</option><option value="300">5 minutes</option>
+          <option value="600">10 minutes</option></select></div>
+      <div><label class="checkline"><input type="checkbox" id="uiContinuousConv" checked
+        onchange="saveUiSetting('continuous_conversation',this.checked)">
+        Continuous conversation (follow-ups without wake word)</label>
+      <label class="checkline"><input type="checkbox" id="uiVoiceBattery"
+        onchange="saveUiSetting('voice_battery_saver',this.checked)">
+        Battery saver (no mic waves while sleeping)</label></div>
+    </div>
+    <p class="muted">Privacy: speech recognition runs in your browser;
+    in SLEEP only the activate phrase is acted on. Physical microphone
+    behaviour must be verified on your laptop.</p>
+  </div>
   <div class="grid">
     <div class="card"><h3>Active voice</h3><div id="voiceActive" style="margin-top:10px" class="muted">Loading…</div>
       <div class="btnrow"><button onclick="showPage('studio')">Open Voice Studio</button>
@@ -418,6 +448,16 @@
     <label class="checkline"><input type="checkbox" id="vpDefault" checked> Default voice (used when no profile chosen)</label>
     <div class="btnrow"><button class="act" onclick="addVoiceProfile()">Save Fish voice profile</button></div>
     <p class="muted" id="voicePresetNotes">Default voice: <b>neel</b> (user-picked 2026-12-25, clear spoken pronunciation). To change the voice, choose another voice with the Voices button or replace the reference_id — changing it is always possible. One Fish key can be used across all profiles.</p>
+  </div>
+  <div class="card"><h3>Free voices — listen and select</h3>
+    <p class="muted">Enter your Fish Audio API key above, then fetch the
+    <b>free</b> voices. Preview plays each voice with the free
+    <b>s3-pro-free</b> model (no credit needed). Select one as default —
+    <b>neel</b> is preselected. Changing the voice is always possible.</p>
+    <div class="btnrow">
+      <button class="act" onclick="fetchFreeVoices()">Fetch free voices</button>
+    </div>
+    <div id="freeVoiceList"></div>
   </div>
   <div class="card"><h3>Preview</h3>
     <input id="previewText" value="Hello, I am ITACHI. Your intelligence, your control, no limits.">
@@ -808,7 +848,7 @@
     Auth token, bind host and Supabase are env-configured — see README. Default bind is
     127.0.0.1; set VENOM_AUTH_TOKEN before any LAN exposure.</p>
   </div>
-  <div class="card"><h3>Controls — eye, theme, voice (0.4.9)</h3>
+  <div class="card"><h3>Controls — eye, theme, voice (0.5.0)</h3>
     <p class="muted">Saved in the backend — the main window and mini popup both
     read these same settings (fixing the old separate-browser-profile bug).</p>
     <div class="row">
@@ -822,7 +862,10 @@
         <label class="checkline"><input type="checkbox" id="rinneganToggle"
           onchange="setEyeStyleToggle(this.checked)"> Rinnegan eye</label>
         <p class="muted" style="margin:4px 0 0">Voice: say “Itachi, activate Rinnegan”
-        or “activate Sharingan” — typing it in chat works too.</p></div>
+        or “activate Sharingan” — typing it in chat works too.</p>
+        <label class="checkline"><input type="checkbox" id="eyeTransformToggle" checked
+          onchange="saveUiSetting('eye_transform_fx',this.checked)">
+          Eye transformation effect (glow burst on switch)</label></div>
       <div><label>Motion</label><select id="uiMotion" onchange="saveUiSetting('motion_level',this.value)">
         <option value="full">Full</option><option value="less">Less</option>
         <option value="off">Off</option></select></div>
@@ -989,6 +1032,68 @@
     </div>
     <label class="checkline"><input type="checkbox" id="eyeAnimToggle" checked onchange="setEyeAnim(this.checked)"> Sharingan eye animation</label>
     <label class="checkline"><input type="checkbox" id="miniAnimToggle" checked onchange="setMiniAnim(this.checked)"> Popup (mini) Sharingan eye animation</label>
+  </div>
+  <div class="card" id="voiceCommandList"><h3>Voice commands — complete access</h3>
+    <p class="muted">Say “Hey Itachi …” with wake mode on, use the mic, or
+    type the same words in chat. English and Hinglish both work; this list
+    is in English. Destructive or high-impact actions always ask for
+    confirmation first (“yes” to confirm, “no” to cancel). Every command
+    is recorded in the audit history with its permission tier.</p>
+    <table>
+      <tr><td><b>Activate / sleep / off</b></td><td>“Itachi activate” · “Band ho ja” (sleep) · “Pura band ho ja” (off)</td><td>CONTROL</td></tr>
+      <tr><td><b>Eye</b></td><td>“Activate Rinnegan” · “Activate Sharingan”</td><td>CONTROL</td></tr>
+      <tr><td><b>Focus / popup</b></td><td>“Deep Focus on/off” · “Open popup” · “Close popup”</td><td>CONTROL</td></tr>
+      <tr><td><b>Animation</b></td><td>“Animation off” · “Main animation on” · “Popup animation off”</td><td>CONTROL</td></tr>
+      <tr><td><b>Wallpaper / theme</b></td><td>“Change wallpaper” · “Moon wallpaper” · “Theme cyan” · “Lite mode on” · “Font bigger” · “Glow increase” · “Sidebar close”</td><td>CONTROL</td></tr>
+      <tr><td><b>Voice</b></td><td>“Voice on/off” · “Sound cues off”</td><td>CONTROL</td></tr>
+      <tr><td><b>Briefing / status</b></td><td>“Morning briefing” · “System status”</td><td>READ</td></tr>
+      <tr><td><b>Vision</b></td><td>“Take a screenshot and look” · “What is on my screen?” (ask-first)</td><td>READ</td></tr>
+      <tr><td><b>Memory / reminders</b></td><td>“Remember that …” · “Set a reminder … in 5 minutes” · “Show my reminders” · “Search memory for …”</td><td>MODIFY</td></tr>
+      <tr><td><b>Pentest</b></td><td>“Scan example.com” (ownership confirmation first) · “Pause scan” · “Resume scan” · “Cancel scan”</td><td>ELEVATED</td></tr>
+      <tr><td><b>Apps (laptop)</b></td><td>“Open VS Code” · “Open VS Code project” · “Open Spotify” · “Close Chrome”</td><td>CONTROL</td></tr>
+      <tr><td><b>Files (laptop)</b></td><td>“Show Downloads folder” · “Find report file” · “Create folder X” (confirm) · “Delete file X” (confirm, trash)</td><td>READ / MODIFY</td></tr>
+      <tr><td><b>Terminal (laptop)</b></td><td>“Run git status in terminal” — safe tiers run, risky tiers ask, destructive refused</td><td>MODIFY</td></tr>
+      <tr><td><b>Browser</b></td><td>“Open example.com in browser”</td><td>CONTROL</td></tr>
+      <tr><td><b>System (laptop)</b></td><td>“Volume 50” · “Volume up” · “Brightness 30” · “Wi-Fi status” · “Wi-Fi off” (confirm) · “Bluetooth on” (confirm)</td><td>CONTROL / ELEVATED</td></tr>
+      <tr><td><b>Media</b></td><td>“Play music” · “Pause” · “Next song” · “Previous song”</td><td>CONTROL</td></tr>
+      <tr><td><b>Clipboard</b></td><td>“Read clipboard” (confirm) · “Copy … to clipboard”</td><td>CONTROL</td></tr>
+      <tr><td><b>Window / notify</b></td><td>“Minimize window” · “Switch window” · “Send notification …”</td><td>CONTROL</td></tr>
+      <tr><td><b>Pages</b></td><td>“Open chat / pentest / settings / agents / memory …” (every page)</td><td>CONTROL</td></tr>
+      <tr><td><b>Companion</b></td><td>“Morning briefing” · “Remember that …” · “Humne kya baat ki thi” · “Aaj kya kiya” · “Meri routine batao” · “Meri pasand batao”</td><td>READ/MODIFY</td></tr>
+      <tr><td><b>Modes</b></td><td>“Game mode” · “Work mode” · “Quiet mode” (text-only) · “Normal mode”</td><td>CONTROL</td></tr>
+      <tr><td><b>Translate / read</b></td><td>“Translate karo …” · “File padh ke sunao notes.txt” · “Page padh ke sunao”</td><td>READ</td></tr>
+      <tr><td><b>Shortcut / backup</b></td><td>“Shortcut banao kaam shuru matlab VS Code kholo” · “Backup lo” · “Restore karo” (confirm)</td><td>MODIFY</td></tr>
+      <tr><td><b>Annotate</b></td><td>“Screen par nishan lagao settings”</td><td>READ</td></tr>
+      <tr><td><b>Learn</b></td><td>“Photo dekh ke batao” · “Code me galti pakdo” · “Teacher mode on” · “Kaam baanto …” · “Purani baat dhundo …” · “Kal 9 baje VS Code kholo”</td><td>READ/MODIFY</td></tr>
+      <tr><td><b>Course helper</b></td><td>“NetAcad course kholo” · “Course lesson summary” · “Course practice sawaal” — ITACHI padha ke taiyaar karega; graded exam/certification tum khud doge, impersonation nahi, fake completion nahi.</td><td>READ</td></tr>
+      <tr><td><b>Help</b></td><td>“Form bharo” (submit approval ke baad) · “Shopping compare karo …” (order pehle poochega) · “Video saar batao &lt;link&gt;” · “Code likho … / chalao / sudharo”</td><td>READ/MODIFY</td></tr>
+      <tr><td><b>Life</b></td><td>“Khana order karo” · “Hotel/flight booking dhundo” · “Paise ka hisaab batao / 500 kharcha likho” · “Dawai reminder lagao” — payment/booking approval ke baad hi</td><td>READ/MODIFY</td></tr>
+      <tr><td><b>Emergency</b></td><td>“Emergency stop” (confirmation required)</td><td>ELEVATED</td></tr>
+    </table>
+    <div class="row">
+      <div><label class="checkline"><input type="checkbox" id="uiMoodAdapt" checked
+        onchange="saveUiSetting('mood_adapt',this.checked)"> Mood understanding (tone adapts)</label>
+      <label class="checkline"><input type="checkbox" id="uiFollowupAsk" checked
+        onchange="saveUiSetting('followup_ask',this.checked)"> Ask “aur kuch karu?” after tasks</label>
+      <label class="checkline"><input type="checkbox" id="uiLearnPref" checked
+        onchange="saveUiSetting('learn_preferences',this.checked)"> Learn my preferences</label></div>
+      <div><label class="checkline"><input type="checkbox" id="uiAdaptivePerf" checked
+        onchange="saveUiSetting('adaptive_perf',this.checked)"> Adaptive animation (lighten if PC slow)</label>
+      <label class="checkline"><input type="checkbox" id="uiPhoneNotify"
+        onchange="saveUiSetting('phone_notifications',this.checked)"> Phone notification when work is done</label>
+      <label class="checkline"><input type="checkbox" id="uiRoutineLearning" checked
+        onchange="saveUiSetting('routine_learning',this.checked)"> Routine learning (ask before automating)</label></div>
+    </div>
+    <p class="muted"><b>Phone → laptop remote:</b> same Wi-Fi or
+    Tailscale/VPN, open ITACHI on the phone (browser/PWA), enter the auth
+    token if set, companion paired on the laptop. Voice commands from the
+    phone queue securely to the laptop companion. Never expose ITACHI to
+    the public internet without a token. Calendar/email connectors show
+    their honest disconnected state in Integrations until configured;
+    local notes/reminders work meanwhile.</p>
+    <p class="muted">Laptop actions run through the paired companion with
+    its allowlist and permission tiers. Physical laptop and microphone
+    behaviour must be verified on the real device.</p>
   </div>
   <div class="card"><h3>Status legend</h3>
     <div class="legend">

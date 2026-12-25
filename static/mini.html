@@ -27,6 +27,8 @@
   body[data-theme="oled"] { background: #000; }
   body[data-theme="dim"] { color: #cfc4c7; }
   body[data-theme="high-contrast"] p { color: #f3e2e6; }
+  body[data-activation="sleep"] #eye { filter: brightness(.45) saturate(.6); }
+  body[data-activation="listening"] #eye { filter: brightness(1.15); }
 </style>
 </head>
 <body>
@@ -148,6 +150,18 @@ function draw(angle, t) {
     }
   }
   ctx.restore();
+  const fxP = transformAt ? (performance.now() - transformAt) / 550 : 9;
+  if (fxP < 1) {
+    for (let i = 0; i < 3; i++) {
+      const rp = Math.max(0, fxP - i * .16);
+      if (rp <= 0) continue;
+      ctx.beginPath(); ctx.arc(C, C, irisR * (1 + rp * 1.5), 0, 7);
+      ctx.lineWidth = 4 - i;
+      ctx.strokeStyle = rin ? `rgba(217,70,239,${(1 - rp) * .85})`
+                            : `rgba(255,42,60,${(1 - rp) * .85})`;
+      ctx.stroke();
+    }
+  }
   // pupil + highlight
   ctx.beginPath(); ctx.arc(C, C, irisR * (rin ? .13 : .185), 0, 7);
   ctx.fillStyle = "#050103"; ctx.fill();
@@ -171,7 +185,18 @@ async function pollUiSettings() {
       token ? {Authorization: "Bearer " + token} : {}});
     if (r.ok) {
       const ui = await r.json();
-      eyeStyle = ui.eye_style || "sharingan";
+      const newStyle = ui.eye_style || "sharingan";
+      if (newStyle !== eyeStyle && ui.eye_transform_fx !== false)
+        transformAt = performance.now();  // 0.5.0 glow burst
+      eyeStyle = newStyle;
+      if (ui.popup_visible === false) { window.close(); return; }
+      document.body.dataset.activation = ui.activation_state || "off";
+      document.querySelector("p").textContent =
+        ui.activation_state === "sleep"
+          ? "Sleeping — say \u201cItachi activate\u201d"
+          : ui.activation_state === "listening"
+            ? "Listening — speak freely"
+            : "Tap the eye — ITACHI will reopen";
       miniAnimOn = ui.mini_anim !== false && ui.motion_level !== "off";
       animSpeed = (ui.anim_speed || 1) * (ui.lite_mode ? .6 : 1);
       document.body.dataset.theme = ui.theme || "crimson";
@@ -184,6 +209,7 @@ async function pollUiSettings() {
 pollUiSettings();
 setInterval(pollUiSettings, 3000);
 let angle = 0, animT = 0, last = performance.now(), rafId = null;
+let transformAt = 0;
 let animSpeed = 1, fpsEma = 60, miniSpeed = 0;
 window.__miniFps = 0;
 function loop(now) {
@@ -195,7 +221,9 @@ function loop(now) {
   if (rawDt > 0) fpsEma = fpsEma * .92 + (1 / Math.max(rawDt, .001)) * .08;
   window.__miniFps = Math.round(Math.min(fpsEma, 65));
   miniSpeed += (.8 * animSpeed - miniSpeed) * (1 - Math.exp(-dt * 2.4));
-  angle += miniSpeed * (1 + .16 * Math.sin(animT * .8)) * dt; animT += dt;
+  const fxAge = transformAt ? (now - transformAt) / 550 : 9;
+  angle += (miniSpeed * (1 + .16 * Math.sin(animT * .8))
+            + (fxAge < 1 ? 7 * (1 - fxAge) ** 2 : 0)) * dt; animT += dt;
   draw(angle, animT);
 }
 function startLoop() {

@@ -352,3 +352,13 @@ body.bg-off #liveBg,body.bg-off #bgVeil{display:none}
   #sideFoot .legend{display:none}
   #modeSelector button{flex:1;padding:7px 4px;font-size:12.5px}
 }
+
+/* 0.5.0 activation states: sleep dims the eye, listening brightens */
+body[data-activation="sleep"] #orbCanvas,
+body[data-activation="sleep"] #voiceCanvas,
+body[data-activation="sleep"] #focusCanvas{filter:brightness(.45) saturate(.6)}
+body[data-activation="listening"] #orbCanvas,
+body[data-activation="listening"] #voiceCanvas{filter:brightness(1.12)}
+
+.itachi-annotate{outline:3px solid #ff2a3c!important;outline-offset:3px;
+ box-shadow:0 0 24px rgba(255,42,60,.75)!important;position:relative}

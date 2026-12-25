@@ -27,7 +27,7 @@ func (otherAdapter) Environment() map[string]any {
 }
 func (otherAdapter) SystemStats() (map[string]any, error)    { return nil, unsupported() }
 func (otherAdapter) Processes() (map[string]any, error)      { return nil, unsupported() }
-func (otherAdapter) OpenApp(string) (map[string]any, error)  { return nil, unsupported() }
+func (otherAdapter) OpenApp(string, string) (map[string]any, error)  { return nil, unsupported() }
 func (otherAdapter) CloseApp(string) (map[string]any, error) { return nil, unsupported() }
 func (otherAdapter) Window(string, string) (map[string]any, error) {
 	return nil, unsupported()

@@ -36,6 +36,63 @@ OPENAI_VOICES = ["alloy", "ash", "ballad", "coral", "echo", "fable", "onyx",
                  "nova", "sage", "shimmer", "verse"]  # documented static list
 DEEPGRAM_STATIC_VOICES = ["aura-2-thalia-en", "aura-2-andromeda-en",
                           "aura-2-helena-en", "aura-asteria-en", "aura-luna-en"]
+# 0.5.0 free-voice selection: only the free Fish model is used for
+# browsing/preview/select, so listening never costs credit.
+FISH_FREE_MODEL = "s3-pro-free"
+NEEL_REFERENCE_ID = "6209a5682085409fa935f901f0bce950"  # user-picked default
+NEEL_VOICE = {"id": NEEL_REFERENCE_ID, "name": "neel",
+              "languages": ["hi"], "free": True, "model": FISH_FREE_MODEL,
+              "preselected": True}
+
+
+def _temp_fish_profile(api_key: str, reference_id: str = "",
+                       language: str = "hi") -> dict:
+    """Transient profile from a just-typed key (never persisted here)."""
+    return {"provider": "fish_audio", "voice_name": reference_id,
+            "language": language or "hi", "speed": 1.0, "pitch": 1.0,
+            "endpoint": "", "encrypted_key": crypto.encrypt(api_key),
+            "extra": json.dumps({"model_id": FISH_FREE_MODEL})}
+
+
+async def list_free_fish_voices(api_key: str, language: str = "hi") -> dict:
+    """Fetch Fish voices usable with the free s3-pro-free model.
+
+    Every listed voice is marked free/model; neel (user-picked default)
+    is preselected and sorted first, injected if the API page omits it.
+    """
+    if not (api_key or "").strip():
+        raise VoiceError("Enter your Fish Audio API key first, then fetch "
+                         "the free voices.", status=400, code="missing_key")
+    result = await list_voices(_temp_fish_profile(api_key, language=language))
+    voices, seen = [], set()
+    for v in result.get("voices", []):
+        vid = (v.get("id") or "").strip()
+        if not vid or vid in seen:
+            continue
+        seen.add(vid)
+        voices.append({"id": vid, "name": v.get("name") or vid,
+                       "languages": v.get("languages", []),
+                       "free": True, "model": FISH_FREE_MODEL,
+                       "preselected": vid == NEEL_REFERENCE_ID})
+    if NEEL_REFERENCE_ID not in seen:
+        voices.insert(0, dict(NEEL_VOICE))
+    voices.sort(key=lambda v: (not v["preselected"], v["name"].lower()))
+    return {"voices": voices, "source": result.get("source", "api"),
+            "model": FISH_FREE_MODEL, "free_only": True,
+            "preselected_id": NEEL_REFERENCE_ID,
+            "note": "Free voices only — preview and playback use the "
+                    "s3-pro-free model, no credit needed."}
+
+
+async def preview_free_fish_voice(api_key: str, reference_id: str,
+                                  text: str, language: str = "hi"):
+    """Synthesize a preview with s3-pro-free forced (never paid model)."""
+    if not (api_key or "").strip():
+        raise VoiceError("Enter your Fish Audio API key first.",
+                         status=400, code="missing_key")
+    profile = _temp_fish_profile(api_key, reference_id, language)
+    return await synthesize(profile, (text or "")[:500] or
+                            "Hello, I am ITACHI.")
 
 
 class VoiceError(Exception):

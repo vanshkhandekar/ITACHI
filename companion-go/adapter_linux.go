@@ -170,7 +170,7 @@ var linuxApps = map[string][]string{
 	"obsidian": {"obsidian"}, "terminal": {"konsole"}, "files": {"dolphin"},
 }
 
-func (linuxAdapter) OpenApp(app string) (map[string]any, error) {
+func (linuxAdapter) OpenApp(app, path string) (map[string]any, error) {
 	cmdline, ok := linuxApps[app]
 	if !ok || !AllowedApps[app] {
 		return nil, fmt.Errorf("app %q not in companion allowlist", app)
@@ -178,7 +178,22 @@ func (linuxAdapter) OpenApp(app string) (map[string]any, error) {
 	if err := need(cmdline[0]); err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(cmdline[0], cmdline[1:]...)
+	args := append([]string{}, cmdline[1:]...)
+	openedPath := ""
+	if path != "" {
+		// 0.5.0: "VS Code me project kholo" — project path is home-jailed
+		// and only passed to VS Code, never as a shell string.
+		if app != "code" {
+			return nil, fmt.Errorf("path argument only supported for VS Code")
+		}
+		jailed, err := HomeJailed(path)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, jailed)
+		openedPath = jailed
+	}
+	cmd := exec.Command(cmdline[0], args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		return nil, err
@@ -189,7 +204,7 @@ func (linuxAdapter) OpenApp(app string) (map[string]any, error) {
 	if len(pids) > 5 {
 		pids = pids[:5]
 	}
-	return map[string]any{"app": app, "running": code == 0, "pids": pids}, nil
+	return map[string]any{"app": app, "running": code == 0, "pids": pids, "path": openedPath}, nil
 }
 
 func (linuxAdapter) CloseApp(app string) (map[string]any, error) {

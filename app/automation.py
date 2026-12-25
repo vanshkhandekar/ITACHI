@@ -36,6 +36,29 @@ async def _run_one(task: dict) -> str:
     if action == "fetch_url":
         result = await tools.fetch_url(payload.get("url", ""))
         return f"Fetched {result.get('url')} — {result.get('title') or result.get('error')}"
+    if action == "voice_task":
+        # Scheduled voice command: parse + queue device work, notify rest.
+        from . import voice_commands as _vc
+        text = payload.get("command_text", "")
+        parsed = _vc.parse_voice_command(text)
+        if not parsed:
+            return f"Scheduled command not recognised: {text}"
+        if parsed["needs_confirmation"]:
+            return (f"Scheduled command needs your confirmation, "
+                    f"not auto-run: {text}")
+        cmd, params = parsed["command"], parsed["params"]
+        device_map = {"pc_open_app": ("open_app", params),
+                      "device_action": (params.get("action", ""), params)}
+        if cmd in device_map:
+            action_name, aparams = device_map[cmd]
+            dev = db.row("SELECT id FROM devices ORDER BY last_seen_at "
+                         "DESC LIMIT 1")
+            if not dev:
+                return f"No companion paired for scheduled: {text}"
+            from . import agents as _agents
+            _agents.queue_device_task(dev["id"], action_name, aparams)
+            return f"Scheduled command queued to laptop: {text}"
+        return f"Scheduled command ready: {parsed['confirmation']}"
     raise ValueError(f"Unknown task action: {action}")
 
 

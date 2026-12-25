@@ -15,7 +15,7 @@ type Adapter interface {
 	Environment() map[string]any
 	SystemStats() (map[string]any, error)
 	Processes() (map[string]any, error)
-	OpenApp(app string) (map[string]any, error)
+	OpenApp(app, path string) (map[string]any, error)
 	CloseApp(app string) (map[string]any, error)
 	Window(action, title string) (map[string]any, error)
 	Volume(level any) (map[string]any, error)
@@ -196,7 +196,7 @@ func Execute(adapter Adapter, action string, params map[string]any, dryRun bool)
 	case "processes":
 		return adapter.Processes()
 	case "open_app":
-		return adapter.OpenApp(strings.ToLower(strParam(params, "app")))
+		return adapter.OpenApp(strings.ToLower(strParam(params, "app")), strParam(params, "path"))
 	case "close_app":
 		return adapter.CloseApp(strings.ToLower(strParam(params, "app")))
 	case "window":
