@@ -7,7 +7,7 @@
 
 <p align="center">
   <img alt="Version" src="https://img.shields.io/badge/version-0.5.1-crimson">
-  <img alt="Platform" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20Android-black">
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Android-black">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-purple">
   <img alt="Tests" src="https://img.shields.io/badge/tests-~400%20passing-brightgreen">
 </p>
@@ -96,6 +96,25 @@ sentences ("open VS Code and play music").
 
 ## Install
 
+One-click downloads (latest release):
+
+| Platform | Download | Install |
+|---|---|---|
+| Linux | [AppImage](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-x86_64.AppImage) | `chmod +x` once, double-click |
+| Windows | [Setup.exe](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-Setup.exe) | Double-click, desktop icon appears |
+| macOS | [ITACHI.app zip](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-macOS.zip) | Unzip, drag to Applications, right-click → Open |
+| Android | [APK](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-Android.apk) | Tap to install, enter your PC's ITACHI address |
+
+Portable/alternate builds: [Windows zip](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-Windows-Portable.zip) ·
+[Linux .deb](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/itachi_0.5.1_amd64.deb) ·
+[Android PWA guide](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-Android-PWA.zip) ·
+[SHA-256 checksums](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-SHA256SUMS.txt)
+
+> Windows/macOS/Android builds are unsigned (SmartScreen: *More info → Run
+> anyway*; Gatekeeper: right-click → *Open*) and their runtime on real
+> devices is still being validated — no fake claims. First launch on
+> desktop needs Python 3.10+ and internet for one-time setup.
+
 ### Linux (Arch / Ubuntu / Debian / Fedora)
 1. Download `ITACHI-0.5.1-x86_64.AppImage` from
    [Releases](https://github.com/vanshkhandekar/ITACHI/releases/latest)
@@ -111,13 +130,21 @@ sentences ("open VS Code and play music").
 A `.deb` package and a Linux tarball are also attached to each release.
 
 ### Windows
-A Windows installer is planned; the current release does not include a
-verified `Setup.exe` yet. This will be added once it can be built and
-tested properly — no fake claims.
+Download `ITACHI-0.5.1-Setup.exe` and double-click. It installs to your
+user folder, creates Desktop and Start Menu icons, registers an
+uninstaller, and launches ITACHI. Your data and API keys are preserved
+on reinstall. Unsigned build: SmartScreen may warn — *More info → Run
+anyway*. A portable zip is also attached to the release.
+
+### macOS
+Download `ITACHI-0.5.1-macOS.zip`, unzip, drag `ITACHI.app` to
+Applications, then right-click → *Open* the first time (unsigned app,
+Gatekeeper). Intel and Apple Silicon companion binaries are included.
 
 ### Android
-Open the dashboard from your phone browser on the same network and
-"Add to Home screen" for the PWA experience.
+Install `ITACHI-0.5.1-Android.apk`, open it, and enter your PC's ITACHI
+address (same Wi-Fi, e.g. `http://192.168.1.5:8765`). Or open the
+dashboard in your phone browser and "Add to Home screen" for the PWA.
 
 ## Updates
 
@@ -155,7 +182,7 @@ Details: [ARCHITECTURE.md](ARCHITECTURE.md) ·
 - [x] UI customization, eye styles, mini popup, presets
 - [x] In-tool updates from GitHub Releases, data preserved
 - [ ] Physical validation: Arch/KDE laptop mic, wake word, tray, popup
-- [ ] Windows installer, built and tested on real Windows
+- [x] Windows / macOS / Android one-click packages (runtime validation on real devices pending)
 - [ ] Android PWA notifications
 - [ ] Go companion hardening items
 
