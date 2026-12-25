@@ -1,31 +1,81 @@
-/* ITACHI Android STANDALONE — on-device core (0.5.2).
+/* ITACHI Android STANDALONE — on-device core (0.5.3).
  * The same UI as the PC build runs inside the APK WebView; this file is
  * injected before app.js and answers every /api/* call locally, so the
  * phone needs no PC and no server. Chat goes straight from the phone to
  * Groq / Gemini (or any provider the user adds) with the user's own keys.
  * Keys live in Android Keystore-encrypted storage via AndroidBridge
  * (localStorage only when the bridge is absent, e.g. desktop testing).
- * Everything else (memory, tasks, settings, providers metadata) is
- * localStorage on the phone. Features that truly need the PC (laptop
- * companion, computer-use, file jail) answer honestly instead of faking.
+ * 0.5.3: long-term memory + conversations + preferences live in the
+ * native SQLite DB via AndroidBridge (dbMemory/dbConversation/dbPref)
+ * when present, mirrored to localStorage as a fallback; vision runs
+ * through the user's Gemini key (image never stored); phone controls
+ * (flashlight/brightness/volume/DND/alarm/vibrate/settings/navigation)
+ * go through AndroidBridge.phoneControl. Every bridge call is defensive:
+ * an absent/older bridge falls back to localStorage and honest errors.
+ * No local LLM. Features that truly need the PC (laptop companion,
+ * computer-use, file jail) answer honestly instead of faking.
  */
 (function () {
   "use strict";
-  var VERSION = "0.5.2";
+  var VERSION = "0.5.3";
   var bridge = window.AndroidBridge || null;
   var origFetch = window.fetch.bind(window);
 
   // ---------------------------------------------------------- storage
-  function load(key, fallback) {
+  // Preference keys are persisted through the native DB (dbPrefGet/Set)
+  // when the bridge provides it, with a localStorage mirror either way.
+  var PREF_KEYS = {ui_settings: 1, custom_instructions: 1, active_mode: 1,
+                   resource_mode: 1, preferences: 1};
+  var memoryCache = null;       // last DB memory read (normalized)
+  var memoryCacheJson = "";
+  var dbMigrated = false;
+  function rawLoad(key, fallback) {
     try {
       var raw = localStorage.getItem("itachi_local_" + key);
       return raw ? JSON.parse(raw) : fallback;
     } catch (e) { return fallback; }
   }
-  function save(key, value) {
+  function rawSave(key, value) {
     try { localStorage.setItem("itachi_local_" + key, JSON.stringify(value)); }
     catch (e) { /* storage full/blocked: keep running in-memory */ }
   }
+  function bridgeFn(name) {
+    return (bridge && typeof bridge[name] === "function")
+      ? bridge[name].bind(bridge) : null;
+  }
+  function parseBridgeJson(raw, fallback) {
+    if (raw == null || raw === "") return fallback;
+    if (typeof raw !== "string") return raw;
+    try { return JSON.parse(raw); } catch (e) { return fallback; }
+  }
+  // dbPref values are stored JSON-encoded so "" unambiguously = missing.
+  function prefGet(key, fallback) {
+    var get = bridgeFn("dbPrefGet");
+    if (get) {
+      try {
+        var raw = get(key);
+        if (raw != null && raw !== "") return parseBridgeJson(raw, raw);
+      } catch (e) { /* fall through to mirror */ }
+    }
+    return rawLoad(key, fallback);
+  }
+  function prefSet(key, value) {
+    var set = bridgeFn("dbPrefSet");
+    if (set) {
+      try { set(key, JSON.stringify(value)); } catch (e) { /* mirror below */ }
+    }
+    rawSave(key, value);
+    return value;
+  }
+  function load(key, fallback) {
+    if (PREF_KEYS[key]) return prefGet(key, fallback);
+    return rawLoad(key, fallback);
+  }
+  function save(key, value) {
+    if (PREF_KEYS[key]) { prefSet(key, value); return; }
+    rawSave(key, value);
+  }
+  function dbMemoryAvailable() { return !!bridgeFn("dbMemoryAll"); }
   function uid() {
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
   }
@@ -216,7 +266,261 @@
     save("ui_settings", cur);
     return cur;
   }
-  function memory() { return load("memory", []); }
+  // ---- long-term memory (SQLite via bridge, localStorage mirror) ----
+  function normTs(v) {
+    var n = +v || 0;
+    if (n > 1e12) n = n / 1000;  // ms -> s
+    return n;
+  }
+  function normalizeMemoryItem(x) {
+    x = x || {};
+    return {id: String(x.id || uid()),
+            kind: x.kind || "fact",
+            title: String(x.title || x.name || x.content || x.text || "")
+              .slice(0, 200),
+            content: String(x.content || x.text || x.body || ""),
+            tags: x.tags || "", source: x.source || "manual",
+            pinned: x.pinned ? 1 : 0,
+            expires_at: x.expires_at || null,
+            created_at: normTs(x.created_at || x.createdAt || x.ts) || nowS(),
+            updated_at: normTs(x.updated_at || x.updatedAt) ||
+              normTs(x.created_at || x.createdAt || x.ts) || nowS()};
+  }
+  function normalizeConversation(c) {
+    c = c || {};
+    return {id: String(c.id || uid()),
+            role: c.role === "assistant" ? "assistant" : "user",
+            content: String(c.content || c.text || ""),
+            agent_id: c.agent_id || "main",
+            provider_name: c.provider_name || "",
+            created_at: normTs(c.created_at || c.createdAt || c.ts)};
+  }
+  function memoryMirror(items) {
+    var s = JSON.stringify(items.slice(0, 500));
+    if (s !== memoryCacheJson) {
+      memoryCacheJson = s;
+      try { localStorage.setItem("itachi_local_memory", s); } catch (e) {}
+    }
+  }
+  function memory() {
+    var all = bridgeFn("dbMemoryAll");
+    if (all) {
+      try {
+        var rows = parseBridgeJson(all(), null);
+        if (Array.isArray(rows)) {
+          var items = rows.map(normalizeMemoryItem).sort(function (a, b) {
+            return (b.pinned - a.pinned) ||
+                   (b.updated_at - a.updated_at) ||
+                   (b.created_at - a.created_at); });
+          // DB empty but pre-0.5.3 localStorage memory exists and the
+          // one-time migration has not run yet: serve the local copy.
+          if (!items.length && !dbMigrated) {
+            var local = rawLoad("memory", []);
+            if (local.length) return local.map(normalizeMemoryItem);
+          }
+          memoryCache = items;
+          memoryMirror(items);
+          return items.map(function (x) { return Object.assign({}, x); });
+        }
+      } catch (e) { /* fall through to mirror */ }
+    }
+    return rawLoad("memory", []).map(normalizeMemoryItem);
+  }
+  function dbMemoryPut(item) {
+    var put = bridgeFn("dbMemoryPut");
+    if (!put) return false;
+    try {
+      // Native DB: INTEGER autoincrement id, epoch-ms timestamps.
+      // Send ms; adopt the stored row's numeric id when returned.
+      var payload = Object.assign({}, item, {
+        id: /^\d+$/.test(String(item.id)) ? +item.id : 0,
+        created_at: Math.round((item.created_at || nowS()) * 1000),
+        updated_at: Math.round((item.updated_at || nowS()) * 1000)});
+      var row = parseBridgeJson(put(JSON.stringify(payload)), null);
+      if (row && row.id != null) item.id = String(row.id);
+      return true;
+    } catch (e) { return false; }
+  }
+  function dbMemoryDelete(id) {
+    var del = bridgeFn("dbMemoryDelete");
+    if (!del || !/^\d+$/.test(String(id))) return false;
+    try { del(+id); return true; } catch (e) { return false; }
+  }
+  function conversations(limit) {
+    var get = bridgeFn("dbConversations");
+    if (get) {
+      try {
+        var rows = parseBridgeJson(get(limit || 200), null);
+        if (Array.isArray(rows) && rows.length) {
+          var items = rows.map(normalizeConversation)
+            .filter(function (c) { return c.content; });
+          // Sort only when timestamps exist; otherwise trust bridge order
+          // (assumed chronological, oldest first).
+          if (items.some(function (c) { return c.created_at; }))
+            items.sort(function (a, b) { return a.created_at - b.created_at; });
+          return items;
+        }
+      } catch (e) { /* fall through */ }
+    }
+    return rawLoad("conversations", []).map(normalizeConversation);
+  }
+  function recordConversation(role, content, agentId, providerName) {
+    content = String(content || "").trim();
+    if (!content) return null;
+    var entry = {id: uid(), role: role, content: content,
+                 agent_id: agentId || "main",
+                 provider_name: providerName || "", created_at: nowS()};
+    var add = bridgeFn("dbConversationAdd");
+    if (add) { try { add(role, content); } catch (e) { /* mirror below */ } }
+    var conv = rawLoad("conversations", []);
+    conv.push(entry);
+    rawSave("conversations", conv.slice(-200));
+    return entry;
+  }
+  function recordExchange(userText, replyText, agentId, providerName) {
+    recordConversation("user", userText, agentId, providerName);
+    recordConversation("assistant", replyText, agentId, providerName);
+  }
+  var RECALL_STOP = {purani: 1, purana: 1, baat: 1, baatein: 1, kya: 1,
+    tha: 1, thi: 1, humne: 1, hum: 1, yaad: 1, hai: 1, search: 1,
+    old: 1, previous: 1, conversation: 1, conversations: 1, chat: 1,
+    recall: 1, batao: 1, bolo: 1, memory: 1, me: 1, mein: 1, dhundo: 1,
+    about: 1, the: 1, what: 1, did: 1, we: 1, talk: 1, talked: 1};
+  function recallTerms(query) {
+    return String(query || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ")
+      .split(/\s+/).filter(function (w) {
+        return w.length > 2 && !RECALL_STOP[w]; });
+  }
+  // Search long-term memory + past conversations (DB search when the
+  // bridge offers it, local scan merged in, deduped by id/content).
+  function recallSearch(query) {
+    var q = String(query || "").trim();
+    var terms = recallTerms(q);
+    function hits(text) {
+      if (!terms.length) return true;
+      var low = String(text || "").toLowerCase();
+      return terms.some(function (t) { return low.indexOf(t) >= 0; });
+    }
+    var memById = {}, mem = [];
+    function addMem(x) {
+      var item = normalizeMemoryItem(x);
+      if (!memById[item.id] && hits(item.title + " " + item.content +
+          " " + item.tags)) { memById[item.id] = 1; mem.push(item); }
+    }
+    var search = bridgeFn("dbMemorySearch");
+    if (search && q) {
+      try {
+        var rows = parseBridgeJson(search(q), null);
+        if (rows && !Array.isArray(rows)) rows = rows.results || rows.memory;
+        if (Array.isArray(rows)) rows.forEach(addMem);
+      } catch (e) { /* local scan below still runs */ }
+    }
+    memory().forEach(addMem);
+    var convSeen = {}, conv = [];
+    conversations(500).slice().reverse().forEach(function (c) {
+      var key = c.role + "\n" + c.content;
+      if (!convSeen[key] && hits(c.content)) {
+        convSeen[key] = 1; conv.push(c);
+      }
+    });
+    mem = mem.slice(0, 20); conv = conv.slice(0, 20);
+    return {query: q, terms: terms, memory: mem, conversations: conv,
+            matches: mem.concat(conv), count: mem.length + conv.length,
+            backend: dbMemoryAvailable() ? "sqlite" : "localStorage"};
+  }
+  function recallReply(query) {
+    var r = recallSearch(query);
+    if (!r.count)
+      return {result: r, reply: "Purani baaton me kuch nahi mila" +
+        (query ? " (“" + query + "”)" : "") +
+        ". Jo yaad rakhna hai bolo: remember: …"};
+    var lines = [];
+    r.memory.slice(0, 5).forEach(function (m) {
+      lines.push("Yaad: " + m.title +
+        (m.content && m.content !== m.title
+          ? " — " + String(m.content).slice(0, 140) : ""));
+    });
+    r.conversations.slice(0, 6).forEach(function (c) {
+      var when = c.created_at
+        ? new Date(c.created_at * 1000).toLocaleDateString("en-IN") + " "
+        : "";
+      lines.push(when + (c.role === "user" ? "Tum: " : "ITACHI: ") +
+        String(c.content).slice(0, 160));
+    });
+    return {result: r, reply: "Purani baat mil gayi:\n" + lines.join("\n")};
+  }
+  // One-time migration: pre-0.5.3 localStorage memory/conversations/
+  // preferences -> native SQLite. Idempotent (DB flag + dedupe).
+  function migrateDbOnce() {
+    if (!bridge) return {migrated: false, reason: "no bridge"};
+    var flag = null;
+    var getPref = bridgeFn("dbPrefGet");
+    if (getPref) {
+      try { flag = getPref("itachi_db_migrated_053"); } catch (e) {}
+    }
+    if (flag === "1" || flag === "true" || flag === true) {
+      dbMigrated = true;
+      return {migrated: false, reason: "already migrated"};
+    }
+    if (!dbMemoryAvailable() && !bridgeFn("dbPrefSet"))
+      return {migrated: false, reason: "bridge has no DB methods yet"};
+    var counts = {memory: 0, conversations: 0, preferences: 0};
+    try {
+      var existing = {};
+      memoryCache = null;
+      var all = bridgeFn("dbMemoryAll");
+      if (all) {
+        var rows = parseBridgeJson(all(), []);
+        if (Array.isArray(rows)) rows.forEach(function (x) {
+          existing[String(x.id)] = 1;
+          existing["c:" + (x.title || "") + "\n" + (x.content || "")] = 1;
+        });
+      }
+      rawLoad("memory", []).forEach(function (x) {
+        var item = normalizeMemoryItem(x);
+        var key = "c:" + item.title + "\n" + item.content;
+        if (!existing[item.id] && !existing[key] && dbMemoryPut(item)) {
+          existing[key] = 1;
+          counts.memory++;
+        }
+      });
+      var convExisting = {};
+      var getConv = bridgeFn("dbConversations");
+      if (getConv) {
+        var crows = parseBridgeJson(getConv(1000), []);
+        if (Array.isArray(crows)) crows.forEach(function (c) {
+          convExisting[(c.role || "user") + "\n" +
+            (c.content || c.text || "")] = 1; });
+      }
+      var addConv = bridgeFn("dbConversationAdd");
+      if (addConv) rawLoad("conversations", []).forEach(function (c) {
+        var key = c.role + "\n" + c.content;
+        if (c.content && !convExisting[key]) {
+          try { addConv(c.role, String(c.content)); counts.conversations++; }
+          catch (e) {}
+        }
+      });
+      Object.keys(PREF_KEYS).forEach(function (key) {
+        var local = rawLoad(key, null);
+        if (local == null) return;
+        var inDb = null;
+        if (getPref) { try { inDb = getPref(key); } catch (e) {} }
+        if (inDb == null || inDb === "") {
+          prefSet(key, local); counts.preferences++;
+        }
+      });
+      var setPref = bridgeFn("dbPrefSet");
+      if (setPref) setPref("itachi_db_migrated_053", "1");
+      dbMigrated = true;
+      memoryCache = null; memoryCacheJson = "";
+      logLine("info", "local-core", "SQLite migration done: " +
+        JSON.stringify(counts));
+      return {migrated: true, counts: counts};
+    } catch (e) {
+      logLine("warn", "local-core", "SQLite migration failed: " + e.message);
+      return {migrated: false, reason: e.message, counts: counts};
+    }
+  }
   function tasks() { return load("tasks", []); }
   function notifications() { return load("notifications", []); }
   function audit(event, detail) {
@@ -283,6 +587,10 @@
                 voice_profile_id: a.voice_profile_id};
       }),
       memory_count: memory().length,
+      memory_backend: dbMemoryAvailable() ? "sqlite" : "localStorage",
+      conversation_count: conversations(500).length,
+      phone: {available: !!bridgeFn("phoneControl"),
+              state_available: !!bridgeFn("phoneState")},
       pending_tasks: tasks().filter(function (t) {
         return t.status === "pending"; }).length,
       devices: [],
@@ -317,10 +625,14 @@
         "when they write Hinglish, English when they write English. " +
         "Keep spoken-style replies short and clear; no markdown tables " +
         "unless asked.",
-      "Phone limits (be honest, never fake): you cannot control the PC, " +
-        "open phone apps, or read phone files unless the user attaches " +
-        "them. Reminders, memory, chat, voice and light website checks " +
-        "work on the phone."
+      "Phone abilities (be honest, never fake): flashlight, brightness, " +
+        "volume, DND, alarm, vibrate, Wi-Fi/Bluetooth/accessibility " +
+        "settings and back/home/recents/notifications work through the " +
+        "phone bridge when the user asks; long-term memory and old " +
+        "conversations are searchable. You cannot control the PC or " +
+        "read phone files unless the user attaches them. Reminders, " +
+        "memory, chat, voice, vision (Gemini key) and light website " +
+        "checks work on the phone."
     ];
     if (custom.enabled && custom.text) parts.push(custom.text);
     if (mem) parts.push("Saved memory:\n" + mem);
@@ -332,8 +644,8 @@
       if ((h.role === "user" || h.role === "assistant") && h.content)
         msgs.push({role: h.role, content: String(h.content)});
     });
-    // Recent on-device conversation as light context.
-    load("conversations", []).slice(-6).forEach(function (c) {
+    // Recent on-device conversation as light context (SQLite-backed).
+    conversations(50).slice(-6).forEach(function (c) {
       msgs.push({role: c.role, content: String(c.content).slice(0, 500)});
     });
     msgs.push({role: "user", content: String(body.message || "")});
@@ -455,7 +767,8 @@
   var SETUP_GUIDANCE = "No AI provider key is saved yet, so ITACHI cannot " +
     "reply. Open Providers & Models, paste your free Groq or Gemini key " +
     "on the seeded provider card, and press Self-test. Tool commands " +
-    "(system status, remember…, reminders) work without a key.";
+    "(system status, remember…, purani baat, reminders, flashlight/" +
+    "brightness/volume/DND/alarm) work without a key.";
   async function chatWithFallback(body) {
     var agent = agents().filter(function (a) {
       return a.id === (body.agent_id || "main"); })[0] || agents()[0];
@@ -475,14 +788,8 @@
         var out = await callProvider(p, msgs,
           (agent.provider_id === p.id && agent.model_id) || "");
         recordUsage(p, out.model, true, out.latency_ms, out.usage, "");
-        var conv = load("conversations", []);
-        conv.push({id: uid(), role: "user", content: String(body.message),
-                   agent_id: agent.id, provider_name: out.provider,
-                   created_at: nowS()});
-        conv.push({id: uid(), role: "assistant", content: out.reply,
-                   agent_id: agent.id, provider_name: out.provider,
-                   created_at: nowS()});
-        save("conversations", conv.slice(-200));
+        recordExchange(String(body.message), out.reply, agent.id,
+                       out.provider);
         return {ok: true, reply: out.reply, provider: out.provider,
                 model: out.model, latency_ms: out.latency_ms,
                 usage: out.usage, agent: agent.id, attempts: attempts};
@@ -501,15 +808,250 @@
 
   // ---------------------------------------------------------- tool route
   function saveMemoryItem(title, content, kind, tags, source) {
-    var items = memory();
     var item = {id: uid(), kind: kind || "fact",
                 title: String(title).slice(0, 200),
                 content: String(content || ""), tags: tags || "",
                 source: source || "manual", pinned: 0, expires_at: null,
                 created_at: nowS(), updated_at: nowS()};
+    dbMemoryPut(item);  // SQLite first (no-op without bridge)
+    var items = memory().filter(function (x) { return x.id !== item.id; });
     items.unshift(item);
-    save("memory", items.slice(0, 500));
+    memoryCache = items;
+    memoryMirror(items);  // localStorage mirror always
     return item;
+  }
+  function updateMemoryItem(item) {
+    item.updated_at = nowS();
+    dbMemoryPut(item);
+    var items = memory().map(function (x) {
+      return x.id === item.id ? item : x; });
+    memoryCache = items;
+    memoryMirror(items);
+    return item;
+  }
+  function deleteMemoryItem(id) {
+    dbMemoryDelete(id);
+    var items = memory().filter(function (x) { return x.id !== id; });
+    memoryCache = items;
+    memoryMirror(items);
+    return {deleted: id};
+  }
+
+  // ---------------------------------------------------------- phone control
+  // Canonical bridge actions (value is always a string):
+  //   flashlight "on"|"off"|"toggle"   brightness "0".."100"|"+20"|"-20"
+  //   volume "0".."100"|"+20"|"-20"    dnd "on"|"off"
+  //   alarm "HH:MM"                    vibrate "500" (ms)
+  //   wifi_settings | bluetooth_settings | accessibility_settings | ""
+  //   back | home | recents | notifications | ""
+  var PHONE_ACTIONS = {flashlight: 1, brightness: 1, volume: 1, dnd: 1,
+    alarm: 1, vibrate: 1, wifi_settings: 1, bluetooth_settings: 1,
+    accessibility_settings: 1, back: 1, home: 1, recents: 1,
+    notifications: 1};
+  var PHONE_ALIASES = {torch: "flashlight", flash: "flashlight",
+    flashlight_on: "flashlight", flashlight_off: "flashlight",
+    do_not_disturb: "dnd", "do-not-disturb": "dnd",
+    dnd_on: "dnd", dnd_off: "dnd", wifi: "wifi_settings",
+    bluetooth: "bluetooth_settings", accessibility: "accessibility_settings",
+    notification: "notifications", shade: "notifications",
+    global_notifications: "notifications", global_back: "back",
+    global_home: "home", global_recents: "recents",
+    recent: "recents", recent_apps: "recents"};
+  function phoneState() {
+    var get = bridgeFn("phoneState");
+    if (!get) return {ok: false, available: false, state: {},
+      detail: "Phone state bridge available nahi hai " +
+              "(Android app me chalega)."};
+    try {
+      var st = parseBridgeJson(get(), {});
+      if (!st || typeof st !== "object") st = {};
+      return {ok: true, available: true, state: st, detail: st.detail || ""};
+    } catch (e) {
+      return {ok: false, available: true, state: {}, detail: e.message};
+    }
+  }
+  function executePhone(action, value) {
+    action = PHONE_ALIASES[action] || action;
+    if (!PHONE_ACTIONS[action])
+      return {ok: false, action: action, value: String(value == null ? "" : value),
+              detail: "Unknown phone action: " + action,
+              needs_permission: false, available: !!bridgeFn("phoneControl")};
+    var ctl = bridgeFn("phoneControl");
+    var v = value == null ? "" : String(value);
+    if (!ctl)
+      return {ok: false, action: action, value: v, available: false,
+              needs_permission: false,
+              detail: "Phone control bridge available nahi hai — ye " +
+                      "command Android app ke andar chalegi."};
+    // Translate canonical action/value to the native bridge contract:
+    // dnd_on/dnd_off, global_back/home/recents/notifications,
+    // brightness absolute 0-100 only, volume up/down/mute or 0-100.
+    var bAction = action, bValue = v;
+    if (action === "dnd") {
+      bAction = v === "off" ? "dnd_off" : "dnd_on"; bValue = "";
+    } else if (["back", "home", "recents", "notifications"]
+               .indexOf(action) >= 0) {
+      bAction = "global_" + action; bValue = "";
+    } else if (action === "volume" && v === "+20") bValue = "up";
+    else if (action === "volume" && v === "-20") bValue = "down";
+    else if (action === "brightness" && /^[+-]\d+$/.test(v)) {
+      var cur = phoneState().state.brightness;
+      if (typeof cur !== "number" || cur < 0)
+        return {ok: false, action: action, value: v, available: true,
+                needs_permission: false,
+                detail: "Current brightness pata nahi chala — bolo " +
+                        "“brightness 70 karo”."};
+      bValue = String(Math.max(0, Math.min(100, cur + (+v))));
+    }
+    try {
+      var out = parseBridgeJson(ctl(bAction, bValue), null);
+      if (!out || typeof out !== "object")
+        out = {ok: true, detail: String(out || "Done")};
+      audit("phone_control", action + "=" + v + " ok=" + !!out.ok);
+      return {ok: !!out.ok, action: action, value: v, available: true,
+              detail: String(out.detail || (out.ok ? "Done" : "Failed")),
+              needs_permission: !!out.needs_permission,
+              state: out.state || null};
+    } catch (e) {
+      return {ok: false, action: action, value: v, available: true,
+              detail: e.message, needs_permission: false};
+    }
+  }
+  function phoneResultReply(label, result) {
+    if (result.ok) return label + " — ho gaya.";
+    if (result.needs_permission)
+      return label + " ke liye permission chahiye: " + result.detail +
+        " Phone panel se Accessibility/settings me allow karke phir bolo.";
+    return label + " nahi ho paya: " + result.detail;
+  }
+  function levelValue(text, kind) {
+    // Returns {value, label} for brightness/volume phrasing, or null.
+    var num = text.match(/(\d{1,3})\s*(?:%|percent)?/);
+    var up = /\b(badhao|badao|badha|increase|up|zyada|tez|full|max)\b/.test(text);
+    var down = /\b(kam|ghatao|decrease|down|dhima|dhimi|low)\b/.test(text);
+    if (/\b(full|max|maximum)\b/.test(text))
+      return {value: "100", label: kind + " full (100)"};
+    if (num && +num[1] <= 100 &&
+        (/\b(karo|kar|set|par|pe|to)\b/.test(text) || up || down ||
+         new RegExp(kind).test(text)))
+      return {value: String(Math.max(0, Math.min(100, +num[1]))),
+              label: kind + " " + Math.min(100, +num[1])};
+    if (up) return {value: "+20", label: kind + " badha diya"};
+    if (down) return {value: "-20", label: kind + " kam kar diya"};
+    return null;
+  }
+  function parseAlarmTime(text) {
+    var m = text.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/);
+    if (!m) return null;
+    var h = +m[1], min = m[2] ? +m[2] : 0;
+    if (min > 59 || h > 23) return {invalid: true};
+    if (m[3] === "pm" && h < 12) h += 12;
+    if (m[3] === "am" && h === 12) h = 0;
+    if (!m[3]) {
+      if (/\b(raat|shaam|sham|evening|night)\b/.test(text) && h < 12) h += 12;
+      if (/\b(dopahar|afternoon)\b/.test(text) && h < 12) h += 12;
+      // subah/morning: hour as-is
+    }
+    return {value: (h < 10 ? "0" : "") + h + ":" +
+                   (min < 10 ? "0" : "") + min};
+  }
+  // Pure parser (no execution) so it is unit-testable. Returns
+  // {action, value, label} | {negated:true,label} | {invalid,detail} | null.
+  function parsePhoneCommand(rawText) {
+    var text = String(rawText || "").toLowerCase()
+      .replace(/^(hey\s+)?itachi[, ]*/, "")
+      .replace(/\s+/g, " ").trim();
+    if (!text) return null;
+    var isDndPhrase = /\b(dnd|do not disturb)\b/.test(text);
+    var phoneish = /\b(flashlight|torch|flash light|brightness|roshni|volume|dnd|do not disturb|alarm|vibrate|vibration|wifi|wi-fi|bluetooth|accessibility|recents|recent apps|notification|notifications|shade)\b/.test(text) ||
+      /^(back|home|peeche jao|go back|go home|home screen|home jao)\b/.test(text);
+    if (!phoneish) return null;
+    // Negation guard: "flashlight mat jalao" must never execute. The
+    // literal phrase "do not disturb" is the DND name, not a negation.
+    var negText = text.replace(/do not disturb/g, "dnd");
+    if (/\b(mat|don't|dont|do not|never)\b/.test(negText))
+      return {negated: true, label: "Phone command"};
+    var on = /\b(on|chalu|chalao|jalao|kholo|open|start|lagao|laga|enable)\b/.test(text);
+    var off = /\b(off|band|bujh|bujhao|close|stop|disable|hatao)\b/.test(text);
+    var m;
+    if (/\b(flashlight|torch|flash light)\b/.test(text)) {
+      if (/\b(toggle)\b/.test(text))
+        return {action: "flashlight", value: "toggle", label: "Flashlight toggle"};
+      if (off) return {action: "flashlight", value: "off", label: "Flashlight OFF"};
+      if (on) return {action: "flashlight", value: "on", label: "Flashlight ON"};
+      if (/\b(hai kya|status|check)\b/.test(text))
+        return {action: "phone_state", value: "", label: "Phone state"};
+      return null;
+    }
+    if (isDndPhrase) {
+      if (off) return {action: "dnd", value: "off", label: "DND OFF"};
+      if (on || /\b(karo|kar)\b/.test(text))
+        return {action: "dnd", value: "on", label: "DND ON (do not disturb)"};
+      return null;
+    }
+    if (/\balarm\b/.test(text)) {
+      var at = parseAlarmTime(text.replace(/\balarm\b/g, " "));
+      if (!at || at.invalid)
+        return {invalid: true,
+                detail: "Alarm ka time samajh nahi aaya — bolo " +
+                        "“subah 7 baje alarm” ya “alarm 7:30”."};
+      return {action: "alarm", value: at.value,
+              label: "Alarm " + at.value};
+    }
+    if (/\b(brightness|roshni)\b/.test(text)) {
+      var bl = levelValue(text, "brightness");
+      return bl ? {action: "brightness", value: bl.value, label: bl.label}
+                : null;
+    }
+    if (/\bvolume\b/.test(text) ||
+        (/\bawaaz\b/.test(text) && /\b(\d|badhao|kam|full|mute)\b/.test(text))) {
+      if (/\b(mute|silent)\b/.test(text) || /\bvolume\s+(band|off)\b/.test(text))
+        return {action: "volume", value: "0", label: "Volume mute (0)"};
+      var vl = levelValue(text, "volume");
+      return vl ? {action: "volume", value: vl.value, label: vl.label}
+                : null;
+    }
+    if (/\b(vibrate|vibration)\b/.test(text))
+      return {action: "vibrate", value: "500", label: "Vibrate"};
+    if (/\b(wifi|wi-fi)\b/.test(text))
+      return {action: "wifi_settings", value: "",
+              label: "Wi-Fi settings (Android direct Wi-Fi toggle " +
+                     "allow nahi karta, settings khol raha hoon)"};
+    if (/\bbluetooth\b/.test(text))
+      return {action: "bluetooth_settings", value: "",
+              label: "Bluetooth settings"};
+    if (/\baccessibility\b/.test(text))
+      return {action: "accessibility_settings", value: "",
+              label: "Accessibility settings"};
+    if (/\b(recents|recent apps)\b/.test(text))
+      return {action: "recents", value: "", label: "Recent apps"};
+    if (/\b(notifications?|shade)\b/.test(text) &&
+        /\b(kholo|dikhao|open|show|panel|shade|neeche)\b/.test(text))
+      return {action: "notifications", value: "",
+              label: "Notifications shade"};
+    if (/^(back|peeche jao|go back|back jao)\b/.test(text))
+      return {action: "back", value: "", label: "Back"};
+    if (/^(home|go home|home screen|home jao|home pe jao)\b/.test(text))
+      return {action: "home", value: "", label: "Home screen"};
+    return null;
+  }
+  function runPhoneCommand(rawText) {
+    var parsed = parsePhoneCommand(rawText);
+    if (!parsed) return null;
+    if (parsed.negated)
+      return {parsed: parsed, refused: true,
+              reply: "Theek hai, phone command nahi chalaya (tumne mana kiya)."};
+    if (parsed.invalid)
+      return {parsed: parsed, refused: true, reply: parsed.detail};
+    if (parsed.action === "phone_state") {
+      var st = phoneState();
+      return {parsed: parsed, result: st,
+              reply: st.ok ? "Phone state: " + JSON.stringify(st.state)
+                           : st.detail};
+    }
+    var result = executePhone(parsed.action, parsed.value);
+    return {parsed: parsed, result: result,
+            reply: phoneResultReply(parsed.label, result)};
   }
   function createTaskItem(title, action, payload, dueAt, interval, listName,
                           priority, notify) {
@@ -564,6 +1106,29 @@
       var item = saveMemoryItem(m[1].slice(0, 80), m[1], "fact", "", "chat");
       return {route: "tool", agent: "memory", action: "memory_save",
               result: item, reply: "Yaad rakh liya: " + item.title};
+    }
+    // Recall: search long-term memory + old conversations.
+    if (/\b(purani baat|purana chat|old conversations?|previous conversations?|humne kya baat|kya baat hui thi|search old|recall)\b/.test(low) ||
+        (m = low.match(/^(?:memory search|yaad me dhundo|search memory)[:\s]+(.+)$/))) {
+      var query = m ? m[1] : low
+        .replace(/\b(purani baat|purana chat|old conversations?|previous conversations?|humne kya baat|kya baat hui thi|search old|recall|batao|yaad hai)\b/g, " ")
+        .replace(/\s+/g, " ").trim();
+      var rec = recallReply(query);
+      return {route: "tool", agent: "memory", action: "recall",
+              result: rec.result, reply: rec.reply};
+    }
+    // Phone commands (flashlight/brightness/volume/DND/alarm/...).
+    var phone = runPhoneCommand(text);
+    if (phone)
+      return {route: "tool", agent: "system",
+              action: "phone_" + (phone.parsed.action || "refused"),
+              result: phone.result || phone.parsed, reply: phone.reply};
+    if (/^(phone state|phone ki state)\b/.test(low)) {
+      var pst = phoneState();
+      return {route: "tool", agent: "system", action: "phone_state",
+              result: pst,
+              reply: pst.ok ? "Phone state: " + JSON.stringify(pst.state)
+                            : pst.detail};
     }
     if (/^(my tasks|tasks|reminders|pending tasks)\b/.test(low)) {
       var pend = tasks().filter(function (t) { return t.status === "pending"; });
@@ -777,6 +1342,27 @@
       if (extra) Object.keys(extra).forEach(function (k) { out[k] = extra[k]; });
       return out;
     }
+    // Phone commands first (before popup/open-page steal "home" etc.).
+    // Negation ("mat") returns a refused match so chat never fakes it.
+    var phone = runPhoneCommand(raw);
+    if (phone) {
+      if (phone.refused)
+        return cmd("phone_control", phone.reply, phone.reply, {},
+          {refused: true, permission_tier: "CONTROL",
+           result: phone.parsed});
+      return cmd("phone_control", phone.reply, phone.reply,
+        {action: phone.parsed.action, value: phone.parsed.value},
+        {permission_tier: "CONTROL", result: phone.result});
+    }
+    if (/\b(purani baat|old conversations?|previous conversations?|humne kya baat|kya baat hui thi|search old|recall)\b/.test(low)) {
+      var rq = low.replace(/\b(purani baat|old conversations?|previous conversations?|humne kya baat|kya baat hui thi|search old|recall|batao|yaad hai)\b/g, " ")
+        .replace(/\s+/g, " ").trim();
+      var rec = recallReply(rq);
+      return cmd("recall", rec.reply,
+        rec.result.count ? "Purani baat mil gayi, screen par dikha di."
+                         : "Purani baaton me kuch nahi mila.",
+        {query: rq}, {result: rec.result});
+    }
     var eye = parseEyeCommand(raw);
     if (eye && !/wallpaper/.test(low)) {
       return cmd("eye_style", eye.confirmation, eye.spoken,
@@ -812,7 +1398,7 @@
     if (/^(system status|status batao|phone status)\b/.test(low))
       return cmd("system_status", "System status", "Status dikha raha hoon.");
     if (/^(aaj kya kiya|today activity|aaj ka kaam)\b/.test(low)) {
-      var conv = load("conversations", []).filter(function (c) {
+      var conv = conversations(500).filter(function (c) {
         return c.role === "user"; }).length;
       var summary = "Today on this phone: " + conv + " chat messages, " +
         tasks().length + " tasks/reminders, " + memory().length +
@@ -887,9 +1473,12 @@
       return cmd("open_page", "Opening " + m[1] + ".",
         m[1] + " khol raha hoon.", {page: m[1]});
     }
-    if ((m = low.match(/^(?:memory search|yaad me dhundo|search memory)[:\s]+(.+)$/)))
-      return cmd("memory_search", "Searching memory.",
-        "Memory me dhund raha hoon.", {query: m[1]});
+    if ((m = low.match(/^(?:memory search|yaad me dhundo|search memory)[:\s]+(.+)$/))) {
+      var ms = recallReply(m[1]);
+      return cmd("memory_search", ms.reply,
+        ms.result.count ? "Memory me mil gaya." : "Memory me kuch nahi mila.",
+        {query: m[1]}, {result: ms.result});
+    }
     if ((m = low.match(/^(?:note|note karo|note banao)[:\s]+(.+)$/))) {
       var note = saveMemoryItem(m[1].slice(0, 80), m[1], "note", "note voice", "voice");
       return cmd("note_create", "Note saved.", "Note save kar diya.",
@@ -1017,6 +1606,162 @@
     save("pentest_scans", list.slice(0, 30));
   }
 
+  // ---------------------------------------------------------- vision
+  // Shape matches PC app/vision.py + static/app.js visionAnalyzeUpload /
+  // renderVisionResult / loadVision expectations exactly.
+  function geminiProvider() {
+    var list = providers().filter(function (p) {
+      return p.kind === "gemini" && p.enabled; });
+    return list.filter(function (p) { return providerKey(p); })[0] ||
+           list[0] || null;
+  }
+  function visionStatus() {
+    var gem = geminiProvider();
+    var hasKey = !!(gem && providerKey(gem));
+    var agent = agents().filter(function (a) { return a.id === "vision"; })[0];
+    var model = gem ? ((agent && agent.provider_id === gem.id &&
+                        agent.model_id) || gem.model_id ||
+                       "gemini-3-flash-preview") : null;
+    return {ok: true, standalone: true,
+      state: hasKey
+        ? [gem.health === "ok" ? "green" : "grey",
+           "Vision via Gemini (" + model + ") — camera/upload ready"]
+        : ["yellow", "No Gemini key — AI vision BLOCKED (add a Gemini " +
+                     "key in Providers & Models)"],
+      provider: gem ? gem.name : null, model: model,
+      gemini_configured: hasKey, camera: true,
+      tesseract: false, companion_online: false,
+      privacy: "Explicit trigger only · ask-first · image analysed in " +
+               "memory and never stored · summary saved only if you tick it",
+      detail: hasKey
+        ? "Take a photo or upload an image; Gemini analyses it on demand."
+        : "Vision needs a Gemini key: Providers & Models → Google " +
+          "Gemini → paste your free AI Studio key."};
+  }
+  function truthy(v, fallback) {
+    if (v == null || v === "") return !!fallback;
+    if (typeof v === "boolean") return v;
+    return /^(true|1|yes|on)$/i.test(String(v).trim());
+  }
+  function imageMetadata(bytes, filename, mime) {
+    var meta = {filename: filename || "image", size_bytes: bytes.length,
+                format: "unknown", width: null, height: null,
+                mime_type: mime || ""};
+    function be32(o) {
+      return ((bytes[o] << 24) | (bytes[o + 1] << 16) |
+              (bytes[o + 2] << 8) | bytes[o + 3]) >>> 0;
+    }
+    if (bytes.length > 24 && bytes[0] === 0x89 && bytes[1] === 0x50) {
+      meta.format = "png"; meta.width = be32(16); meta.height = be32(20);
+    } else if (bytes.length > 2 && bytes[0] === 0xff && bytes[1] === 0xd8) {
+      meta.format = "jpeg";
+      var i = 2;
+      while (i + 9 < bytes.length) {
+        if (bytes[i] !== 0xff) { i++; continue; }
+        var marker = bytes[i + 1];
+        if (marker >= 0xc0 && marker <= 0xc3) {
+          meta.height = (bytes[i + 5] << 8) | bytes[i + 6];
+          meta.width = (bytes[i + 7] << 8) | bytes[i + 8];
+          break;
+        }
+        i += 2 + ((bytes[i + 2] << 8) | bytes[i + 3]);
+      }
+    } else if (bytes.length > 10 && bytes[0] === 0x47 && bytes[1] === 0x49) {
+      meta.format = "gif";
+      meta.width = bytes[6] | (bytes[7] << 8);
+      meta.height = bytes[8] | (bytes[9] << 8);
+    } else if (bytes.length > 12 && bytes[0] === 0x52 && bytes[8] === 0x57) {
+      meta.format = "webp";
+    }
+    if (!meta.mime_type)
+      meta.mime_type = {png: "image/png", jpeg: "image/jpeg",
+                        gif: "image/gif", webp: "image/webp"}[meta.format] ||
+                       "image/jpeg";
+    return meta;
+  }
+  function bytesToBase64(bytes) {
+    var bin = "";
+    for (var i = 0; i < bytes.length; i += 32768)
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+    return btoa(bin);
+  }
+  function base64ToBytes(b64) {
+    var bin = atob(String(b64 || "").replace(/\s/g, ""));
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+  async function visionAnalyze(bytes, filename, mime, question,
+                               saveToMemory) {
+    var meta = imageMetadata(bytes, filename, mime);
+    var base = {ok: true, metadata: meta, stored: false,
+      privacy: "Analysed in memory; image not stored.",
+      ocr_text: null,
+      ocr_note: "OCR (tesseract) is not available on the phone — " +
+                "Gemini reads text in the image instead."};
+    var gem = geminiProvider();
+    var key = gem ? providerKey(gem) : "";
+    if (!gem || !key) {
+      base.status = "BLOCKED"; base.analysis = null;
+      base.state = ["yellow", "AI vision BLOCKED — no Gemini key"];
+      base.reason = "BLOCKED: no Gemini key is saved, so ITACHI cannot " +
+        "describe this image. Add your free Gemini key in Providers & " +
+        "Models (Google Gemini card), then try again. Image metadata " +
+        "above is real; no fake description.";
+      base.error = base.reason;
+      return base;
+    }
+    var agent = agents().filter(function (a) { return a.id === "vision"; })[0];
+    var model = (agent && agent.provider_id === gem.id && agent.model_id) ||
+                gem.model_id || "gemini-3-flash-preview";
+    var t0 = Date.now();
+    try {
+      var resp = await origFetch(
+        String(gem.base_url || "https://generativelanguage.googleapis.com/v1beta")
+          .replace(/\/$/, "") + "/models/" + model + ":generateContent", {
+          method: "POST",
+          headers: {"Content-Type": "application/json",
+                    "x-goog-api-key": key},
+          body: JSON.stringify({contents: [{role: "user", parts: [
+            {text: String(question || "").trim() ||
+                   "Describe this image clearly. Read any text in it. " +
+                   "Reply in the user's language (Hinglish/English)."},
+            {inline_data: {mime_type: meta.mime_type,
+                           data: bytesToBase64(bytes)}}]}],
+            generationConfig: {temperature: 0.4, maxOutputTokens: 1024}})});
+      if (!resp.ok) throw providerError(resp.status, await resp.text(), key);
+      var data = await resp.json();
+      var text = "";
+      try {
+        text = data.candidates[0].content.parts
+          .map(function (x) { return x.text || ""; }).join("");
+      } catch (e) {
+        throw new Error("Unexpected Gemini response: " +
+                        JSON.stringify(data).slice(0, 200));
+      }
+      base.status = "ok"; base.analysis = text; base.description = text;
+      base.state = ["green", "Analysed by " + gem.name];
+      base.provider = gem.name; base.model = model;
+      base.latency_ms = Date.now() - t0;
+      recordUsage(gem, model, true, base.latency_ms, null, "");
+      if (saveToMemory && text) {
+        var saved = saveMemoryItem("Vision: " + meta.filename,
+          text.slice(0, 6000), "report", "vision", "vision");
+        base.saved_to_memory = saved.id;
+        base.stored = "summary only (image not stored)";
+      }
+      return base;
+    } catch (e) {
+      recordUsage(gem, model, false, Date.now() - t0, null, e.message);
+      base.ok = false; base.status = "FAIL"; base.analysis = null;
+      base.state = ["red", "Vision call failed"];
+      base.error = e.message; base.reason = e.message;
+      base.provider = gem.name; base.model = model;
+      base.latency_ms = Date.now() - t0;
+      return base;
+    }
+  }
+
   // ---------------------------------------------------------- gateway
   function gatewayProfiles() {
     var saved = load("gateway_profiles", null);
@@ -1140,6 +1885,8 @@
 
   async function streamChatResponse(body) {
     var tool = toolRoute(body.message);
+    if (tool) recordExchange(String(body.message || ""), tool.reply,
+                             tool.agent, "tool");
     var enc = new TextEncoder();
     function sse(obj) { return enc.encode("data: " + JSON.stringify(obj) + "\n\n"); }
     if (tool) {
@@ -1180,14 +1927,7 @@
             c.enqueue(sse({chunk: full}));
           }
           recordUsage(p, p.model_id, true, 0, null, "");
-          var conv = load("conversations", []);
-          conv.push({id: uid(), role: "user", content: String(body.message),
-                     agent_id: agent.id, provider_name: p.name,
-                     created_at: nowS()});
-          conv.push({id: uid(), role: "assistant", content: full,
-                     agent_id: agent.id, provider_name: p.name,
-                     created_at: nowS()});
-          save("conversations", conv.slice(-200));
+          recordExchange(String(body.message), full, agent.id, p.name);
           c.enqueue(sse({usage: {provider: p.name, model: p.model_id}}));
           c.enqueue(enc.encode("data: [DONE]\n\n"));
           c.close();
@@ -1285,8 +2025,18 @@
            ? "Fish Audio key saved (s3-pro-free, neel)."
            : "No Fish key — Android voice is speaking. Add a Fish key in Voice Studio for the neel voice."},
         {name: "Memory / tasks", status: "ok",
-         detail: st.memory_count + " memories, " + st.pending_tasks +
-           " pending tasks, all on this phone."},
+         detail: st.memory_count + " memories (" + st.memory_backend +
+           "), " + st.conversation_count + " conversation entries, " +
+           st.pending_tasks + " pending tasks, all on this phone."},
+        {name: "Phone control", status: st.phone.available ? "ok" : "warn",
+         detail: st.phone.available
+           ? "Flashlight/brightness/volume/DND/alarm/vibrate/settings " +
+             "via Android bridge."
+           : "Phone bridge not present (browser/demo) — phone commands " +
+             "answer honestly instead of faking."},
+        {name: "Vision", status: visionStatus().gemini_configured
+           ? "ok" : "warn",
+         detail: visionStatus().detail},
         {name: "PC-only features", status: "warn",
          detail: "Laptop companion, computer-use and PC files need the PC build."}
       ];
@@ -1397,9 +2147,13 @@
                  "Dashboard se OFF karo jab ready ho."});
       }
       var tool = toolRoute(body.message);
-      if (tool) return json({ok: true, reply: tool.reply, route: "tool",
-        agent: tool.agent, action: tool.action, result: tool.result,
-        provider: "tool", model: tool.action, latency_ms: 0});
+      if (tool) {
+        recordExchange(String(body.message || ""), tool.reply,
+                       tool.agent, "tool");
+        return json({ok: true, reply: tool.reply, route: "tool",
+          agent: tool.agent, action: tool.action, result: tool.result,
+          provider: "tool", model: tool.action, latency_ms: 0});
+      }
       var cap = dailyCapCheck();
       if (cap.capped) return errJson("Daily AI cap reached (" +
         cap.used_today + "/" + cap.daily_ai_cap +
@@ -1420,14 +2174,49 @@
       return json({route: "chat", agent: "main"});
     }
     if (rest === "conversations" || rest === "conversations/search") {
-      var conv = load("conversations", []);
-      var queryText = (q.q || "").toLowerCase();
+      var conv = conversations(500);
+      var queryText = (q.q || body.q || "").toLowerCase();
       var results = queryText ? conv.filter(function (c) {
         return String(c.content).toLowerCase().indexOf(queryText) >= 0;
       }) : conv;
       if (rest === "conversations/search")
-        return json({query: q.q || "", results: results.slice(-50).reverse()});
+        return json({query: q.q || body.q || "",
+                     results: results.slice(-50).reverse(),
+                     backend: dbMemoryAvailable() ? "sqlite" : "localStorage"});
       return json(results.slice(-50).reverse());
+    }
+    // ---- recall (memory + old conversations) / preferences / phone
+    if (rest === "recall" || rest === "memory/search") {
+      var rq2 = q.q || body.q || body.query || "";
+      var rec2 = recallSearch(rq2);
+      return json({ok: true, query: rec2.query, count: rec2.count,
+                   memory: rec2.memory, conversations: rec2.conversations,
+                   matches: rec2.matches, backend: rec2.backend,
+                   reply: recallReply(rq2).reply});
+    }
+    if (rest === "preferences" && method === "GET")
+      return json({ok: true, preferences: prefGet("preferences", {}),
+                   ui_settings: uiSettings(),
+                   backend: bridgeFn("dbPrefGet") ? "sqlite" : "localStorage"});
+    if (rest === "preferences" && (method === "PUT" || method === "POST")) {
+      var prefs = Object.assign({}, prefGet("preferences", {}),
+                                body.preferences || body);
+      prefSet("preferences", prefs);
+      return json({ok: true, preferences: prefs});
+    }
+    if (rest === "phone/state") {
+      var pst2 = phoneState();
+      return json({ok: pst2.ok, available: pst2.available,
+                   state: pst2.state, detail: pst2.detail});
+    }
+    if (rest === "phone/control" && method === "POST") {
+      var pAction = String(body.action || "").toLowerCase();
+      var pValue = body.value;
+      if (typeof pValue === "boolean") pValue = pValue ? "on" : "off";
+      if (pValue == null && body.on != null)
+        pValue = body.on ? "on" : "off";
+      var pResult = executePhone(pAction, pValue == null ? "" : pValue);
+      return json(pResult);
     }
 
     // ---- agents
@@ -1482,12 +2271,11 @@
         return json({ok: true, agent: am[1], action: action, result: mi});
       }
       if (action === "memory_search") {
-        var qq = String(params.query || "").toLowerCase();
-        var hits = memory().filter(function (x) {
-          return (x.title + " " + x.content).toLowerCase().indexOf(qq) >= 0;
-        });
+        var rec3 = recallSearch(params.query || "");
         return json({ok: true, agent: am[1], action: action,
-                     result: {matches: hits, count: hits.length}});
+                     result: {matches: rec3.matches, memory: rec3.memory,
+                              conversations: rec3.conversations,
+                              count: rec3.count}});
       }
       if (action === "list_tasks")
         return json({ok: true, agent: am[1], action: action,
@@ -1655,7 +2443,13 @@
       return json(Object.assign({matched: true}, eye,
         {settings: putUiSettings({eye_style: eye.eye_style})}));
     }
-    if (rest === "voice/command") return json(voiceCommand(body));
+    if (rest === "voice/command") {
+      var vc = voiceCommand(body);
+      if (vc.matched && body.text)
+        recordExchange(String(body.text), vc.confirmation || vc.spoken || "",
+                       "voice", "tool");
+      return json(vc);
+    }
     if (rest === "voice/stt")
       return errJson("Server STT is not used on the phone — the mic " +
                      "button uses Android speech recognition directly.", 501);
@@ -1731,14 +2525,10 @@
         ["title", "content", "kind", "tags", "source", "expires_at"]
           .forEach(function (k) { if (k in body) mitem[k] = body[k]; });
         if ("pinned" in body) mitem.pinned = body.pinned ? 1 : 0;
-        mitem.updated_at = nowS();
-        save("memory", mlist);
-        return json(mitem);
+        return json(updateMemoryItem(mitem));  // DB + mirror
       }
-      if (method === "DELETE") {
-        save("memory", mlist.filter(function (x) { return x.id !== mm2[1]; }));
-        return json({deleted: mm2[1]});
-      }
+      if (method === "DELETE")
+        return json(deleteMemoryItem(mm2[1]));  // DB + mirror
     }
 
     // ---- tasks / reminders
@@ -1986,7 +2776,7 @@
         cyber_open_findings: 0, standalone: true});
     }
     if (rest === "activity/today") {
-      var conv2 = load("conversations", []).filter(function (c) {
+      var conv2 = conversations(500).filter(function (c) {
         return c.role === "user"; }).length;
       var summary2 = "Today: " + conv2 + " chat messages, " +
         tasks().length + " tasks, " + memory().length + " memories.";
@@ -2211,58 +3001,53 @@
     if (rest.indexOf("skills") === 0)
       return notOnPhone("Skills/plugins execution");
 
-    // ---- vision (image attach -> Gemini/Groq vision if model supports)
-    if (rest === "vision/status")
-      return json({ok: true, standalone: true,
-        detail: "Attach an image; analysis uses your configured " +
-                "provider model if it supports vision. No screenshot " +
-                "of the PC from the phone."});
+    // ---- vision (Gemini inline_data; PC response shape; never stored)
+    if (rest === "vision/status") return json(visionStatus());
     if (rest === "vision/analyze" || rest === "vision/analyze-task") {
       if (rest === "vision/analyze-task")
         return notOnPhone("Laptop screenshot vision");
+      // FormData (app.js visionAnalyzeUpload) or JSON base64 variant:
+      // {image_base64|base64|data, mime_type, filename, question,
+      //  confirmed, ask_first, save_to_memory}
+      var field = function (name) {
+        if (form && form.get) {
+          var v = form.get(name);
+          if (v != null && typeof v === "string") return v;
+        }
+        return body[name];
+      };
+      var askFirst = truthy(field("ask_first"), true);
+      var confirmed = truthy(field("confirmed"), false);
+      if (askFirst && !confirmed)
+        return json({ok: false, status: "needs_confirmation",
+          error: "Ask-first is ON: confirm before ITACHI looks at this " +
+                 "image (re-send with confirmed=true)."}, 409);
       var imgFile = form && form.get ? form.get("file") : null;
-      var question = (form && form.get && form.get("question")) ||
-        "Describe this image.";
-      if (!imgFile) return errJson("No image received", 400);
-      var meta = {name: imgFile.name || "image",
-                  size_bytes: imgFile.size || 0,
-                  type: imgFile.type || ""};
-      var gem = providers().filter(function (p) {
-        return p.kind === "gemini" && p.enabled && providerKey(p); })[0];
-      if (!gem)
-        return json({ok: false, status: "BLOCKED", metadata: meta,
-          error: "Vision needs a Gemini key (add it in Providers & " +
-                 "Models). Image metadata only — no fake description."});
-      try {
-        var buf = await imgFile.arrayBuffer();
-        var bytes = new Uint8Array(buf), bin = "";
-        for (var i = 0; i < bytes.length; i += 32768)
-          bin += String.fromCharCode.apply(null,
-            bytes.subarray(i, i + 32768));
-        var b64 = btoa(bin);
-        var vresp = await origFetch(
-          gem.base_url.replace(/\/$/, "") + "/models/" + gem.model_id +
-            ":generateContent", {
-            method: "POST",
-            headers: {"Content-Type": "application/json",
-                      "x-goog-api-key": providerKey(gem)},
-            body: JSON.stringify({contents: [{role: "user", parts: [
-              {text: question},
-              {inlineData: {mimeType: meta.type || "image/jpeg",
-                            data: b64}}]}]})});
-        if (!vresp.ok)
-          throw providerError(vresp.status, await vresp.text(),
-            providerKey(gem));
-        var vd = await vresp.json();
-        var vtext = vd.candidates[0].content.parts
-          .map(function (x) { return x.text || ""; }).join("");
-        return json({ok: true, status: "ok", metadata: meta,
-                     description: vtext, provider: gem.name,
-                     model: gem.model_id});
-      } catch (e) {
-        return json({ok: false, status: "FAIL", metadata: meta,
-                     error: e.message});
+      var imgBytes = null, imgName = field("filename") || "image",
+          imgMime = field("mime_type") || field("mimeType") || "";
+      if (imgFile && imgFile.arrayBuffer) {
+        imgBytes = new Uint8Array(await imgFile.arrayBuffer());
+        imgName = imgFile.name || imgName;
+        imgMime = imgFile.type || imgMime;
+      } else {
+        var b64in = body.image_base64 || body.base64 || body.data || "";
+        if (typeof b64in === "string" && b64in) {
+          var dataUrl = b64in.match(/^data:([^;]+);base64,(.*)$/);
+          if (dataUrl) { imgMime = imgMime || dataUrl[1]; b64in = dataUrl[2]; }
+          try { imgBytes = base64ToBytes(b64in); }
+          catch (e) { return errJson("Invalid base64 image data", 400); }
+        }
       }
+      if (!imgBytes || !imgBytes.length)
+        return errJson("No image received (send FormData file or JSON " +
+                       "image_base64)", 400);
+      if (imgBytes.length > 10 * 1024 * 1024)
+        return json({ok: false, status: "FAIL",
+                     error: "Image too large (max 10 MB)",
+                     detail: "Image too large (max 10 MB)"}, 413);
+      return json(await visionAnalyze(imgBytes, imgName, imgMime,
+        field("question") || "",
+        truthy(field("save_to_memory"), false)));
     }
 
     // ---- files (chat attachments stay in the page; no PC jail)
@@ -2412,5 +3197,332 @@
     };
   }
 
-  window.__ITACHI_STANDALONE__ = {version: VERSION, bridge: !!bridge};
+  // ---------------------------------------------------------- Android UI
+  // Futuristic minimalist overlay + phone panel. Only inside the APK
+  // (AndroidBridge present) or with ?android=1 for demo screenshots.
+  // The approved Sharingan/Rinnegan eye is deliberately untouched:
+  // no orb/canvas selectors below.
+  var androidUi = !!bridge ||
+    /[?&]android=1\b/.test(String(window.location.search || ""));
+  function injectAndroidCss() {
+    if (!document.head && !document.documentElement) return;
+    if (document.getElementById("itachi-android-053-css")) return;
+    var style = document.createElement("style");
+    style.id = "itachi-android-053-css";
+    style.textContent = [
+      "body{--it-crimson:#e01e37;--it-line:rgba(224,30,55,.38);",
+      " --it-glass:linear-gradient(160deg,rgba(255,255,255,.055),",
+      " rgba(255,255,255,.015));}",
+      ".card,.hud-panel,.phone-panel{background:var(--it-glass)!important;",
+      " border:1px solid var(--it-line)!important;border-radius:16px!important;",
+      " box-shadow:0 0 0 1px rgba(0,0,0,.35),0 10px 28px rgba(0,0,0,.32)!important;",
+      " backdrop-filter:blur(14px) saturate(1.15);",
+      " -webkit-backdrop-filter:blur(14px) saturate(1.15);}",
+      "button{border:1px solid var(--it-line)!important;border-radius:999px!important;",
+      " background:rgba(10,10,14,.55)!important;letter-spacing:.04em;",
+      " box-shadow:none!important;transition:border-color .18s,background .18s;}",
+      "button:hover,button:focus-visible{border-color:var(--it-crimson)!important;",
+      " background:rgba(224,30,55,.14)!important;outline:none;}",
+      "button[aria-pressed='true']{background:rgba(224,30,55,.30)!important;",
+      " border-color:var(--it-crimson)!important;color:#fff!important;}",
+      "input,select,textarea{border:1px solid rgba(224,30,55,.30)!important;",
+      " border-radius:12px!important;background:rgba(5,5,9,.55)!important;}",
+      "input:focus,select:focus,textarea:focus{outline:1px solid var(--it-crimson)!important;",
+      " outline-offset:1px;}",
+      "h2,h3{letter-spacing:.14em;text-transform:uppercase;font-weight:600;}",
+      "h2{border-bottom:1px solid var(--it-line);padding-bottom:8px;}",
+      "::-webkit-scrollbar{width:4px;height:4px}",
+      "::-webkit-scrollbar-thumb{background:rgba(224,30,55,.55);border-radius:2px}",
+      ".phone-panel{margin:14px 0;padding:16px 18px;}",
+      ".phone-panel h3{margin:0 0 4px;font-size:13px;}",
+      ".phone-panel .phone-sub{opacity:.65;font-size:12px;margin-bottom:12px;}",
+      ".phone-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));",
+      " gap:10px;align-items:end;}",
+      ".phone-grid label{display:block;font-size:11px;letter-spacing:.12em;",
+      " text-transform:uppercase;opacity:.75;margin-bottom:6px;}",
+      ".phone-grid button{width:100%;padding:10px 12px;}",
+      ".phone-grid input[type='range']{width:100%;accent-color:var(--it-crimson);",
+      " padding:0;border:none!important;background:transparent!important;}",
+      ".phone-grid input[type='time']{width:100%;padding:9px 10px;box-sizing:border-box;}",
+      ".phone-status{margin-top:12px;font-size:13px;min-height:18px;",
+      " border-top:1px solid var(--it-line);padding-top:10px;}",
+      ".android-camera-btn{display:inline-block;margin:8px 0;padding:11px 18px;",
+      " border:1px solid var(--it-crimson);border-radius:999px;cursor:pointer;",
+      " letter-spacing:.05em;background:rgba(224,30,55,.16);color:#fff;}",
+      "@media (max-width:640px){.phone-grid{grid-template-columns:1fr 1fr;}",
+      " .card,.hud-panel{border-radius:14px!important;}}"
+    ].join("\n");
+    (document.head || document.documentElement).appendChild(style);
+    document.body && document.body.classList.add("itachi-android");
+  }
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+  function phonePanelStatus(msg) {
+    var node = document.getElementById("phonePanelStatus");
+    if (node) node.textContent = msg;
+  }
+  async function phonePanelControl(action, value, label) {
+    phonePanelStatus(label + "…");
+    try {
+      var r = await window.fetch("/api/phone/control", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({action: action, value: value})});
+      var data = await r.json().catch(function () { return {}; });
+      phonePanelStatus(phoneResultReply(label, data));
+      return data;
+    } catch (e) {
+      phonePanelStatus(label + " nahi ho paya: " + e.message);
+      return {ok: false, detail: e.message};
+    }
+  }
+  function normLevel(v) {
+    var n = +v;
+    if (!isFinite(n)) return null;
+    if (n > 100 && n <= 255) n = Math.round(n / 255 * 100);
+    return Math.max(0, Math.min(100, Math.round(n)));
+  }
+  async function refreshPhonePanel() {
+    try {
+      var r = await window.fetch("/api/phone/state");
+      var data = await r.json().catch(function () { return {}; });
+      var st = data.state || {};
+      var setToggle = function (id, v) {
+        var b = document.getElementById(id);
+        if (b && typeof v === "boolean")
+          b.setAttribute("aria-pressed", v ? "true" : "false");
+      };
+      setToggle("phoneFlashlightBtn",
+        typeof st.flashlight === "boolean" ? st.flashlight : st.torch);
+      setToggle("phoneDndBtn", st.dnd);
+      var bright = normLevel(st.brightness);
+      var vol = normLevel(st.volume);
+      var bs = document.getElementById("phoneBrightness");
+      var vs = document.getElementById("phoneVolume");
+      if (bs && bright != null) bs.value = bright;
+      if (vs && vol != null) vs.value = vol;
+      if (!data.available)
+        phonePanelStatus("Demo mode — phone controls run inside the Android app.");
+      else if (data.ok)
+        phonePanelStatus("Phone connected. Battery " +
+          (st.battery_percent != null ? st.battery_percent + "%" : "—") +
+          (st.flashlight != null
+            ? " · Flashlight " + (st.flashlight ? "ON" : "OFF") : "") +
+          (st.dnd != null ? " · DND " + (st.dnd ? "ON" : "OFF") : ""));
+    } catch (e) { /* panel stays usable; buttons report honestly */ }
+  }
+  function toggleBtn(id, label, action) {
+    var wrap = el("div");
+    wrap.appendChild(el("label", null, label));
+    var btn = el("button", null, label);
+    btn.id = id; btn.type = "button";
+    btn.setAttribute("aria-pressed", "false");
+    btn.addEventListener("click", async function () {
+      var next = btn.getAttribute("aria-pressed") !== "true";
+      var data = await phonePanelControl(action, next ? "on" : "off",
+                                         label + " " + (next ? "ON" : "OFF"));
+      if (data && data.ok)
+        btn.setAttribute("aria-pressed", next ? "true" : "false");
+    });
+    wrap.appendChild(btn);
+    return wrap;
+  }
+  function sliderCtl(id, label, action) {
+    var wrap = el("div");
+    var lab = el("label", null, label);
+    lab.htmlFor = id;
+    wrap.appendChild(lab);
+    var input = el("input");
+    input.id = id; input.type = "range";
+    input.min = "0"; input.max = "100"; input.value = "50";
+    input.setAttribute("aria-label", label);
+    input.addEventListener("change", function () {
+      phonePanelControl(action, String(input.value),
+                        label + " " + input.value);
+    });
+    wrap.appendChild(input);
+    return wrap;
+  }
+  function actionBtn(label, action, value) {
+    var wrap = el("div");
+    wrap.appendChild(el("label", null, label));
+    var btn = el("button", null, label);
+    btn.type = "button";
+    btn.addEventListener("click", function () {
+      phonePanelControl(action, value || "", label);
+    });
+    wrap.appendChild(btn);
+    return wrap;
+  }
+  function injectPhonePanel() {
+    var dash = document.getElementById("page-dashboard");
+    if (!dash || document.getElementById("phonePanel")) return false;
+    var panel = el("section", "phone-panel");
+    panel.id = "phonePanel";
+    panel.appendChild(el("h3", null, "Phone Control"));
+    panel.appendChild(el("div", "phone-sub",
+      "Flashlight, DND, brightness, volume, alarm — by voice or tap. " +
+      "Try: \"flashlight on\", \"alarm at 7 AM\", \"brightness up\"."));
+    var grid = el("div", "phone-grid");
+    grid.appendChild(toggleBtn("phoneFlashlightBtn", "Flashlight",
+                               "flashlight"));
+    grid.appendChild(toggleBtn("phoneDndBtn", "Do Not Disturb", "dnd"));
+    grid.appendChild(sliderCtl("phoneBrightness", "Brightness",
+                               "brightness"));
+    grid.appendChild(sliderCtl("phoneVolume", "Volume", "volume"));
+    var alarmWrap = el("div");
+    alarmWrap.appendChild(el("label", null, "Alarm"));
+    var alarmRow = el("div");
+    alarmRow.style.display = "flex"; alarmRow.style.gap = "8px";
+    var time = el("input"); time.type = "time"; time.id = "phoneAlarmTime";
+    time.setAttribute("aria-label", "Alarm time");
+    var alarmBtn = el("button", null, "Set Alarm"); alarmBtn.type = "button";
+    alarmBtn.addEventListener("click", function () {
+      if (!time.value) {
+        phonePanelStatus("Pehle alarm ka time chuno.");
+        return;
+      }
+      phonePanelControl("alarm", time.value, "Alarm " + time.value);
+    });
+    alarmRow.appendChild(time); alarmRow.appendChild(alarmBtn);
+    alarmWrap.appendChild(alarmRow);
+    grid.appendChild(alarmWrap);
+    grid.appendChild(actionBtn("Vibrate", "vibrate", "500"));
+    grid.appendChild(actionBtn("Accessibility settings",
+                               "accessibility_settings", ""));
+    var camWrap = el("div");
+    camWrap.appendChild(el("label", null, "Vision"));
+    var camBtn = el("button", null, "Vision camera"); camBtn.type = "button";
+    camBtn.addEventListener("click", function () {
+      if (typeof window.showPage === "function") window.showPage("vision");
+      setTimeout(function () {
+        var cam = document.getElementById("androidVisionCamera");
+        if (cam) cam.click();
+      }, 350);
+    });
+    camWrap.appendChild(camBtn);
+    grid.appendChild(camWrap);
+    panel.appendChild(grid);
+    var status = el("div", "phone-status", "Phone state check ho raha hai…");
+    status.id = "phonePanelStatus";
+    status.setAttribute("aria-live", "polite");
+    panel.appendChild(status);
+    var anchor = document.getElementById("dashCards");
+    if (anchor && anchor.parentNode === dash) dash.insertBefore(panel, anchor);
+    else dash.appendChild(panel);
+    refreshPhonePanel();
+    return true;
+  }
+  function injectVisionCamera() {
+    var page = document.getElementById("page-vision");
+    var fileInput = document.getElementById("visionFile");
+    if (!page || !fileInput ||
+        document.getElementById("androidVisionCamera")) return false;
+    var wrap = el("div");
+    var label = el("label", "android-camera-btn", "Take photo with camera");
+    label.htmlFor = "androidVisionCamera";
+    var input = el("input");
+    input.id = "androidVisionCamera";
+    input.type = "file";
+    input.accept = "image/*";
+    input.setAttribute("capture", "environment");
+    input.style.display = "none";
+    input.addEventListener("change", async function () {
+      var file = input.files && input.files[0];
+      if (!file) return;
+      var askFirst = document.getElementById("visionAskFirst");
+      if (askFirst && askFirst.checked &&
+          !window.confirm("Let ITACHI look at this photo? The analysis " +
+            "may be saved to memory; the photo will not be stored.")) {
+        input.value = "";
+        return;
+      }
+      var fd = new FormData();
+      fd.append("file", file);
+      var q = document.getElementById("visionQuestion");
+      fd.append("question", q ? q.value : "");
+      fd.append("confirmed", "true");
+      fd.append("ask_first", askFirst && askFirst.checked ? "true" : "false");
+      var saveBox = document.getElementById("visionSave");
+      fd.append("save_to_memory",
+                saveBox && saveBox.checked ? "true" : "false");
+      var resultBox = document.getElementById("visionResult");
+      if (resultBox) resultBox.textContent = "ITACHI Vision analysing…";
+      try {
+        var r = await window.fetch("/api/vision/analyze",
+                                   {method: "POST", body: fd});
+        var data = await r.json().catch(function () { return {}; });
+        if (typeof window.renderVisionResult === "function")
+          window.renderVisionResult(data);
+        else if (resultBox)
+          resultBox.textContent = data.analysis || data.reason ||
+            data.error || "No analysis.";
+      } catch (e) {
+        if (resultBox) resultBox.textContent = e.message;
+      }
+      input.value = "";
+    });
+    wrap.appendChild(label);
+    wrap.appendChild(input);
+    fileInput.parentNode.insertBefore(wrap, fileInput);
+    return true;
+  }
+  function wrapVoiceHint() {
+    // app.js VOICE_HINT predates phone commands; widen it (Android only)
+    // so "flashlight on karo" / "purani baat" reach /api/voice/command.
+    if (typeof window.looksLikeVoiceCommand !== "function" ||
+        window.__itachiHintWrapped) return;
+    var orig = window.looksLikeVoiceCommand;
+    window.looksLikeVoiceCommand = function (text) {
+      return orig(text) ||
+        /\b(flashlight|torch|dnd|do not disturb|alarm|vibrate|vibration|purani baat|recents|recent apps|accessibility|brightness|volume)\b/i
+          .test(String(text || "")) ||
+        /^(back|home|go back|go home|notifications? (kholo|dikhao))\b/i
+          .test(String(text || "").trim());
+    };
+    window.__itachiHintWrapped = true;
+  }
+  function injectAndroidUi() {
+    if (!androidUi || typeof document === "undefined") return;
+    try {
+      injectAndroidCss();
+      injectPhonePanel();
+      injectVisionCamera();
+      wrapVoiceHint();
+    } catch (e) { /* UI injection must never break the core */ }
+  }
+  if (androidUi && typeof document !== "undefined") {
+    if (document.readyState === "loading")
+      document.addEventListener("DOMContentLoaded", injectAndroidUi);
+    else injectAndroidUi();
+    // app.js may render/replace sections after load; retry briefly.
+    var uiTries = 0;
+    var uiTimer = setInterval(function () {
+      injectAndroidUi();
+      if (++uiTries >= 10 ||
+          (document.getElementById("phonePanel") &&
+           document.getElementById("androidVisionCamera")))
+        clearInterval(uiTimer);
+    }, 600);
+    if (uiTimer && uiTimer.unref) uiTimer.unref();  // Node tests only
+  }
+
+  // One-time localStorage -> SQLite migration (no-op without DB bridge).
+  var migration = migrateDbOnce();
+
+  window.__ITACHI_STANDALONE__ = {
+    version: VERSION, bridge: !!bridge, android_ui: androidUi,
+    migration: migration,
+    // Exposed for Node tests / debugging; same page only.
+    parsePhoneCommand: parsePhoneCommand,
+    executePhone: executePhone, phoneState: phoneState,
+    recallSearch: recallSearch, memory: memory,
+    saveMemoryItem: saveMemoryItem, conversations: conversations,
+    recordConversation: recordConversation,
+    prefGet: prefGet, prefSet: prefSet,
+    visionStatus: visionStatus, route: route
+  };
 })();

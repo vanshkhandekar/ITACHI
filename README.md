@@ -3,10 +3,11 @@
 <h1 align="center">ITACHI</h1>
 <h3 align="center">Created by Cyber Franky</h3>
 <p align="center"><b>Your Intelligence. Your Control. No Limits.</b></p>
-<p align="center">A voice-first personal AI operating system for your PC — talk to it, and it does the work.</p>
+<p align="center">A voice-first personal AI operating system for your PC and Android phone — talk to it, and it does the work.</p>
+<p align="center"><b>New in 0.5.3: ITACHI Android Standalone</b> — the full ITACHI on your phone, no PC needed. <a href="docs/ANDROID.md">Android guide</a></p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.5.1-crimson">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.5.3-crimson">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Android-black">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-purple">
   <img alt="Tests" src="https://img.shields.io/badge/tests-~400%20passing-brightgreen">
@@ -18,15 +19,29 @@
 
 ## What is ITACHI?
 
-ITACHI is a downloadable desktop AI assistant with a tactical black-and-crimson
-HUD interface, a rotating Sharingan / Rinnegan eye core, and full voice control.
-Say **"Itachi activate"** and it listens. Say **"Itachi deactivate"** and it
-sleeps. Everything — apps, files, browser, system settings, security audits,
-reminders, code — can be driven by voice, hands-free.
+ITACHI is a downloadable AI assistant for desktop and Android with a tactical
+black-and-crimson HUD interface, a rotating Sharingan / Rinnegan eye core, and
+full voice control. Say **"Itachi activate"** and it listens. Say **"Itachi
+deactivate"** and it sleeps. On desktop, everything — apps, files, browser,
+system settings, security audits, reminders, code — can be driven by voice,
+hands-free. On Android, the **0.5.3 Standalone** app runs the full ITACHI on
+the phone itself: voice chat, photo vision, deep phone controls, and
+long-term memory, with no PC or server needed.
+
+> **No local LLM — cloud by design.** ITACHI does not run or download a
+> local model on your phone or PC. Chat runs in the cloud on your own
+> **Groq / Gemini** keys, photo vision on **Gemini**, and spoken voice on
+> **Fish Audio** (the only voice API; phone voice is the Android fallback).
+> Memory, settings, reminders, and phone controls stay on the device. A
+> local model would cost gigabytes of storage, heavy RAM/CPU, slow replies,
+> and battery drain — ITACHI stays small and fast instead. The honest
+> trade-off: chat, vision, and Fish voice need internet.
 
 > **Honest status:** ITACHI is a personal project by Cyber Franky, actively
 > developed and tested in automated environments. Physical validation on real
-> hardware (microphone, wake word, Windows runtime) is ongoing — see
+> hardware (microphone, wake word, Windows runtime, and the 0.5.3 Android
+> Standalone app on a real phone) is ongoing — Android 0.5.3 is **NOT TESTED
+> on a physical phone yet**; see [docs/ANDROID.md](docs/ANDROID.md) and
 > [Roadmap](#roadmap). Itachi / Sharingan / Rinnegan are third-party IP; this
 > is a fan-made personal project, not affiliated with the rights holders.
 
@@ -40,9 +55,13 @@ reminders, code — can be driven by voice, hands-free.
 |---|---|
 | ![Mini popup](docs/assets/mini-popup.png) | ![Settings](docs/assets/settings.png) |
 
-| Website Pentest | Mobile |
+| Website Pentest | Android Standalone |
 |---|---|
-| ![Pentest](docs/assets/pentest.png) | ![Mobile](docs/assets/mobile.png) |
+| ![Pentest](docs/assets/pentest.png) | ![Android Standalone](docs/assets/android-standalone.png) |
+
+| Android Phone Control | Android Vision |
+|---|---|
+| ![Phone Control](docs/assets/android-phone-control.png) | ![Vision](docs/assets/android-vision.png) |
 
 ## Features
 
@@ -65,6 +84,26 @@ game / work / quiet modes, UI and eye-style switching
 with your approval), shopping comparison, code writing and running,
 course help, expense tracking, health reminders — and multi-command
 sentences ("open VS Code and play music").
+
+### Android Standalone (0.5.3) — full ITACHI on the phone
+- **No PC, no server, no local LLM:** chat via your Groq/Gemini keys,
+  vision via Gemini, voice via Fish Audio (Android voice fallback) —
+  cloud by design, keys added once and stored encrypted on the phone
+- **Vision:** attach or take a photo and ask *"Itachi, ye kya hai?"* —
+  Gemini analyses it in the cloud; **the image is never stored** by ITACHI
+- **Deep phone integration:** Do Not Disturb, brightness, volume,
+  flashlight, alarms, reminders, floating mini eye, and accessibility
+  global actions (Back, Home, Recents, notifications shade, Quick
+  Settings, lock screen, screenshot where Android supports them) —
+  each behind its own honest permission, failing clearly if denied
+- **Long-term memory:** SQLite memory + conversation recall on the phone
+  only — "yaad rakhna …" to store, "maine kya bola tha …?" to recall
+- **Futuristic minimalist UI:** black-and-crimson HUD, rotating
+  Sharingan / Rinnegan eye, separate main/popup animation toggles,
+  customization and presets, real phone telemetry — never fake numbers
+- Full setup, permissions table, Hinglish voice examples, privacy and
+  troubleshooting: **[docs/ANDROID.md](docs/ANDROID.md)**.
+  Physical-phone validation is **NOT TESTED** yet — no fake claims
 
 ### Cybersecurity
 - **One-click Website Pentest:** enter a URL, press START SECURITY AUDIT —
@@ -100,17 +139,24 @@ One-click downloads (latest release):
 
 | Platform | Download | Install |
 |---|---|---|
+| **Android (Standalone) 0.5.3** | [**APK**](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.3/ITACHI-0.5.3-Android-Standalone.apk) | Tap to install — full ITACHI on the phone, no PC needed ([guide](docs/ANDROID.md)) |
 | Linux | [AppImage](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-x86_64.AppImage) | `chmod +x` once, double-click |
 | Windows | [Setup.exe](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-Setup.exe) | Double-click, desktop icon appears |
 | macOS | [ITACHI.app zip](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-macOS.zip) | Unzip, drag to Applications, right-click → Open |
-| Android (Standalone) | [APK](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.2/ITACHI-0.5.2-Android-Standalone.apk) | Tap to install — full ITACHI on the phone, no PC needed |
 | Android (Remote) | [APK](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.2/ITACHI-0.5.2-Android-Remote.apk) | Tap to install — control your laptop from the phone |
 
 Portable/alternate builds: [Windows zip](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-Windows-Portable.zip) ·
 [Linux .deb](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/itachi_0.5.1_amd64.deb) ·
 [Android PWA guide](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-Android-PWA.zip) ·
 [SHA-256 checksums (desktop)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-SHA256SUMS.txt) ·
-[SHA-256 checksums (Android)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.2/ITACHI-0.5.2-SHA256SUMS.txt)
+[SHA-256 checksums (Android 0.5.2)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.2/ITACHI-0.5.2-SHA256SUMS.txt) ·
+SHA-256 checksums (Android 0.5.3): *placeholder — added to the v0.5.3 release assets when published*
+
+> The v0.5.3 Android Standalone APK link above is the release-asset
+> placeholder for this version. If it returns "Not Found", the v0.5.3
+> release has not been published yet — check
+> [Releases](https://github.com/vanshkhandekar/ITACHI/releases) and never
+> install ITACHI APKs from third-party sites.
 
 > Windows/macOS/Android builds are unsigned (SmartScreen: *More info → Run
 > anyway*; Gatekeeper: right-click → *Open*) and their runtime on real
@@ -144,17 +190,76 @@ Applications, then right-click → *Open* the first time (unsigned app,
 Gatekeeper). Intel and Apple Silicon companion binaries are included.
 
 ### Android
-Two APKs, both installable side by side:
 
-- **ITACHI Standalone** (`ITACHI-0.5.2-Android-Standalone.apk`) — the full
-  ITACHI on your phone, no PC needed: same HUD UI, Sharingan/Rinnegan eye,
-  customize/presets, chat via your own Groq/Gemini keys, Fish Audio voice
-  (phone voice fallback), floating eye popup, memory, reminders and a light
-  security check. Keys are stored encrypted in the Android Keystore.
+Two APKs, both installable side by side. Full Standalone guide:
+**[docs/ANDROID.md](docs/ANDROID.md)**.
+
+- **ITACHI Standalone 0.5.3** (`ITACHI-0.5.3-Android-Standalone.apk`) —
+  the full ITACHI on your phone, no PC needed, **no local LLM** (cloud
+  Groq/Gemini chat, Gemini vision, Fish Audio voice by design):
+  futuristic minimalist HUD, Sharingan/Rinnegan eye, photo vision
+  ("ye kya hai", image never stored), deep phone integration
+  (DND / brightness / volume / flashlight / alarm / reminders /
+  accessibility global actions), SQLite long-term memory + conversation
+  recall, floating mini eye, customize/presets, and a light security
+  check. Keys are stored encrypted in the Android Keystore.
+  **NOT TESTED on a physical phone yet.**
 - **ITACHI Remote** (`ITACHI-0.5.2-Android-Remote.apk`) — control your
   laptop from the phone: connect with your PC's ITACHI address + token
   (same Wi-Fi), then voice commands, eye switch, apps/files/system,
   screenshot, pentest and emergency stop, all from the phone.
+
+**Standalone setup, step by step:**
+
+1. Download `ITACHI-0.5.3-Android-Standalone.apk` from the table above
+   (on the phone, or copy it over by USB/Drive/message).
+2. Tap the APK. If Android blocks it, tap **Settings** on the prompt and
+   allow **Install unknown apps** for that browser/file manager, then
+   tap **Install**. Only continue past Play Protect warnings for the
+   official release file. You can turn "Install unknown apps" off again
+   afterwards.
+3. Open ITACHI and allow **Notifications** when asked (for reminders).
+4. Add your free keys **once** in AI Model Manager / Providers & Models:
+   **Groq** (console.groq.com → API Keys) and **Gemini**
+   (aistudio.google.com → Get API key; required for vision) — paste each
+   key on its card, **Add key**, then **Self-test**. Optional voice:
+   paste a **Fish Audio** key in Voice Studio and pick a free voice
+   (default *neel*); without it, the phone's Android voice speaks.
+5. Grant only the permissions you want (table below), then talk or type:
+   "Itachi, briefing sunao" · "Itachi, activate Rinnegan" ·
+   "Itachi, yaad rakhna meri favourite colour crimson hai".
+
+**Permissions — honest table** (each unlocks one feature; denying it
+does not break chat):
+
+| Permission | Why | If denied |
+|---|---|---|
+| Microphone | Voice input | Typing only |
+| Notifications | Reminder/alarm notifications | Reminders may be silent/invisible |
+| Display over other apps (overlay) | Floating mini-eye popup | No floating eye |
+| Accessibility service | Global actions: Back, Home, Recents, shade, Quick Settings, lock, screenshot (supported versions) | No voice global actions; only you can enable it in Android Accessibility settings |
+| Do Not Disturb access | DND on/off by voice | DND commands fail with instructions |
+| Write system settings | Brightness by voice | Brightness commands fail with instructions |
+| Camera | Photo capture for vision; torch on some phones | No in-app capture / possibly no torch |
+| Internet | Groq/Gemini/Fish cloud calls, update check | No cloud replies/vision/voice; local features work |
+| Exact alarms / run at boot | Precise reminders, re-armed after reboot | Reminders can be delayed or lost after reboot |
+
+**Voice examples (Hinglish):** "Itachi, ye kya hai?" (with a photo) ·
+"Itachi, DND on kar do" · "brightness kam kar do" · "volume badha do" ·
+"torch on kar do" · "kal subah 7 baje ka alarm laga do" ·
+"10 minute me paani peene ka reminder laga do" · "back jao" ·
+"home screen kholo" · "maine kal kya bola tha project ke baare me?"
+
+**Privacy:** no ITACHI server or account; keys encrypted in the Android
+Keystore and sent only to their own provider; vision images are never
+stored by ITACHI (sent to Gemini for that one request); memory and
+conversation recall stay in SQLite on the phone. Never store passwords,
+OTPs, or banking details in memory.
+
+**Updates:** Settings → About → Check for updates reads official GitHub
+Releases; install the new Standalone APK **over** the existing app (do
+not uninstall first) to keep keys, memory, and settings. Verify the
+release SHA-256 checksum when published.
 
 Or open the dashboard in your phone browser and "Add to Home screen"
 for the PWA.
@@ -165,7 +270,9 @@ ITACHI updates itself from this repository's
 [Releases](https://github.com/vanshkhandekar/ITACHI/releases):
 Settings → About → **Check for updates** → **Download & install update**.
 Downloads are SHA-256 verified, a rollback backup is kept, and your data,
-keys and settings are never touched. See [UPDATE.md](UPDATE.md).
+keys and settings are never touched. See [UPDATE.md](UPDATE.md). On Android
+Standalone, install the new APK over the existing app to preserve keys,
+SQLite memory, and settings — see [docs/ANDROID.md](docs/ANDROID.md#updates).
 
 ## Architecture
 
@@ -175,10 +282,13 @@ Mini eye popup                 Agents · Memory · Automation
 System tray                    Cybersecurity engine · Updater
 Go companion (PC control) ◄── outbound-only, token auth
 Chat AI: Groq / Gemini / …     Voice: Fish Audio (one API)
+Android Standalone: same UI on-phone, cloud AI (no local LLM),
+  SQLite memory, Android system APIs for phone controls
 ```
 
 Details: [ARCHITECTURE.md](ARCHITECTURE.md) ·
-[docs/](docs/) · [VALIDATION_CHECKLIST.md](VALIDATION_CHECKLIST.md)
+[docs/ANDROID.md](docs/ANDROID.md) · [docs/](docs/) ·
+[VALIDATION_CHECKLIST.md](VALIDATION_CHECKLIST.md)
 
 ## Security
 
@@ -187,6 +297,10 @@ Details: [ARCHITECTURE.md](ARCHITECTURE.md) ·
 - Companion: outbound-only connection, no listening port, no arbitrary shell
 - Pentest: authorized targets only, SSRF/DNS/TLS protections, safe probes
 - Emergency stop by button or voice, full action history
+- Android Standalone: keys encrypted in the Android Keystore, vision
+  images never stored, SQLite memory on-device only, feature-scoped
+  permissions (mic / notifications / overlay / accessibility / DND /
+  write-settings / camera) — see [docs/ANDROID.md](docs/ANDROID.md#privacy)
 
 ## Roadmap
 
@@ -195,6 +309,8 @@ Details: [ARCHITECTURE.md](ARCHITECTURE.md) ·
 - [x] UI customization, eye styles, mini popup, presets
 - [x] In-tool updates from GitHub Releases, data preserved
 - [ ] Physical validation: Arch/KDE laptop mic, wake word, tray, popup
+- [x] Android Standalone 0.5.3: vision, deep phone integration, SQLite memory (documented/built)
+- [ ] Physical validation: Android Standalone 0.5.3 on a real phone (NOT TESTED yet)
 - [x] Windows / macOS / Android one-click packages (runtime validation on real devices pending)
 - [ ] Android PWA notifications
 - [ ] Go companion hardening items
@@ -213,6 +329,19 @@ phrase, and you can fully disable the microphone in settings.
 **Can it do my course/exam for me?** It will navigate, read, summarize and
 practice with you. Graded exams/certifications are yours to take — ITACHI
 prepares you, it does not impersonate you.
+
+**Does Android Standalone run a local AI model?** No — by design there is
+no local LLM. Chat is cloud Groq/Gemini, vision is cloud Gemini, voice is
+cloud Fish Audio (Android voice fallback), all with your own free keys
+added once. Memory, reminders, and phone controls run on the phone.
+
+**Where does my Android data live?** Keys encrypted in the Android
+Keystore; memory/conversation recall in SQLite on the phone only; vision
+images are never stored by ITACHI. Uninstalling removes local data.
+
+**Android troubleshooting?** Install blocks, Self-test failures, mic,
+vision, overlay, DND/brightness, accessibility actions, reminders, and
+torch are covered in [docs/ANDROID.md](docs/ANDROID.md#troubleshooting).
 
 ## License
 

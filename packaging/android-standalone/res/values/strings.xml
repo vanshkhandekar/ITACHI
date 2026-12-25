@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_label">ITACHI phone control</string>
+    <string name="accessibility_service_description">Lets ITACHI press Back, Home and Recents and open Notifications when you ask. ITACHI does not read your screen content.</string>
+</resources>
