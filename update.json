@@ -1,0 +1,8 @@
+{
+  "version": "0.5.1",
+  "notes": "ITACHI 0.5.1",
+  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-Linux-App.tar.gz",
+  "sha256": "a40026313d9734e2c4f99423f19f325a5c3d83366f16a7350235e9e7f467e31c",
+  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-x86_64.AppImage",
+  "appimage_sha256": "4b48d0106b75d57930b80813ee5bbb13b5d07c52cc27e4648377b6b06f98e9d8"
+}
