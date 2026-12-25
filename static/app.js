@@ -71,6 +71,8 @@ function applyUiSettings() {
   set("uiUserName", uiSettings.user_name || "");
   set("uiAddressTerm", uiSettings.address_term || "");
   if ($("uiSoundCues")) $("uiSoundCues").checked = !!uiSettings.sound_cues;
+  if ($("rinneganToggle"))
+    $("rinneganToggle").checked = uiSettings.eye_style === "rinnegan";
   if ($("eyeAnimToggle")) $("eyeAnimToggle").checked = !!uiSettings.main_anim;
   if ($("miniAnimToggle")) $("miniAnimToggle").checked = !!uiSettings.mini_anim;
   // Customization panel controls + live CSS vars
@@ -154,6 +156,90 @@ async function saveUiSetting(key, value) {
       ...(await put("/api/settings/ui", {[key]: value}))};
     applyUiSettings();
   } catch (e) { toast("Setting save failed: " + e.message); }
+}
+// ---------- 0.4.9 voice/text eye-switch commands ----------
+// Mirror of app/eye_commands.py (keep the two in sync). Spoken commands
+// may be English, Hinglish or Devanagari (hi-IN recognizer output);
+// every UI string here stays English.
+const EYE_DEVANAGARI = [["रिनेंगन","rinnegan"],["रिनेगन","rinnegan"],
+  ["रिनेगान","rinnegan"],["रिनेंगान","rinnegan"],["शेयरिंगन","sharingan"],
+  ["शारिंगन","sharingan"],["शरिंगन","sharingan"],["शरिंगान","sharingan"],
+  ["इताची","itachi"],["इटाची","itachi"],["इताचि","itachi"],
+  ["एक्टिवेट","activate"],["ऐक्टिवेट","activate"],["चालू","chalu"],
+  ["शुरू","start"],["बंद","band"],["करो","karo"],["कीजिए","karo"],
+  ["कर","kar"],["लगाओ","lagao"],["लगा","laga"],["दिखाओ","dikhao"],
+  ["बदलो","change"],["बदल","change"],["हटाओ","hatao"],["ऑन","on"],
+  ["ऑफ","off"],["हे","hey"],["आंख","eye"],["आँख","eye"]];
+function parseEyeCommand(text) {
+  let norm = String(text || "").toLowerCase();
+  for (const [dev, roman] of EYE_DEVANAGARI)
+    norm = norm.split(dev).join(" " + roman + " ");
+  norm = norm.replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+  if (!norm) return null;
+  const words = new Set(norm.split(" "));
+  const mentions = [];
+  const pats = {rinnegan: /\b(?:r[ei]+n+[ei]*g[ae]n|regenag|rinnegun|rennegan)\b/g,
+                sharingan: /\b(?:sh[ae]r[ei]n?g[ae]n|shringan|sharingun|charingan)\b/g};
+  for (const [style, pat] of Object.entries(pats))
+    for (const m of norm.matchAll(pat)) mentions.push([m.index, style]);
+  if (!mentions.length) return null;
+  mentions.sort((a, b) => a[0] - b[0]);
+  const named = mentions.map((m) => m[1]);
+  const strong = ["activate","activated","start","started","chalu","chaalu",
+    "on","switch","enable","enabled","lagao","laga","dikhao","change",
+    "badlo","badal","set","use","open","kholo","chalao","chalado"];
+  const deact = ["band","off","deactivate","disable","disabled","hatao",
+    "hata","roko","stop","closed","close"];
+  const question = ["kya","what","kyun","kyu","why","kaise","how","kab",
+    "when","kaun","who","batao","explain","baat","talk","about","discuss"];
+  let hasActivate = strong.some((w) => words.has(w));
+  const hasDeactivate = deact.some((w) => words.has(w));
+  if (question.some((w) => words.has(w)) && !hasActivate && !hasDeactivate)
+    return null;
+  if (!hasActivate && !hasDeactivate &&
+      ["karo","karde","kardo"].some((w) => words.has(w)) && words.size <= 5)
+    hasActivate = true;
+  if (!hasActivate && !hasDeactivate) {
+    if (words.has("itachi") && words.size <= 5) hasActivate = true;
+    else return null;
+  }
+  let target = named[named.length - 1];
+  let action = "activate";
+  if (hasDeactivate && !hasActivate && new Set(named).size === 1) {
+    target = target === "rinnegan" ? "sharingan" : "rinnegan";
+    action = "deactivate";
+  }
+  const label = target === "rinnegan" ? "Rinnegan" : "Sharingan";
+  return {eye_style: target, action,
+          confirmation: label + " activated.",
+          spoken: label + " activate ho gaya."};
+}
+let lastInputWasVoice = false;
+async function handleEyeCommand(text, fromVoice) {
+  const parsed = parseEyeCommand(text);
+  if (!parsed) return false;
+  const patch = {eye_style: parsed.eye_style};
+  // Keep the accent in step only while it is still a stock eye accent,
+  // so a custom accent the user picked is never overwritten.
+  if (["#e01e37", "#a855f7"].includes(uiSettings.accent_color))
+    patch.accent_color = parsed.eye_style === "rinnegan" ? "#a855f7" : "#e01e37";
+  uiSettings = {...uiSettings, ...patch}; applyUiSettings();
+  toast(parsed.confirmation);
+  addMsg(parsed.confirmation, "venom",
+         (fromVoice ? "voice command" : "eye command") + " · eye style");
+  playCue("done");
+  try {
+    uiSettings = {...uiSettings, ...(await put("/api/settings/ui", patch))};
+    applyUiSettings();
+  } catch (e) { toast("Eye switch save failed: " + e.message); }
+  if (fromVoice || ($("speakReplies") && $("speakReplies").checked))
+    speak(parsed.spoken);
+  else setOrb("idle");
+  return true;
+}
+function setEyeStyleToggle(on) {
+  saveUiSetting("eye_style", on ? "rinnegan" : "sharingan");
+  toast(on ? "Rinnegan activated." : "Sharingan activated.");
 }
 function uploadWallpaper(input) {
   const f = input.files && input.files[0]; if (!f) return;
@@ -489,6 +575,10 @@ async function sendChat(streaming) {
   const text = val("chatInput"); if (!text) return;
   $("chatInput").value = "";
   addMsg(text, "user");
+  // 0.4.9: eye-switch command (typed or spoken) runs locally and
+  // instantly — no provider round-trip, works without any API key.
+  const fromVoice = lastInputWasVoice; lastInputWasVoice = false;
+  if (await handleEyeCommand(text, fromVoice)) return;
   setOrb("thinking");
   try {
     const routed = await post("/api/orchestrate", {message: text});
@@ -619,6 +709,7 @@ function onSpeechEnd() {
 }
 function startFollowupListen(secs) {
   const rec = makeRecognition(false, (text) => {
+    lastInputWasVoice = true;
     showPage("chat"); $("chatInput").value = text; sendChat();
   });
   if (!rec) return;
@@ -699,6 +790,7 @@ function toggleMic() {
   stopSpeaking();  // barge-in: speaking stops when user starts talking
   recognition = makeRecognition(false, (text) => {
     $("voiceTranscript").textContent = "You said: " + text;
+    lastInputWasVoice = true;
     showPage("chat"); $("chatInput").value = text; sendChat();
   });
   if (!recognition) return;
@@ -716,12 +808,18 @@ function toggleWake() {
   }
   recognition = makeRecognition(true, (text) => {
     $("voiceTranscript").textContent = "Heard: " + text;
-    const m = text.toLowerCase().match(/hey (?:itachi|venom)[,. ]*(.*)/);
+    const m = text.toLowerCase().match(/(?:hey )?(?:itachi|venom)[,. ]+(.*)/);
     if (m) {
       stopSpeaking();
       const cmd = (m[1] || "").trim();
-      if (cmd) { showPage("chat"); $("chatInput").value = cmd; sendChat(); }
+      if (cmd) { lastInputWasVoice = true;
+        showPage("chat"); $("chatInput").value = cmd; sendChat(); }
       else { setOrb("listening", "Yes? Please speak…"); speak("Yes, boliye."); }
+    } else if (parseEyeCommand(text)) {
+      // Wake mode is already opt-in listening: a bare eye command
+      // ("Rinnegan chalu kar") switches without the wake name.
+      stopSpeaking(); lastInputWasVoice = true;
+      showPage("chat"); $("chatInput").value = text; sendChat();
     }
   });
   if (!recognition) { wakeOn = false; setWakeButtons(); return; }

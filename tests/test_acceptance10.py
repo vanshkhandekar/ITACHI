@@ -413,7 +413,7 @@ def test_08_voice_hindi_english_wiring_and_fish_construction(monkeypatch):
     # interrupt, wake-word phrase, mic analyser (level/VAD-adjacent).
     js = (ROOT / "static" / "app.js").read_text(encoding="utf-8")
     for needle in ("SpeechRecognition", "speechSynthesis",
-                   "stopSpeaking();  // barge-in", "hey (?:itachi|venom)",
+                   "stopSpeaking();  // barge-in", "(?:hey )?(?:itachi|venom)",
                    "getUserMedia", "AnalyserNode", "hi-IN"):
         assert needle in js, f"voice wiring missing: {needle}"
     print("[T8 code] browser STT/TTS/barge-in/wake-phrase/mic-analyser "

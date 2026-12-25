@@ -571,6 +571,15 @@ async function sendChat() {
   if (!text && !t.attachments.length) return;
   if (busyTabs.has(t.id)) return toast("This tab is already working — Stop it or use another tab (background tabs keep running)");
   input.value = ""; t.input = ""; autoGrow(input); renderTabs();
+  // 0.4.9: eye-switch command (typed or spoken) — local + instant,
+  // no provider needed. Parser/handler live in app.js.
+  if (text && !t.attachments.length && typeof parseEyeCommand === "function"
+      && parseEyeCommand(text)) {
+    addMsg(text, "user");
+    const fromVoice = lastInputWasVoice; lastInputWasVoice = false;
+    await handleEyeCommand(text, fromVoice);
+    return;
+  }
   await dispatchSend(t, text || "Analyze the attached file(s).");
 }
 async function dispatchSend(t, rawText, isResend) {

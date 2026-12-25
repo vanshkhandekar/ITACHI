@@ -28,7 +28,8 @@ from . import (__version__, agents as agent_mod, automation, browser_agent,
                orchestration, permissions, personal, planner, presets,
                pentest, providers, reports, resources, skills,
                supabase_adapter,
-               tools, vision, voice, voice_cloud, backend040, features045)
+               tools, vision, voice, voice_cloud, backend040, features045,
+               eye_commands)
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -2306,6 +2307,21 @@ def put_ui_settings(body: dict):
 def reset_ui_settings():
     """Reset all UI settings to defaults; returns the full settings."""
     return features045.reset_ui_settings()
+
+
+@app.post("/api/voice/eye-command")
+def voice_eye_command(body: dict):
+    """0.4.9: spoken/typed eye switch — "Itachi activate Rinnegan",
+    "Rinnegan chalu kar", "activate Sharingan" (English/Hinglish/
+    Devanagari transcript). On a match the eye_style setting is
+    persisted (main window + mini popup both read it); no match is a
+    normal chat message, nothing changes."""
+    parsed = eye_commands.parse_eye_command(str(body.get("text") or ""))
+    if not parsed:
+        return {"matched": False}
+    settings = features045.put_ui_settings(
+        {"eye_style": parsed["eye_style"]})
+    return {"matched": True, **parsed, "settings": settings}
 
 
 @app.get("/api/usage/daily")

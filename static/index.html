@@ -19,7 +19,7 @@
   <button id="sidebarToggle" class="tb-btn" aria-expanded="true" aria-controls="sidebar" title="Collapse sidebar (Ctrl+B)">&#9776; <span class="nav-label">Collapse</span></button>
   <div id="brand">
     <svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><circle cx="24.0" cy="24.0" r="19.200000000000003" fill="#050103"/><circle cx="24.0" cy="24.0" r="18.14" fill="#d9041d"/><circle cx="24.0" cy="24.0" r="10.94" fill="none" stroke="#050103" stroke-width="1.00"/><g fill="#050103"><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(-90 24.0 24.0)"/><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(30 24.0 24.0)"/><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(150 24.0 24.0)"/></g><circle cx="24.0" cy="24.0" r="3.55" fill="#050103"/></svg>
-    <div><h1>ITACHI <span class="ver-tag" title="Signature UI refinement">0.4.8</span></h1><div class="tag">Your Intelligence. Your Control.<br>No Limits.</div><div class="tag creator-brand" style="margin-top:8px;font-size:17px;font-weight:800;letter-spacing:.03em;line-height:1.3;color:#ffd7db;text-transform:uppercase">ITACHI — Created by Cyber Franky</div></div>
+    <div><h1>ITACHI <span class="ver-tag" title="Signature UI refinement">0.4.9</span></h1><div class="tag">Your Intelligence. Your Control.<br>No Limits.</div><div class="tag creator-brand" style="margin-top:8px;font-size:17px;font-weight:800;letter-spacing:.03em;line-height:1.3;color:#ffd7db;text-transform:uppercase">ITACHI — Created by Cyber Franky</div></div>
   </div>
   <nav id="tabs" aria-label="Primary">
       <button data-page="dashboard" class="active" onclick="showPage('dashboard')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span class="nav-label">Main Dashboard</span></button>
@@ -808,7 +808,7 @@
     Auth token, bind host and Supabase are env-configured — see README. Default bind is
     127.0.0.1; set VENOM_AUTH_TOKEN before any LAN exposure.</p>
   </div>
-  <div class="card"><h3>Controls — eye, theme, voice (0.4.8)</h3>
+  <div class="card"><h3>Controls — eye, theme, voice (0.4.9)</h3>
     <p class="muted">Saved in the backend — the main window and mini popup both
     read these same settings (fixing the old separate-browser-profile bug).</p>
     <div class="row">
@@ -818,7 +818,11 @@
         <option value="gold">Gold accent</option><option value="cyan">Cyan accent</option></select></div>
       <div><label>Eye style</label><select id="uiEyeStyle" onchange="saveUiSetting('eye_style',this.value)">
         <option value="sharingan">Sharingan (default)</option>
-        <option value="rinnegan">Rinnegan</option></select></div>
+        <option value="rinnegan">Rinnegan</option></select>
+        <label class="checkline"><input type="checkbox" id="rinneganToggle"
+          onchange="setEyeStyleToggle(this.checked)"> Rinnegan eye</label>
+        <p class="muted" style="margin:4px 0 0">Voice: say “Itachi, activate Rinnegan”
+        or “activate Sharingan” — typing it in chat works too.</p></div>
       <div><label>Motion</label><select id="uiMotion" onchange="saveUiSetting('motion_level',this.value)">
         <option value="full">Full</option><option value="less">Less</option>
         <option value="off">Off</option></select></div>

@@ -815,4 +815,4 @@ def test_pwa_manifest_and_shell():
     assert 'name="viewport"' in html and "Fish Audio" in html
     assert client.get("/static/test-page.html").status_code == 200
     assert client.get("/api/browser/status").json()["running"] is False
-    assert client.get("/api/health").json()["version"] == "0.4.8"
+    assert client.get("/api/health").json()["version"] == "0.4.9"
