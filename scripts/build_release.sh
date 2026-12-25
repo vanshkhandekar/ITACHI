@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ITACHI release builder: tar.gz + .deb + AppImage + Windows Setup.exe
-# Usage: scripts/build_release.sh [VERSION]   (default 0.4.4)
+# Usage: scripts/build_release.sh [VERSION]   (default 0.4.5)
 set -u
-V="${1:-0.4.4}"
+V="${1:-0.4.5}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STAGE="/tmp/itachi-stage/ITACHI-$V-Linux-App"
 REL="$ROOT/release"
@@ -82,7 +82,7 @@ if [ -x "$AIT" ]; then
 else echo "AppImage SKIP: appimagetool download fail"; fi
 echo "== Windows Setup.exe =="
 NSI=/tmp/itachi-$V.nsi
-sed -e "s/0\.4\.3/$V/g" -e "s|/tmp/itachi-stage/ITACHI-$V-Linux-App|/tmp/itachi-stage/ITACHI-$V-Linux-App|" \
+sed -e "s/0\.[0-9]*\.[0-9]*/$V/g" -e "s|/tmp/itachi-stage/ITACHI-$V-Linux-App|/tmp/itachi-stage/ITACHI-$V-Linux-App|" \
   packaging/desktop/itachi-setup.nsi > "$NSI"
 if command -v makensis >/dev/null; then
   makensis "$NSI" >/tmp/nsis-build.log 2>&1 && echo "exe OK" || { echo "exe FAIL"; tail -5 /tmp/nsis-build.log; }

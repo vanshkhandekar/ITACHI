@@ -392,3 +392,32 @@ Labels: REAL / AUTOMATED / MOCKED / PARTIAL / NOT TESTED — never merged.
   (screenshots/pentest-desktop.png, pentest-mobile.png).
 - NOT TESTED: real internet target, authenticated/IDOR cross-account,
   physical laptop/Windows/Android. Automated != real-world pentest.
+
+## 0.4.5 Research + Customization + Performance (2026-12-25)
+Labels: AUTOMATED / VM Chromium / MOCKED / NOT TESTED — never merged.
+- AUTOMATED: full pytest **190 passed, 2 skipped** (75s), incl. new
+  tests/test_045.py (10 tests: UI settings roundtrip/validation/clamps,
+  customization fields + reset-default equality, daily cap 429 on
+  chat+stream, backup rotation keeps 7, hash-chain verify + tamper
+  detection, chat import JSON/text/injection-flag/oversize, mini
+  endpoints, controls/customize markers, version 0.4.5 everywhere).
+- VM Chromium (Playwright, zero console errors desktop+mobile):
+  dashboard/settings-controls/settings-customize/cyan-preset/gold/
+  speaking-preview/voice-speaking/pentest/mini/mobile screenshots
+  (screenshots/*-045.png); eye rotation frame-diff YAVG 2.56 (rotating),
+  mini diff on 5.19 / off 0.0 (static when toggle off, backend-polled);
+  preset cyan accent persisted #22d3ee, default preset restored crimson;
+  hotkeys Ctrl+Alt+H/Space verified; demo video release/demo-045.mp4
+  83.3s playable.
+- MOCKED voice: Fish profile + /api/voice/tts intercepted with WAV —
+  speak() → speaking state → real audio ended → idle; speak-replies OFF
+  → zero TTS calls from dashboard talkOrType. Real Fish/mic/speaker on
+  physical laptop NOT TESTED.
+- FPS (VM headless software rendering, raw rAF cap ~16-36 varying):
+  idle moon 17, active moon 17, idle plain 23, mini ~51. After perf pass
+  (visible-canvas only, tick sprites, gradient cache, adaptive FPS,
+  backdrop-blur ration, bg DPR cap 1) idle moon rose 9 → 17 in same VM.
+  Physical Arch/KDE laptop FPS NOT TESTED.
+- NOT TESTED: physical laptop install double-click/eye/voice/mini
+  always-on-top, Windows Setup.exe install, Android PWA/mic, KDE global
+  hotkey binding, launcher popup geometry on real display.

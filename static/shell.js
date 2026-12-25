@@ -689,7 +689,9 @@ async function dispatchSend(t, rawText, isResend) {
     t.attachments = t.attachments.filter((a) => a.status === "reattach");
     renderTabs(); updateStopButton(); saveTabs();
     if (t.id === tabsState.activeId) { renderMessages(); renderAttachments(); }
-    setOrb("idle");
+    // 0.4.5: don't stomp speaking state; speak() ends via onSpeechEnd.
+    if (!($("speakReplies") && $("speakReplies").checked
+          && assistant.text && !assistant.error)) setOrb("idle");
   }
 }
 function finishSend(t, assistant, isError) {

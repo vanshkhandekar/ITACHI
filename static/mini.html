@@ -24,6 +24,9 @@
              border: 1px solid #5c1220; border-radius: 8px;
              padding: 7px 16px; font-size: 13px; cursor: pointer; }
   #quitBtn:hover { background: #2c0d16; color: #ffb3ba; }
+  body[data-theme="oled"] { background: #000; }
+  body[data-theme="dim"] { color: #cfc4c7; }
+  body[data-theme="high-contrast"] p { color: #f3e2e6; }
 </style>
 </head>
 <body>
@@ -102,22 +105,55 @@ function draw(angle, t) {
   ctx.beginPath(); ctx.arc(C - irisR * .055, C - irisR * .07, irisR * .018, 0, 7);
   ctx.fillStyle = "rgba(255,255,255,.5)"; ctx.fill();
 }
-// Popup eye animation: separate toggle (Settings), default ON,
-// persisted as itachi_mini_anim. Off = static mini eye.
+// Popup eye animation: separate toggle (Settings), default ON.
+// 0.4.5: backend-served settings (mini runs in a different browser
+// profile, so localStorage from the main window never reached here).
+// Poll /api/settings/ui; localStorage only as offline fallback.
 let miniAnimOn = true;
 try { miniAnimOn = localStorage.getItem("itachi_mini_anim") !== "off"; }
 catch (e) { miniAnimOn = true; }
 addEventListener("storage", (e) => {
   if (e.key === "itachi_mini_anim") miniAnimOn = e.newValue !== "off";
 });
-let angle = 0, animT = 0, last = performance.now();
+async function pollUiSettings() {
+  try {
+    const token = sessionStorage.getItem("venom_token") || "";
+    const r = await fetch("/api/settings/ui", {headers:
+      token ? {Authorization: "Bearer " + token} : {}});
+    if (r.ok) {
+      const ui = await r.json();
+      miniAnimOn = ui.mini_anim !== false && ui.motion_level !== "off";
+      animSpeed = (ui.anim_speed || 1) * (ui.lite_mode ? .6 : 1);
+      document.body.dataset.theme = ui.theme || "crimson";
+      const scale = {small: .82, medium: 1, large: 1.22}[ui.popup_size] || 1;
+      document.body.style.zoom = scale;
+      startLoop();
+    }
+  } catch (e) { /* backend momentarily down: keep last known state */ }
+}
+pollUiSettings();
+setInterval(pollUiSettings, 3000);
+let angle = 0, animT = 0, last = performance.now(), rafId = null;
+let animSpeed = 1, fpsEma = 60;
+window.__miniFps = 0;
 function loop(now) {
-  requestAnimationFrame(loop);
-  const dt = Math.min(.05, (now - last) / 1000 || .016); last = now;
-  if (miniAnimOn) { angle += .8 * dt; animT += dt; }  // ~0.8 rad/s
+  rafId = null;
+  if (!miniAnimOn || document.hidden) { draw(angle, animT); return; }
+  rafId = requestAnimationFrame(loop);
+  const rawDt = (now - last) / 1000 || .016;
+  const dt = Math.min(.05, rawDt); last = now;
+  if (rawDt > 0) fpsEma = fpsEma * .92 + (1 / Math.max(rawDt, .001)) * .08;
+  window.__miniFps = Math.round(Math.min(fpsEma, 65));
+  angle += .8 * animSpeed * dt; animT += dt;
   draw(angle, animT);
 }
-requestAnimationFrame(loop);
+function startLoop() {
+  if (rafId === null && miniAnimOn && !document.hidden) {
+    last = performance.now(); rafId = requestAnimationFrame(loop);
+  } else if (!miniAnimOn) draw(angle, animT);  // static: draw once, no rAF
+}
+document.addEventListener("visibilitychange", startLoop);
+startLoop();
 
 async function act(path) {
   const token = sessionStorage.getItem("venom_token") || "";

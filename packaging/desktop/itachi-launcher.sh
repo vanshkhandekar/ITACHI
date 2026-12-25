@@ -97,9 +97,31 @@ while true; do
   fi
   [ "${ITACHI_NO_MINI:-0}" = "1" ] && break
   rm -f "$DATA_DIR/mini_reopen.flag" "$DATA_DIR/mini_quitall.flag"
+  # Popup size/position from Settings (backend UI settings); fallback
+  # bottom-right 200x250. Screen size via xrandr when available.
+  MINI_GEOM="$(curl -fs -m 2 "$URL/api/settings/ui" 2>/dev/null | python3 -c '
+import json,sys
+try: ui=json.load(sys.stdin)
+except Exception: ui={}
+size={"small":(170,220),"medium":(200,250),"large":(260,320)}.get(ui.get("popup_size"),(200,250))
+pos=ui.get("popup_position","bottom-right")
+print(size[0],size[1],pos)' 2>/dev/null || echo "200 250 bottom-right")"
+  read -r MINI_W MINI_H MINI_POS <<< "$MINI_GEOM"
+  SCREEN_W=1920; SCREEN_H=1080
+  if command -v xrandr >/dev/null 2>&1; then
+    DIM="$(xrandr 2>/dev/null | awk '/\*/{print $1; exit}')"
+    [ -n "$DIM" ] && SCREEN_W="${DIM%x*}" && SCREEN_H="${DIM#*x}"
+  fi
+  case "$MINI_POS" in
+    bottom-left) MINI_X=20; MINI_Y=$((SCREEN_H-MINI_H-60));;
+    top-right) MINI_X=$((SCREEN_W-MINI_W-20)); MINI_Y=40;;
+    top-left) MINI_X=20; MINI_Y=40;;
+    center) MINI_X=$(((SCREEN_W-MINI_W)/2)); MINI_Y=$(((SCREEN_H-MINI_H)/2));;
+    *) MINI_X=$((SCREEN_W-MINI_W-20)); MINI_Y=$((SCREEN_H-MINI_H-60));;
+  esac
   "$BROWSER" --app="$URL/mini" --class=ITACHI-mini \
     --user-data-dir="$APP_HOME/browser-profile-mini" \
-    --window-size=200,250 --window-position=1700,740 \
+    --window-size="$MINI_W,$MINI_H" --window-position="$MINI_X,$MINI_Y" \
     --no-first-run --disable-extensions >/dev/null 2>&1
   if [ -f "$DATA_DIR/mini_quitall.flag" ]; then
     rm -f "$DATA_DIR/mini_quitall.flag"

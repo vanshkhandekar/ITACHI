@@ -28,7 +28,7 @@ from . import (__version__, agents as agent_mod, automation, browser_agent,
                orchestration, permissions, personal, planner, presets,
                pentest, providers, reports, resources, skills,
                supabase_adapter,
-               tools, vision, voice, voice_cloud, backend040)
+               tools, vision, voice, voice_cloud, backend040, features045)
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -38,6 +38,8 @@ async def lifespan(_app: FastAPI):
     # Fail closed: non-loopback bind without a token refuses startup.
     config.validate_bind_safety()
     db.init_db()
+    features045.daily_backup_on_startup()  # 0.4.5: daily backup, keep 7
+    features045.append_audit("startup", f"ITACHI v{__version__}")
     pentest.recover_interrupted_scans()
     cyber.ensure_agents()      # Step 3b: 13 cyber specialist agents
     skills.ensure_builtins()   # Step 3b: builtin skills (disabled)
@@ -600,6 +602,15 @@ async def chat(body: ChatIn):
                 "emergency_stop": result}
     agent = db.row("SELECT * FROM agents WHERE id=?", (body.agent_id,)) \
         or db.row("SELECT * FROM agents WHERE id='main'")
+    cap = features045.check_daily_cap()  # 0.4.5: enforced daily AI cap
+    if cap["capped"]:
+        features045.append_audit("daily_cap_block", str(cap))
+        return JSONResponse(
+            {"ok": False, "daily_cap": cap,
+             "error": f"Daily AI cap reached ({cap['used_today']}/"
+                      f"{cap['daily_ai_cap']} requests today). Cap Settings "
+                      "me badha sakte ho ya kal try karo — tool commands "
+                      "abhi bhi chalte hain."}, status_code=429)
     try:
         out = await gateway.chat(agent, _chat_messages(body, agent),
                                  context_block=personal.context_block(),
@@ -631,6 +642,13 @@ async def chat(body: ChatIn):
 
 @app.post("/api/chat/stream")
 async def chat_stream(body: ChatIn):
+    cap = features045.check_daily_cap()
+    if cap["capped"]:
+        return JSONResponse(
+            {"ok": False, "daily_cap": cap,
+             "error": f"Daily AI cap reached ({cap['used_today']}/"
+                      f"{cap['daily_ai_cap']} requests today)."},
+            status_code=429)
     agent = db.row("SELECT * FROM agents WHERE id=?", (body.agent_id,)) \
         or db.row("SELECT * FROM agents WHERE id='main'")
     resolved = gateway.resolve_chain(agent)
@@ -2181,6 +2199,63 @@ def skills_from_run(body: dict):
 
 
 app.include_router(backend040.router)
+
+# ---------------------------------------------------------------- 0.4.5 bundle
+# Backend-served UI settings: main window + mini popup use different
+# browser profiles, so localStorage toggles never reached the mini.
+# DB-backed settings fix that; mini polls this endpoint.
+@app.get("/api/settings/ui")
+def get_ui_settings():
+    return features045.get_ui_settings()
+
+
+@app.put("/api/settings/ui")
+def put_ui_settings(body: dict):
+    try:
+        return features045.put_ui_settings(body)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/usage/daily")
+def daily_usage():
+    return features045.daily_ai_usage()
+
+
+@app.post("/api/backup/now")
+def backup_now():
+    return features045.create_backup()
+
+
+@app.get("/api/history/verify")
+def history_verify():
+    return features045.verify_audit()
+
+
+@app.get("/api/history")
+def history_list(limit: int = 100):
+    features045._ensure_audit_table()
+    return {"entries": db.rows(
+        "SELECT id,ts,event,detail,hash FROM audit_history "
+        "ORDER BY id DESC LIMIT ?", (min(max(limit, 1), 500),)),
+        "verify": features045.verify_audit()}
+
+
+@app.post("/api/import/chat")
+async def import_chat(file: UploadFile = File(...)):
+    raw = await file.read(features045.IMPORT_MAX_BYTES + 1)
+    if len(raw) > features045.IMPORT_MAX_BYTES:
+        raise HTTPException(
+            413, f"Import file too large (max "
+                 f"{features045.IMPORT_MAX_BYTES // 1000} KB)")
+    try:
+        return features045.import_chat(
+            raw.decode("utf-8", "replace"),
+            source_name=(file.filename or "chat-import")[:60])
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 
 # ---------------------------------------------------------------- mini popup
 # Small always-on-top helper window (packaging/launcher opens /mini when

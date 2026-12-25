@@ -265,3 +265,52 @@ still NOT TESTED — physical validation next. Feature freeze after this.
   baad — aadha/failed install agli baar khud resume hota hai, clear error message.
 - AppImage har run par app files sync karta hai (data/venv/keys preserve), taaki naya
   AppImage purane failed install ko khud theek kar de.
+
+## 0.4.4 Bugfix (2026-12-25, physical-test findings)
+- Desktop icon double-click install (chmod once, phir icon se launch),
+  mini Sharingan popup on close, rotating eye + separate main/popup
+  animation toggles, Fish voice auto-speak for replies.
+
+## 0.4.5 Research bundle (2026-12-25)
+Reference research (`RESEARCH_REFERENCE_045.md`, ideas only — no copied
+code/assets) + our audit (`AUDIT_OURS_045.md`) → gap matrix
+`GAP_MATRIX_045.md`. Approved black/crimson Sharingan UI/eye unchanged.
+- **Backend-served UI settings** `GET/PUT /api/settings/ui` (DB): main/mini
+  eye animation (separate), theme (crimson default/OLED/dim/high-contrast/
+  gold/cyan accent, CSS vars), font scale, motion level (full/less/off),
+  sound cues, recognition language (hi-IN/en-IN/en-US), follow-up seconds,
+  address term/user name, daily AI cap. Mini popup polls it — fixes the
+  cross-browser-profile toggle bug.
+- **Controls preview** in Settings: eye-state preview buttons
+  (idle/listening/thinking/speaking) + sound-cue preview. Sound cues are
+  original WebAudio synth (listen/done/error), toggleable.
+- **Hotkeys** (app window focused): Ctrl+Alt+V talk, Ctrl+Alt+Space type,
+  Ctrl+Alt+H dashboard, Ctrl+Alt+X stop speaking, Ctrl+Alt+End emergency,
+  Y/N approve/deny when an approval is pending. Global hotkey = KDE
+  Shortcuts binding for the `itachi` command (documented in Settings).
+- **Auto-speak consistency**: speak-replies respected on dashboard/Deep
+  Focus/tool replies too; speaking state ends on real playback end
+  (no 1.6s timer). **Follow-up window**: after TTS ends, re-listen for
+  `followup_seconds` (0 = off, default).
+- **Daily AI cap enforced** (default 200/day, 0 = unlimited): honest 429
+  on chat/stream when reached; `GET /api/usage/daily`.
+- **Daily DB backup** on startup, rotation keeps 7, `POST /api/backup/now`.
+- **Hash-chained audit history** (append-only), `GET /api/history/verify`.
+- **Chat import** `POST /api/import/chat`: JSON/text file → memory entries
+  (1 MB cap), saved as assumed/untrusted, injection-looking entries flagged.
+- Version drift fixed: app/UI/build all report 0.4.5.
+- Demo video: `release/demo-045.mp4`. Screenshots: `screenshots/*-045.png`.
+- NOT TESTED: physical Arch/KDE laptop retest (install double-click, real
+  mic/speaker Fish speak, mini always-on-top), Windows, Android.
+- **Full customization panel** (live preview, backend-persisted): accent
+  color picker, glow intensity, eye size/speed, background style
+  (moon/grid/plain) + intensity, panel transparency/blur, font size,
+  sidebar width/collapsed, popup size/position (launcher reads backend
+  settings for mini window geometry), layout density, Lite mode, quiet
+  hours, opening briefing. Presets: Default ITACHI / OLED Stealth /
+  Gold Focus / Cyan Cyber / Minimal-Less Motion + Reset to Default.
+- **Performance** (world research `RESEARCH_WORLD_045.md`; Roamies AGPL +
+  ULTRON CC BY-NC = ideas only, nothing copied): tick-ring sprites +
+  gradient cache, draw only visible canvas, mini stops rAF when animation
+  off, adaptive FPS (idle 30 / active 60), backdrop-filter rationed via
+  panel-blur/Lite mode. Mic/speaker test, clipboard paste/copy actions.

@@ -400,3 +400,64 @@ table tbody tr:hover,table tr:hover{background:rgba(224,30,55,.05)}
   nav#tabs button:hover,button:hover{transform:none}
   .hud-dock button:hover{transform:none}
 }
+
+/* ================= 0.4.5 themes + motion (CSS vars only) =================
+   Default crimson = approved black/crimson identity, unchanged.
+   Themes only re-point accent/surface variables; eye artwork untouched. */
+body[data-theme="oled"]{--ink:#000;--charcoal:#000;--charcoal2:#050505;
+  --glass:linear-gradient(180deg,rgba(8,8,8,.96),rgba(0,0,0,.97));
+  --glass-soft:linear-gradient(180deg,rgba(6,6,6,.94),rgba(0,0,0,.96))}
+body[data-theme="dim"]{--text:#cfc4c7;--muted-strong:#a89399;--faint-strong:#8a757c;
+  --glass:linear-gradient(180deg,rgba(20,14,17,.94),rgba(11,7,9,.95))}
+body[data-theme="dim"] #bgVeil{background:rgba(0,0,0,.55)}
+body[data-theme="high-contrast"]{--text:#fff;--muted-strong:#f3e2e6;--faint-strong:#e8ccd2;
+  --line:rgba(255,90,110,.75);--line-soft:rgba(255,90,110,.45)}
+body[data-theme="high-contrast"] .card,body[data-theme="high-contrast"] .hud-panel{
+  background:#0a0507;border-width:2px}
+body[data-theme="gold"]{--brand:#d4a017;--brand2:#f0c040;--brand-dim:rgba(212,160,23,.16);
+  --line:rgba(212,160,23,.35);--line-soft:rgba(212,160,23,.18);--focus-ring:#f0c040}
+body[data-theme="cyan"]{--brand:#0e9db8;--brand2:#22d3ee;--brand-dim:rgba(34,211,238,.14);
+  --line:rgba(34,211,238,.32);--line-soft:rgba(34,211,238,.16);--focus-ring:#67e8f9}
+/* motion_level: less = no HUD sweep/scan, slow core ring; off = still */
+body.motion-less .hud-frame::before,body.motion-less .hud-frame::after,
+body.motion-off .hud-frame::before,body.motion-off .hud-frame::after{animation:none}
+body.motion-less .core-ring{animation-duration:12s}
+body.motion-off .core-ring,body.motion-off .dot{animation:none}
+body.motion-off *{transition:none!important}
+
+/* ===== 0.4.5 customization vars (live preview) + perf rationing =====
+   Defaults reproduce the approved crimson look. backdrop-filter only on
+   topbar/sidebar/cards via --panel-blur (0 in Lite mode); long lists use
+   content-visibility to skip off-screen rendering. */
+:root{--glow:1;--panel-alpha:.92;--panel-blur:8px;--sidebar-w:248px;
+  --accent-rgb:224,30,55}
+.card,.hud-panel{
+  background:linear-gradient(180deg,
+    rgba(26,17,21,var(--panel-alpha)),rgba(13,8,10,var(--panel-alpha)));
+  backdrop-filter:blur(var(--panel-blur)) saturate(1.12)}
+body.lite .card,body.lite .hud-panel,body.lite #sidebar,body.lite #topbar{
+  backdrop-filter:none}
+#orbCanvas,#focusCanvas,#voiceCanvas{
+  filter:drop-shadow(0 0 calc(26px * var(--glow)) rgba(var(--accent-rgb),.45))}
+@media(min-width:901px){
+  body:not(.sidebar-collapsed) #sidebar{width:var(--sidebar-w)}}
+body.density-compact .card{padding:10px 12px;margin:8px 0}
+body.density-compact button{padding:6px 10px}
+body.density-compact label{margin:6px 0 3px}
+body[data-bgstyle="grid"] #liveBg,body[data-bgstyle="plain"] #liveBg{display:none}
+body[data-bgstyle="grid"]{
+  background:
+    linear-gradient(rgba(var(--accent-rgb),.07) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(var(--accent-rgb),.07) 1px,transparent 1px),
+    #070405;background-size:36px 36px}
+body[data-bgstyle="plain"]{background:#070405}
+body[data-theme="oled"][data-bgstyle="plain"]{background:#000}
+input[type="range"]{accent-color:var(--brand);padding:0}
+input[type="color"]{height:42px;padding:4px;cursor:pointer}
+#memoryList,#historyList,.report-list{content-visibility:auto;
+  contain-intrinsic-size:auto 400px}
+
+/* backdrop-filter ration: HUD frame + sidebar/topbar no blur by default
+   (software-rendering/slow-GPU cost); panel blur is user slider opt-in */
+.hud-frame{backdrop-filter:none}
+#sidebar,#topbar{backdrop-filter:none}

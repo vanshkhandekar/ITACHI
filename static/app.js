@@ -29,6 +29,271 @@ function toast(msg) {
   const t = $("toast"); t.textContent = msg; t.classList.add("show");
   setTimeout(() => t.classList.remove("show"), 3400);
 }
+// ---------- 0.4.5 backend-served UI settings + sound cues ----------
+// Main + mini use different browser profiles; DB settings are the one
+// source both read (mini polls). localStorage stays only as fallback.
+const UI_DEFAULTS = {main_anim: true, mini_anim: true, theme: "crimson",
+  font_scale: 1, motion_level: "full", sound_cues: true,
+  recognition_lang: "hi-IN", followup_seconds: 0, address_term: "",
+  user_name: "", daily_ai_cap: 200, anim_speed: 1, eye_size: 1,
+  popup_size: "medium", popup_position: "bottom-right",
+  density: "comfortable", bg_style: "moon", bg_intensity: "normal",
+  accent_color: "#e01e37", glow_intensity: 1, panel_opacity: .92,
+  panel_blur: 0, sidebar_width: 248, sidebar_collapsed: false,
+  quiet_hours_enabled: false, quiet_start: "22:00", quiet_end: "07:00",
+  lite_mode: false, briefing_enabled: true};
+let uiSettings = {...UI_DEFAULTS};
+function hexToRgb(hex) {
+  const n = parseInt((hex || "#e01e37").slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function inQuietHours() {
+  if (!uiSettings.quiet_hours_enabled) return false;
+  const now = new Date(), cur = now.getHours() * 60 + now.getMinutes();
+  const [sh, sm] = (uiSettings.quiet_start || "22:00").split(":").map(Number);
+  const [eh, em] = (uiSettings.quiet_end || "07:00").split(":").map(Number);
+  const start = sh * 60 + sm, end = eh * 60 + em;
+  return start <= end ? (cur >= start && cur < end)
+                      : (cur >= start || cur < end);
+}
+function applyUiSettings() {
+  document.body.dataset.theme = uiSettings.theme || "crimson";
+  document.body.classList.toggle("motion-less", uiSettings.motion_level === "less");
+  document.body.classList.toggle("motion-off", uiSettings.motion_level === "off");
+  document.documentElement.style.fontSize =
+    Math.round(16 * (uiSettings.font_scale || 1)) + "px";
+  const set = (id, v) => { if ($(id)) $(id).value = v; };
+  set("uiTheme", uiSettings.theme); set("uiMotion", uiSettings.motion_level);
+  set("uiFontScale", String(uiSettings.font_scale));
+  set("uiRecLang", uiSettings.recognition_lang);
+  set("uiFollowup", uiSettings.followup_seconds);
+  set("uiDailyCap", uiSettings.daily_ai_cap);
+  set("uiUserName", uiSettings.user_name || "");
+  set("uiAddressTerm", uiSettings.address_term || "");
+  if ($("uiSoundCues")) $("uiSoundCues").checked = !!uiSettings.sound_cues;
+  if ($("eyeAnimToggle")) $("eyeAnimToggle").checked = !!uiSettings.main_anim;
+  if ($("miniAnimToggle")) $("miniAnimToggle").checked = !!uiSettings.mini_anim;
+  // Customization panel controls + live CSS vars
+  set("uiAccent", uiSettings.accent_color); set("uiGlow", uiSettings.glow_intensity);
+  set("uiEyeSize", uiSettings.eye_size); set("uiAnimSpeed", uiSettings.anim_speed);
+  set("uiBgStyle", uiSettings.bg_style); set("uiBgIntensity", uiSettings.bg_intensity);
+  set("uiPanelOpacity", uiSettings.panel_opacity);
+  set("uiPanelBlur", uiSettings.panel_blur); set("uiDensity", uiSettings.density);
+  set("uiSidebarWidth", uiSettings.sidebar_width);
+  set("uiPopupSize", uiSettings.popup_size);
+  set("uiPopupPosition", uiSettings.popup_position);
+  set("uiQuietStart", uiSettings.quiet_start); set("uiQuietEnd", uiSettings.quiet_end);
+  const chk = (id, v) => { if ($(id)) $(id).checked = !!v; };
+  chk("uiSidebarCollapsed", uiSettings.sidebar_collapsed);
+  chk("uiLiteMode", uiSettings.lite_mode);
+  chk("uiBriefing", uiSettings.briefing_enabled);
+  chk("uiQuietEnabled", uiSettings.quiet_hours_enabled);
+  const lbl = (id, v) => { if ($(id)) $(id).textContent = v; };
+  lbl("uiGlowVal", uiSettings.glow_intensity + "x");
+  lbl("uiEyeSizeVal", uiSettings.eye_size + "x");
+  lbl("uiAnimSpeedVal", uiSettings.anim_speed + "x");
+  lbl("uiPanelOpacityVal", Math.round(uiSettings.panel_opacity * 100) + "%");
+  lbl("uiPanelBlurVal", uiSettings.panel_blur + "px");
+  lbl("uiSidebarWidthVal", uiSettings.sidebar_width + "px");
+  const [r, g, b] = hexToRgb(uiSettings.accent_color);
+  const root = document.documentElement.style;
+  root.setProperty("--brand", uiSettings.accent_color);
+  root.setProperty("--brand2", uiSettings.accent_color);
+  root.setProperty("--brand-dim", `rgba(${r},${g},${b},.14)`);
+  root.setProperty("--accent-rgb", `${r},${g},${b}`);
+  root.setProperty("--glow", uiSettings.lite_mode ? 0 : uiSettings.glow_intensity);
+  root.setProperty("--panel-alpha", uiSettings.panel_opacity);
+  root.setProperty("--panel-blur",
+    (uiSettings.lite_mode ? 0 : uiSettings.panel_blur) + "px");
+  root.setProperty("--sidebar-w", uiSettings.sidebar_width + "px");
+  document.body.dataset.bgstyle = uiSettings.bg_style;
+  document.body.classList.toggle("density-compact",
+    uiSettings.density === "compact");
+  document.body.classList.toggle("lite", !!uiSettings.lite_mode);
+  document.body.classList.toggle("sidebar-collapsed",
+    !!uiSettings.sidebar_collapsed);
+  if (typeof bgState !== "undefined") {
+    bgState.intensity = uiSettings.bg_intensity;
+    if ($("bgIntensity")) $("bgIntensity").value = uiSettings.bg_intensity;
+  }
+  for (const id of ["orbCanvas", "focusCanvas", "voiceCanvas"]) {
+    const cv = $(id); if (!cv) continue;
+    cv.style.transform = `scale(${uiSettings.eye_size})`;
+    cv.style.transformOrigin = "center";
+  }
+  if ($("briefingCard"))
+    $("briefingCard").style.display = uiSettings.briefing_enabled ? "" : "none";
+  if (typeof refreshEyeAnim === "function") refreshEyeAnim();
+}
+async function loadUiSettings() {
+  try { uiSettings = {...uiSettings, ...(await api("/api/settings/ui"))}; }
+  catch (e) { /* backend offline: defaults + localStorage fallback */ }
+  applyUiSettings();
+  try {
+    const u = await api("/api/usage/daily");
+    if ($("uiDailyUsage")) $("uiDailyUsage").textContent =
+      `Aaj AI requests: ${u.used_today}` +
+      (u.daily_ai_cap ? ` / ${u.daily_ai_cap} cap` : " (cap unlimited)");
+  } catch (e) {}
+  return uiSettings;
+}
+async function saveUiSetting(key, value) {
+  uiSettings[key] = value; applyUiSettings();
+  try {
+    uiSettings = {...uiSettings,
+      ...(await put("/api/settings/ui", {[key]: value}))};
+    applyUiSettings();
+  } catch (e) { toast("Setting save failed: " + e.message); }
+}
+function previewUiSetting(key, value) {
+  // Live preview while slider moves; persist happens on change.
+  uiSettings[key] = value; applyUiSettings();
+}
+const UI_PRESETS = {
+  default: {...UI_DEFAULTS},
+  oled: {theme: "oled", accent_color: "#e01e37", bg_style: "plain",
+    bg_intensity: "dim", glow_intensity: .5, panel_opacity: 1,
+    panel_blur: 0, motion_level: "full"},
+  gold: {theme: "gold", accent_color: "#d4a017", bg_style: "moon",
+    glow_intensity: 1.2, panel_opacity: .92, panel_blur: 4},
+  cyan: {theme: "cyan", accent_color: "#22d3ee", bg_style: "grid",
+    glow_intensity: 1.1, panel_opacity: .88, panel_blur: 4},
+  minimal: {theme: "dim", accent_color: "#e01e37", bg_style: "plain",
+    motion_level: "less", anim_speed: .6, glow_intensity: .3,
+    panel_blur: 0, density: "compact", sound_cues: false},
+};
+async function applyUiPreset(name) {
+  const preset = UI_PRESETS[name]; if (!preset) return;
+  uiSettings = {...uiSettings, ...preset}; applyUiSettings();
+  try {
+    uiSettings = {...uiSettings, ...(await put("/api/settings/ui", preset))};
+    applyUiSettings(); toast("Preset lag gaya: " + name);
+  } catch (e) { toast("Preset save failed: " + e.message); }
+}
+async function resetUiSettings() {
+  if (!confirm("Saari UI settings Default ITACHI par reset kar dein?")) return;
+  uiSettings = {...UI_DEFAULTS}; applyUiSettings();
+  try {
+    uiSettings = {...UI_DEFAULTS,
+      ...(await put("/api/settings/ui", UI_DEFAULTS))};
+    applyUiSettings(); toast("Default settings wapas aa gayi");
+  } catch (e) { toast("Reset failed: " + e.message); }
+}
+async function micLevelTest() {
+  const out = $("micLevelOut");
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    const analyser = attachMicStream(stream);
+    const data = new Uint8Array(analyser.frequencyBinCount); let ticks = 0;
+    const iv = setInterval(() => {
+      analyser.getByteTimeDomainData(data);
+      const level = Math.max(...data.map((x) => Math.abs(x - 128)));
+      if (out) out.textContent = "Mic level " +
+        "█".repeat(Math.min(24, level >> 2)) + " " + level + " — boliye…";
+      if (++ticks > 50) { clearInterval(iv); stopMicAnalyser();
+        if (out) out.textContent = "Mic test done — level upar dikha to mic OK."; }
+    }, 100);
+  } catch (e) { if (out) out.textContent = "Mic blocked: " + e.message; }
+}
+function speakerTest() {
+  playCue("done", true);
+  speakBrowser("Speaker test. ITACHI ki awaaz aa rahi hai to sab theek hai.");
+}
+async function pasteToChat() {
+  try {
+    const text = await navigator.clipboard.readText();
+    if (!text) { toast("Clipboard khaali hai"); return; }
+    showPage("chat"); $("chatInput").value = text; $("chatInput").focus();
+  } catch (e) { toast("Clipboard read blocked — Ctrl+V se paste karo"); }
+}
+async function copyLastReply() {
+  const msgs = document.querySelectorAll("#chatLog .msg.venom");
+  const last = msgs[msgs.length - 1];
+  if (!last) { toast("Abhi koi reply nahi hai"); return; }
+  try { await navigator.clipboard.writeText(last.textContent.trim());
+    toast("Last reply copy ho gaya"); }
+  catch (e) { toast("Copy blocked: " + e.message); }
+}
+async function loadBriefing() {
+  if (!uiSettings.briefing_enabled || !$("briefingOut")) return;
+  try {
+    const [st, plan] = await Promise.all([
+      api("/api/status"), api("/api/planner/today").catch(() => null)]);
+    const now = new Date();
+    const greet = uiSettings.user_name
+      ? `Namaste ${uiSettings.user_name}${uiSettings.address_term
+          ? " (" + uiSettings.address_term + ")" : ""}. ` : "";
+    $("briefingOut").innerHTML =
+      `${esc(greet)}${now.toLocaleDateString([], {weekday: "long",
+        day: "numeric", month: "long"})} · ` +
+      `${st.pending_tasks} pending tasks · ${st.memory_count} memories · ` +
+      `${st.providers_enabled}/${st.providers_configured} AI providers on` +
+      (plan ? ` · aaj due ${plan.counts.due_today}, overdue ` +
+              `${plan.counts.overdue}` : "") +
+      (inQuietHours() ? " · Quiet hours ON (sound cues band)" : "");
+  } catch (e) { $("briefingOut").textContent = e.message; }
+}
+// Original WebAudio synth cues (no audio assets): listen/done/error.
+let cueCtx = null;
+function playCue(name, force) {
+  if (!force && (!uiSettings.sound_cues || inQuietHours())) return;
+  try {
+    cueCtx = cueCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (cueCtx.state === "suspended") cueCtx.resume();
+    const notes = {listen: [880, 1320], done: [660, 990],
+                   error: [220, 160]}[name] || [660];
+    notes.forEach((freq, i) => {
+      const o = cueCtx.createOscillator(), g = cueCtx.createGain();
+      const t0 = cueCtx.currentTime + i * .13;
+      o.type = "sine"; o.frequency.value = freq;
+      g.gain.setValueAtTime(0, t0);
+      g.gain.linearRampToValueAtTime(.12, t0 + .02);
+      g.gain.exponentialRampToValueAtTime(.001, t0 + .22);
+      o.connect(g).connect(cueCtx.destination);
+      o.start(t0); o.stop(t0 + .25);
+    });
+  } catch (e) { /* audio unavailable: cue is optional, never break flow */ }
+}
+let previewTimer = null;
+function previewEyeState(state) {
+  // Controls preview: show state 3s, then back to idle. Does not touch
+  // real mic/TTS. Speaking preview uses synthetic waves (labelled).
+  setOrb(state, state + " (preview)");
+  if (state === "speaking" || state === "listening") {
+    orbState.amp = .55;
+  }
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(() => setOrb("idle"), 3000);
+}
+async function backupNow() {
+  try { const r = await post("/api/backup/now");
+    $("controlsOut").textContent =
+      `Backup ho gaya: ${r.file} (${Math.round(r.size_bytes/1024)} KB, ` +
+      `${r.kept} backups rakhe, purane ${r.removed.length} hataye)`;
+  } catch (e) { $("controlsOut").textContent = "Backup fail: " + e.message; }
+}
+async function verifyHistory() {
+  try { const r = await api("/api/history/verify");
+    $("controlsOut").textContent = r.ok
+      ? `History chain OK — ${r.entries} entries, koi tampering nahi.`
+      : `History chain BROKEN at entry ${r.broken_at_id}: ${r.reason}`;
+  } catch (e) { $("controlsOut").textContent = e.message; }
+}
+async function importChatFile(input) {
+  const f = input.files && input.files[0]; if (!f) return;
+  const fd = new FormData(); fd.append("file", f);
+  try {
+    const r = await fetch("/api/import/chat", {method: "POST",
+      headers: authToken ? {Authorization: "Bearer " + authToken} : {},
+      body: fd});
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.detail || ("HTTP " + r.status));
+    $("controlsOut").textContent =
+      `Import ho gaya: ${d.imported} memory entries` +
+      (d.flagged ? `, ${d.flagged} injection-flagged (data only)` : "") + ".";
+  } catch (e) { $("controlsOut").textContent = "Import fail: " + e.message; }
+  input.value = "";
+}
 // Dev/preview only: ?orbstate=listening|speaking|thinking|focus|idle forces
 // the orb state with SIMULATED amplitude so screenshots can show the waves.
 // Normal load (no param) always uses the real state; label says "(preview)".
@@ -41,7 +306,9 @@ function setOrb(state, label) {
   document.body.dataset.orb = state;
   if (state !== "listening" && typeof stopMicAnalyser === "function" && !wakeOn)
     stopMicAnalyser();
-  const labels = {idle: "ITACHI is idle — ready", listening: "Listening…",
+  const labels = {idle: "ITACHI is idle — ready" +
+      (uiSettings.address_term ? ", " + uiSettings.address_term : ""),
+    listening: "Listening…",
     thinking: "Thinking…", speaking: "Speaking…"};
   if ($("orbLabel")) $("orbLabel").textContent = label || labels[state] || state;
   if ($("voiceOrbLabel") && label) $("voiceOrbLabel").textContent = label;
@@ -154,6 +421,7 @@ async function loadDashboard() {
     ` · ${esc(s.resource_mode || "balanced")} resources`;
   syncModeUi(s.active_mode, s.resource_mode, s.unread_notifications);
   loadActivity().catch(() => {});
+  loadBriefing().catch(() => {});
   await loadHud(s);
   setOrb(document.body.dataset.orb || "idle");
 }
@@ -195,7 +463,9 @@ async function sendChat(streaming) {
         (r.tasks ? r.tasks.map((t) => `${t.title} (${t.status})`).join("\n") || "No tasks" : "") ||
         (r.matches ? `${r.count} match(es)` : "") || JSON.stringify(r).slice(0, 600);
       addMsg(summary, "venom", `${routed.agent} agent · ${routed.action}`);
-      setOrb("idle"); return;
+      if ($("speakReplies").checked && summary) speak(summary);
+      else setOrb("idle");
+      return;
     }
     if (streaming) {
       const div = addMsg("", "venom");
@@ -222,14 +492,15 @@ async function sendChat(streaming) {
         buf = buf.slice(buf.lastIndexOf("\n") + 1);
       }
       if ($("speakReplies").checked && full) speak(full);
-      setOrb("idle"); return;
+      else setOrb("idle");
+      return;
     }
     const r = await post("/api/chat", {message: text, agent_id: $("chatAgent").value});
     addMsg(r.reply, "venom", `${r.provider} · ${r.model} · ${r.latency_ms}ms`);
     if ($("speakReplies").checked) speak(r.reply); else setOrb("idle");
   } catch (e) {
     addMsg(e.message, "venom", "setup / error", true);
-    setOrb("idle");
+    playCue("error"); setOrb("idle");
   }
 }
 
@@ -267,7 +538,8 @@ async function speak(text) {
     ttsObjectUrl = URL.createObjectURL(blob);
     a.src = ttsObjectUrl;
     attachTtsAnalyser(a);  // real Fish amplitude drives speaking waves
-    a.onended = () => { if (seq === speakSeq) setOrb("idle"); };
+    a.onended = () => { if (seq === speakSeq) onSpeechEnd(); };
+    a.onerror = () => { if (seq === speakSeq) { playCue("error"); setOrb("idle"); } };
     setOrb("speaking", "Speaking… (Fish voice, tap Interrupt to barge in)");
     await a.play();
   } catch (e) {
@@ -288,7 +560,7 @@ function speakBrowser(text) {
   // not real amplitude). Server TTS below uses a real AnalyserNode.
   u.onstart = () => setOrb("speaking", "Speaking… (tap Interrupt to barge in)");
   u.onboundary = () => { orbState.wordPulse = 1; };
-  u.onend = () => setOrb("idle");
+  u.onend = () => onSpeechEnd();
   u.onerror = () => setOrb("idle");
   speechSynthesis.speak(u);
 }
@@ -299,11 +571,32 @@ function stopSpeaking() {
   const b = $("studioAudio"); if (b) b.pause();
   setOrb("idle");
 }
+function onSpeechEnd() {
+  // Real playback end (not a timer): idle + done cue + follow-up window.
+  setOrb("idle"); playCue("done");
+  const secs = uiSettings.followup_seconds || 0;
+  if (secs > 0 && !wakeOn) startFollowupListen(secs);
+}
+function startFollowupListen(secs) {
+  const rec = makeRecognition(false, (text) => {
+    showPage("chat"); $("chatInput").value = text; sendChat();
+  });
+  if (!rec) return;
+  recognition = rec; playCue("listen");
+  setOrb("listening", `Follow-up — ${secs}s me boliye…`);
+  try { rec.start(); listening = true; } catch (e) { setOrb("idle"); return; }
+  setTimeout(() => {
+    if (recognition === rec && listening) {
+      try { rec.stop(); } catch (e) {}
+      if (document.body.dataset.orb === "listening") setOrb("idle");
+    }
+  }, secs * 1000);
+}
 function makeRecognition(continuous, onText) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { toast("Speech recognition not supported in this browser — type instead"); return null; }
   const rec = new SR();
-  rec.lang = "hi-IN"; rec.continuous = continuous; rec.interimResults = false;
+  rec.lang = uiSettings.recognition_lang || "hi-IN"; rec.continuous = continuous; rec.interimResults = false;
   rec.onresult = (ev) => {
     const text = [...ev.results].slice(ev.resultIndex)
       .map((r) => r[0].transcript).join(" ").trim();
@@ -322,6 +615,7 @@ function toggleMic() {
   });
   if (!recognition) return;
   startMicAnalyser();  // real mic amplitude for waves (synthetic if denied)
+  playCue("listen");
   setOrb("listening", "Listening… speak now");
   recognition.start(); listening = true;
 }
@@ -884,6 +1178,7 @@ async function setEmergency(on) {
 
 // ---------- settings ----------
 async function loadSettings() {
+  loadUiSettings().catch(() => {});
   loadDoctor().catch((e) => toast(e.message));
   renderIntegrations($("integrationList"), await integrationRows());
   const [cal, email, res] = await Promise.all([
@@ -900,6 +1195,7 @@ async function loadSettings() {
 // ---------- init ----------
 (async function init() {
   try {
+    await loadUiSettings().catch(() => {});
     presets = await api("/api/presets");
     $("provPreset").innerHTML = presets.providers.map((p) =>
       `<option value="${p.key}">${esc(p.name)}</option>`).join("");
@@ -943,7 +1239,10 @@ const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matc
 // may report it) must NOT freeze the Sharingan — static only when the
 // user explicitly turns the Settings toggle off (itachi_eye_anim="off").
 let eyeAnimOn = true;
-try { eyeAnimOn = localStorage.getItem("itachi_eye_anim") !== "off"; }
+try { eyeAnimOn = localStorage.getItem("itachi_eye_anim") !== "off";
+      uiSettings.main_anim = eyeAnimOn;
+      uiSettings.mini_anim =
+        localStorage.getItem("itachi_mini_anim") !== "off"; }
 catch (e) { eyeAnimOn = true; }
 const ORB_BINS = 56;
 const orbState = {t: 0, speed: 1, targetSpeed: 1, glow: .55, particles: [],
@@ -1099,6 +1398,18 @@ function drawSharingan(ctx, irisR, angle, alpha, scale) {
   drawTomoeRing(ctx, angle, EYE.ring * irisR, EYE.head * irisR, "#050103");
   ctx.restore();
 }
+const tickSpriteCache = new Map();
+const gradientCache = new Map();
+function cachedRadial(ctx, key, x, y, r0, r1, stops) {
+  let g = gradientCache.get(key);
+  if (!g) {
+    g = ctx.createRadialGradient(x, y, r0, x, y, r1);
+    for (const [off, col] of stops) g.addColorStop(off, col);
+    if (gradientCache.size > 32) gradientCache.clear();
+    gradientCache.set(key, g);
+  }
+  return g;
+}
 function drawOrb(cv, gold) {
   if (!cv) return;
   const ctx = cv.getContext("2d"), W = cv.width, C = W / 2, R = W * .40;
@@ -1109,8 +1420,11 @@ function drawOrb(cv, gold) {
   const main = gold ? "212,160,23" : "224,30,55";
   const hot = gold ? "255,209,102" : "255,42,60";
   const accent = gold ? "224,30,55" : "139,92,246";
-  // ember particles
-  for (const p of orbState.particles) {
+  // ember particles (Lite/less-motion: fewer, cheaper)
+  const particleCount = uiSettings.lite_mode ? 10
+    : uiSettings.motion_level === "less" ? 22 : orbState.particles.length;
+  for (let pi = 0; pi < particleCount; pi++) {
+    const p = orbState.particles[pi];
     const a = p.a + t * .05 * p.s, rr = R * (p.r + Math.sin(t * .7 + p.a * 5) * .03);
     const x = C + Math.cos(a) * rr, y = C + Math.sin(a) * rr;
     ctx.beginPath(); ctx.arc(x, y, p.sz, 0, 7);
@@ -1121,10 +1435,11 @@ function drawOrb(cv, gold) {
   const pulse = voiceActive ? 1 + amp * .16
     : state === "thinking" ? 1 + Math.sin(t * 5) * .05
     : 1 + Math.sin(t * 1.6) * .035;
-  const grad = ctx.createRadialGradient(C, C, R * .1, C, C, R * 1.25 * pulse);
-  grad.addColorStop(0, `rgba(${hot},${.34 * orbState.glow + .12 + amp * .18})`);
-  grad.addColorStop(.55, `rgba(${main},.13)`);
-  grad.addColorStop(1, "rgba(0,0,0,0)");
+  const grad = cachedRadial(ctx,
+    `glow|${W}|${gold}|${Math.round(pulse * 20)}|${Math.round(orbState.glow * 10)}|${Math.round(amp * 10)}`,
+    C, C, R * .1, R * 1.25 * pulse,
+    [[0, `rgba(${hot},${.34 * orbState.glow + .12 + amp * .18})`],
+     [.55, `rgba(${main},.13)`], [1, "rgba(0,0,0,0)"]]);
   ctx.fillStyle = grad;
   ctx.beginPath(); ctx.arc(C, C, R * 1.25 * pulse, 0, 7); ctx.fill();
   // expanding voice ripple rings (listening / speaking waves)
@@ -1160,18 +1475,29 @@ function drawOrb(cv, gold) {
     if (dash) ctx.setLineDash(dash);
     ctx.stroke(); ctx.restore();
   };
+  // Tick rings pre-rendered to offscreen sprites once per size/style;
+  // per frame = one rotated drawImage instead of 72+48 strokes.
   const ticks = (radius, n, len, rot, style) => {
-    ctx.save(); ctx.translate(C, C); ctx.rotate(rot);
-    ctx.strokeStyle = style; ctx.lineWidth = 2;
-    for (let i = 0; i < n; i++) {
-      const a = i / n * Math.PI * 2, big = i % 6 === 0;
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * radius, Math.sin(a) * radius);
-      ctx.lineTo(Math.cos(a) * (radius + (big ? len * 1.9 : len)),
-                 Math.sin(a) * (radius + (big ? len * 1.9 : len)));
-      ctx.stroke();
+    const key = `${W}|${n}|${Math.round(radius)}|${style}`;
+    let sprite = tickSpriteCache.get(key);
+    if (!sprite) {
+      sprite = document.createElement("canvas");
+      sprite.width = sprite.height = W;
+      const sc = sprite.getContext("2d");
+      sc.translate(C, C); sc.strokeStyle = style; sc.lineWidth = 2;
+      sc.beginPath();
+      for (let i = 0; i < n; i++) {
+        const a = i / n * Math.PI * 2, big = i % 6 === 0;
+        sc.moveTo(Math.cos(a) * radius, Math.sin(a) * radius);
+        sc.lineTo(Math.cos(a) * (radius + (big ? len * 1.9 : len)),
+                  Math.sin(a) * (radius + (big ? len * 1.9 : len)));
+      }
+      sc.stroke();
+      if (tickSpriteCache.size > 24) tickSpriteCache.clear();
+      tickSpriteCache.set(key, sprite);
     }
-    ctx.restore();
+    ctx.save(); ctx.translate(C, C); ctx.rotate(rot);
+    ctx.drawImage(sprite, -C, -C); ctx.restore();
   };
   ring(R * 1.06, 1.4, `rgba(${main},.30)`, null, 0);
   ticks(R * 1.06, 72, R * .035, orbState.ringA, `rgba(${hot},.55)`);
@@ -1193,11 +1519,9 @@ function drawOrb(cv, gold) {
   // the very edge — researched anatomy, no vignette/texture rings)
   ctx.beginPath(); ctx.arc(C, C, irisR, 0, 7);
   ctx.fillStyle = "#050103"; ctx.fill();
-  const ig = ctx.createRadialGradient(C, C, irisR * .1, C, C, irisR * .945);
-  ig.addColorStop(0, "#e81424");
-  ig.addColorStop(.78, "#d9041d");
-  ig.addColorStop(.95, "#a80316");
-  ig.addColorStop(1, "#7a0211");
+  const ig = cachedRadial(ctx, `iris|${W}|${Math.round(irisR / 4)}`,
+    C, C, irisR * .1, irisR * .945,
+    [[0, "#e81424"], [.78, "#d9041d"], [.95, "#a80316"], [1, "#7a0211"]]);
   ctx.beginPath(); ctx.arc(C, C, irisR * .945, 0, 7);
   ctx.fillStyle = ig; ctx.fill();
   if (gold) {  // Deep Focus gold rim line outside the black rim
@@ -1263,13 +1587,17 @@ function restartOrbLoop() {
   if (orbRaf) cancelAnimationFrame(orbRaf);
   orbRaf = null; startOrbLoop();
 }
-function setEyeAnim(on) {
-  eyeAnimOn = !!on;
-  try { localStorage.setItem("itachi_eye_anim", eyeAnimOn ? "on" : "off"); }
-  catch (e) {}
-  const cb = $("eyeAnimToggle"); if (cb) cb.checked = eyeAnimOn;
+function refreshEyeAnim() {
+  // Effective main-eye animation = main_anim toggle AND motion not off.
+  eyeAnimOn = !!uiSettings.main_anim && uiSettings.motion_level !== "off";
   if (eyeAnimOn) startOrbLoop();
-  else { if (orbRaf) cancelAnimationFrame(orbRaf); orbRaf = null; drawStaticEye(); }
+  else { if (orbRaf) cancelAnimationFrame(orbRaf); orbRaf = null;
+         drawStaticEye(); }
+}
+function setEyeAnim(on) {
+  try { localStorage.setItem("itachi_eye_anim", on ? "on" : "off"); }
+  catch (e) {}
+  saveUiSetting("main_anim", !!on);  // DB: mini/other windows bhi dekhenge
 }
 // Watchdog: app-mode/occlusion can stall rAF while the window is visible;
 // if no frame ran for >2.5s, restart the loop. Resume on visibility too.
@@ -1282,13 +1610,31 @@ document.addEventListener("visibilitychange", () => {
       && (!orbRaf || performance.now() - orbLastFrameAt > 2500))
     restartOrbLoop();
 });
+let orbFrameAcc = 0, fpsCount = 0, fpsWindowStart = 0;
+window.__itachiFps = 0;  // measured, for perf verification
 function orbLoop(ts) {
   if (!eyeAnimOn) { orbRaf = null; return; }
   orbLastFrameAt = performance.now();
   orbRaf = requestAnimationFrame(orbLoop);
   if (document.hidden) { orbLast = ts; return; }  // pause work, no time jump
-  const dt = Math.min(.05, (ts - orbLast) / 1000 || .016); orbLast = ts;
-  const state = document.body.dataset.orb || "idle";
+  const rawDt = (ts - orbLast) / 1000 || .016;
+  const state0 = document.body.dataset.orb || "idle";
+  // Adaptive FPS: idle 30, active (listen/think/speak) 60; less/lite lower.
+  const active = state0 !== "idle";
+  const targetFps = uiSettings.lite_mode ? (active ? 30 : 20)
+    : uiSettings.motion_level === "less" ? (active ? 45 : 20)
+    : (active ? 60 : 30);
+  orbFrameAcc += rawDt;
+  if (orbFrameAcc < 1 / targetFps - .001) return;  // skip: save CPU/GPU
+  const dt = Math.min(.05, orbFrameAcc); orbFrameAcc = 0; orbLast = ts;
+  fpsCount++;
+  if (!fpsWindowStart) fpsWindowStart = ts;
+  if (ts - fpsWindowStart >= 1000) {
+    window.__itachiFps = Math.round(
+      fpsCount * 1000 / (ts - fpsWindowStart));
+    fpsCount = 0; fpsWindowStart = ts;
+  }
+  const state = state0;
   orbState.t += dt;
   sampleAmplitude(state, dt);
   // integrated angles (speed changes never make rings/eye jump)
@@ -1315,6 +1661,8 @@ function orbLoop(ts) {
   let targetEye = state === "thinking" ? 2.6 : state === "speaking" ? 1.0
     : state === "listening" ? .40 : .55;  // idle .55: visibly rotating
   if (focusActive) targetEye = Math.max(targetEye, 1.15);  // focus spin-up
+  if (uiSettings.motion_level === "less") targetEye *= .4;
+  targetEye *= (uiSettings.anim_speed || 1) * (uiSettings.lite_mode ? .6 : 1);
   orbState.eyeSpeed += (targetEye - orbState.eyeSpeed) * Math.min(1, dt * 3.2);
   orbState.eyeAngle += orbState.eyeSpeed * dt;
   const sp = state === "thinking" ? 3.2 : state === "listening" ? 1.7
@@ -1325,16 +1673,17 @@ function orbLoop(ts) {
   orbState.ringC += dt * .30 * orbState.speed;
   orbState.glow += (((state === "idle") ? .55 : 1) - orbState.glow)
     * Math.min(1, dt * 3.2);
-  drawOrb($("orbCanvas"), false);
-  drawOrb($("focusCanvas"), true);
-  drawOrb($("voiceCanvas"), false);
-  drawWave();
-  drawLiveBg(dt);
+  // Draw only the visible page's canvas (was: all 3 orbs + wave/frame).
+  const page = document.body.dataset.page || "dashboard";
+  if (page === "dashboard") { drawOrb($("orbCanvas"), false); drawWave(); }
+  else if (page === "focus") drawOrb($("focusCanvas"), true);
+  else if (page === "voice") drawOrb($("voiceCanvas"), false);
+  if (uiSettings.bg_style === "moon") drawLiveBg(dt);
 }
 function setMiniAnim(on) {
   try { localStorage.setItem("itachi_mini_anim", on ? "on" : "off"); }
   catch (e) {}
-  const cb = $("miniAnimToggle"); if (cb) cb.checked = !!on;
+  saveUiSetting("mini_anim", !!on);  // mini polls DB (cross-profile fix)
 }
 if ($("eyeAnimToggle")) $("eyeAnimToggle").checked = eyeAnimOn;
 if ($("miniAnimToggle")) {
@@ -1400,7 +1749,7 @@ function makeMoonSprite() {
 function sizeLiveBg() {
   const cv = $("liveBg"); if (!cv) return;
   const mobile = innerWidth < 760;
-  bgState.dpr = Math.min(devicePixelRatio || 1, mobile ? 1.25 : 1.5);
+  bgState.dpr = Math.min(devicePixelRatio || 1, mobile ? 1 : 1);  // DPR cap 1: bg is soft art, slow-laptop friendly
   bgState.w = innerWidth; bgState.h = innerHeight;
   cv.width = innerWidth * bgState.dpr; cv.height = innerHeight * bgState.dpr;
   const rnd = bgSeed(1234);
@@ -1461,7 +1810,7 @@ function drawLiveBg(dt, force) {
   if (!cv || bgState.mode === "off") return;
   if (!bgState.w) sizeLiveBg();
   bgState.acc += dt;
-  if (!force && bgState.acc < 1 / 30) return;   // ~30fps background
+  if (!force && bgState.acc < 1 / 24) return;   // ~24fps background
   bgState.acc = 0;
   const x = cv.getContext("2d"), w = bgState.w, h = bgState.h, t = orbState.t;
   x.setTransform(bgState.dpr, 0, 0, bgState.dpr, 0, 0);
@@ -1667,13 +2016,18 @@ async function talkOrType(text, outEl) {
         (r.ram_available_mb != null ? `RAM available ${r.ram_available_mb} MB · disk free ${r.disk_free_gb} GB · load ${r.load_avg_1m}` : null) ||
         JSON.stringify(r).slice(0, 400);
       outEl.textContent = summary;
-      setOrb("idle"); loadDashboard().catch(() => {});
+      loadDashboard().catch(() => {});
+      // 0.4.5: speak-replies respected on dashboard/focus too.
+      if ($("speakReplies") && $("speakReplies").checked && summary)
+        speak(summary);
+      else setOrb("idle");
       return summary;
     }
     const r = await post("/api/chat", {message: text});
     outEl.textContent = r.reply;
-    setOrb("speaking"); speak(r.reply);
-    setTimeout(() => setOrb("idle"), 1600);
+    // Real playback-end state via onSpeechEnd — no 1.6s timer (0.4.5).
+    if ($("speakReplies") && $("speakReplies").checked) speak(r.reply);
+    else setOrb("idle");
     return r.reply;
   } catch (e) {
     outEl.textContent = e.message;
@@ -2501,16 +2855,45 @@ window.addEventListener("load", () => {
   } catch (e) { /* storage unavailable */ }
 });
 
-// Hotkeys (reference repos se idea: Ctrl+Alt+V voice, Ctrl+Alt+End stop).
-// App window focused ho tab kaam karte hain; global ke liye KDE Settings >
-// Shortcuts me "itachi" command par apna shortcut laga sakte ho.
+// Hotkeys (reference idea, original implementation). App window focused
+// ho tab kaam karte hain; global ke liye KDE Settings > Shortcuts me
+// "itachi" command par apna shortcut laga sakte ho.
+let approvalPendingId = null;
+setInterval(async () => {
+  try {
+    const confs = await api("/api/computer-use/confirmations?status=pending");
+    const first = (confs.confirmations || confs || [])[0];
+    const id = first && first.id;
+    if (id && id !== approvalPendingId)
+      toast("Approval pending — Y = approve, N = deny");
+    approvalPendingId = id || null;
+  } catch (e) { /* backend busy/offline: hotkey check retries next poll */ }
+}, 20000);
 document.addEventListener("keydown", (e) => {
-  if (e.ctrlKey && e.altKey && (e.key === "v" || e.key === "V")) {
-    e.preventDefault(); showPage("chat"); toggleMic();
+  const typing = /INPUT|TEXTAREA|SELECT/.test(
+    (document.activeElement || {}).tagName || "");
+  if (e.ctrlKey && e.altKey) {
+    const k = (e.key || "").toLowerCase();
+    if (k === "v") { e.preventDefault(); showPage("chat"); toggleMic(); }
+    else if (e.key === " " || e.code === "Space") {
+      e.preventDefault(); showPage("chat");
+      setTimeout(() => $("chatInput") && $("chatInput").focus(), 60);
+    }
+    else if (k === "h") { e.preventDefault(); showPage("dashboard"); }
+    else if (k === "x") { e.preventDefault(); stopSpeaking();
+      toast("Speaking stopped"); }
+    else if (e.key === "End") {
+      e.preventDefault(); stopSpeaking();
+      if (typeof emergencyStopAll === "function") emergencyStopAll();
+      toast("Emergency stop");
+    }
+    return;
   }
-  if (e.ctrlKey && e.altKey && e.key === "End") {
-    e.preventDefault(); stopSpeaking();
-    if (typeof emergencyStopAll === "function") emergencyStopAll();
-    toast("Emergency stop");
+  // Y/N only when an approval is actually pending and not typing.
+  if (!typing && approvalPendingId && !e.ctrlKey && !e.metaKey
+      && (e.key === "y" || e.key === "Y" || e.key === "n" || e.key === "N")) {
+    const approve = e.key.toLowerCase() === "y";
+    const id = approvalPendingId; approvalPendingId = null;
+    cuDecide(id, approve).catch((err) => toast(err.message));
   }
 });

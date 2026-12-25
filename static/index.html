@@ -19,7 +19,7 @@
   <button id="sidebarToggle" class="tb-btn" aria-expanded="true" aria-controls="sidebar" title="Collapse sidebar (Ctrl+B)">&#9776; <span class="nav-label">Collapse</span></button>
   <div id="brand">
     <svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><circle cx="24.0" cy="24.0" r="19.200000000000003" fill="#050103"/><circle cx="24.0" cy="24.0" r="18.14" fill="#d9041d"/><circle cx="24.0" cy="24.0" r="10.94" fill="none" stroke="#050103" stroke-width="1.00"/><g fill="#050103"><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(-90 24.0 24.0)"/><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(30 24.0 24.0)"/><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(150 24.0 24.0)"/></g><circle cx="24.0" cy="24.0" r="3.55" fill="#050103"/></svg>
-    <div><h1>ITACHI <span class="ver-tag" title="Signature UI refinement">0.4.4</span></h1><div class="tag">Your Intelligence. Your Control.<br>No Limits.</div></div>
+    <div><h1>ITACHI <span class="ver-tag" title="Signature UI refinement">0.4.5</span></h1><div class="tag">Your Intelligence. Your Control.<br>No Limits.</div></div>
   </div>
   <nav id="tabs" aria-label="Primary">
       <button data-page="dashboard" class="active" onclick="showPage('dashboard')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span class="nav-label">Main Dashboard</span></button>
@@ -105,6 +105,8 @@
 </div>
 <!-- 1 MAIN DASHBOARD — HUD COCKPIT -->
 <section class="page active" id="page-dashboard">
+  <div class="card" id="briefingCard" style="display:none"><h3>Opening briefing</h3>
+    <div id="briefingOut" class="muted">Loading…</div></div>
   <div class="hud-frame" id="hudFrame">
     <div class="hud-corner tl"></div><div class="hud-corner tr"></div>
     <div class="hud-corner bl"></div><div class="hud-corner br"></div>
@@ -802,6 +804,159 @@
     <p class="muted">API keys live in AI Model Manager / Voice Studio (encrypted, masked).
     Auth token, bind host and Supabase are env-configured — see README. Default bind is
     127.0.0.1; set VENOM_AUTH_TOKEN before any LAN exposure.</p>
+  </div>
+  <div class="card"><h3>Controls — eye, theme, voice (0.4.5)</h3>
+    <p class="muted">Backend me save hota hai — main window aur mini popup dono
+    yahi settings padhte hain (alag browser profile wala purana bug fix).</p>
+    <div class="row">
+      <div><label>Theme</label><select id="uiTheme" onchange="saveUiSetting('theme',this.value)">
+        <option value="crimson">Crimson (default)</option><option value="oled">OLED black</option>
+        <option value="dim">Dim</option><option value="high-contrast">High contrast</option>
+        <option value="gold">Gold accent</option><option value="cyan">Cyan accent</option></select></div>
+      <div><label>Motion</label><select id="uiMotion" onchange="saveUiSetting('motion_level',this.value)">
+        <option value="full">Full</option><option value="less">Less</option>
+        <option value="off">Off</option></select></div>
+      <div><label>Font size</label><select id="uiFontScale" onchange="saveUiSetting('font_scale',parseFloat(this.value))">
+        <option value="0.9">Small</option><option value="1">Normal</option>
+        <option value="1.1">Large</option><option value="1.25">Extra large</option></select></div>
+      <div><label>Recognition language</label><select id="uiRecLang" onchange="saveUiSetting('recognition_lang',this.value)">
+        <option value="hi-IN">Hindi / Hinglish (hi-IN)</option>
+        <option value="en-IN">English India (en-IN)</option>
+        <option value="en-US">English US (en-US)</option></select></div>
+    </div>
+    <div class="row">
+      <div><label>Follow-up listen (seconds, 0=off)</label>
+        <input id="uiFollowup" type="number" min="0" max="60" value="0"
+          onchange="saveUiSetting('followup_seconds',parseInt(this.value||'0',10))"></div>
+      <div><label>Daily AI cap (0=unlimited)</label>
+        <input id="uiDailyCap" type="number" min="0" max="100000" value="200"
+          onchange="saveUiSetting('daily_ai_cap',parseInt(this.value||'0',10))"></div>
+      <div><label>Your name</label>
+        <input id="uiUserName" placeholder="e.g. Franky" maxlength="40"
+          onchange="saveUiSetting('user_name',this.value)"></div>
+      <div><label>Address term</label>
+        <input id="uiAddressTerm" placeholder="e.g. Sir" maxlength="40"
+          onchange="saveUiSetting('address_term',this.value)"></div>
+    </div>
+    <label class="checkline"><input type="checkbox" id="uiSoundCues" checked
+      onchange="saveUiSetting('sound_cues',this.checked)"> Sound cues (listen / done / error)</label>
+    <div id="uiDailyUsage" class="muted" style="margin-top:8px"></div>
+        <h3 style="margin-top:16px">Presets</h3>
+    <div class="btnrow">
+      <button onclick="applyUiPreset('default')">Default ITACHI</button>
+      <button onclick="applyUiPreset('oled')">OLED Stealth</button>
+      <button onclick="applyUiPreset('gold')">Gold Focus</button>
+      <button onclick="applyUiPreset('cyan')">Cyan Cyber</button>
+      <button onclick="applyUiPreset('minimal')">Minimal / Less Motion</button>
+      <button class="danger" onclick="resetUiSettings()">Reset to Default</button>
+    </div>
+    <h3 style="margin-top:16px">Customize — live preview</h3>
+    <p class="muted">Slider ghumate hi preview badlega, chhodne par backend me save.</p>
+    <div class="row">
+      <div><label>Accent color</label>
+        <input id="uiAccent" type="color" value="#e01e37"
+          oninput="previewUiSetting('accent_color',this.value)"
+          onchange="saveUiSetting('accent_color',this.value)"></div>
+      <div><label>Glow intensity <span id="uiGlowVal"></span></label>
+        <input id="uiGlow" type="range" min="0" max="1.5" step="0.05" value="1"
+          oninput="previewUiSetting('glow_intensity',parseFloat(this.value))"
+          onchange="saveUiSetting('glow_intensity',parseFloat(this.value))"></div>
+      <div><label>Eye size <span id="uiEyeSizeVal"></span></label>
+        <input id="uiEyeSize" type="range" min="0.6" max="1.4" step="0.05" value="1"
+          oninput="previewUiSetting('eye_size',parseFloat(this.value))"
+          onchange="saveUiSetting('eye_size',parseFloat(this.value))"></div>
+      <div><label>Animation speed <span id="uiAnimSpeedVal"></span></label>
+        <input id="uiAnimSpeed" type="range" min="0.25" max="2.5" step="0.05" value="1"
+          oninput="previewUiSetting('anim_speed',parseFloat(this.value))"
+          onchange="saveUiSetting('anim_speed',parseFloat(this.value))"></div>
+    </div>
+    <div class="row">
+      <div><label>Background style</label><select id="uiBgStyle"
+          onchange="saveUiSetting('bg_style',this.value)">
+        <option value="moon">Moon scene</option><option value="grid">Grid</option>
+        <option value="plain">Plain</option></select></div>
+      <div><label>Background intensity</label><select id="uiBgIntensity"
+          onchange="saveUiSetting('bg_intensity',this.value)">
+        <option value="dim">Dim</option><option value="normal">Normal</option>
+        <option value="strong">Strong</option></select></div>
+      <div><label>Panel transparency <span id="uiPanelOpacityVal"></span></label>
+        <input id="uiPanelOpacity" type="range" min="0.5" max="1" step="0.02" value="0.92"
+          oninput="previewUiSetting('panel_opacity',parseFloat(this.value))"
+          onchange="saveUiSetting('panel_opacity',parseFloat(this.value))"></div>
+      <div><label>Panel blur <span id="uiPanelBlurVal"></span></label>
+        <input id="uiPanelBlur" type="range" min="0" max="20" step="1" value="0"
+          oninput="previewUiSetting('panel_blur',parseInt(this.value,10))"
+          onchange="saveUiSetting('panel_blur',parseInt(this.value,10))"></div>
+    </div>
+    <div class="row">
+      <div><label>Layout density</label><select id="uiDensity"
+          onchange="saveUiSetting('density',this.value)">
+        <option value="comfortable">Comfortable</option>
+        <option value="compact">Compact</option></select></div>
+      <div><label>Sidebar width <span id="uiSidebarWidthVal"></span></label>
+        <input id="uiSidebarWidth" type="range" min="200" max="320" step="4" value="248"
+          oninput="previewUiSetting('sidebar_width',parseInt(this.value,10))"
+          onchange="saveUiSetting('sidebar_width',parseInt(this.value,10))"></div>
+      <div><label>Popup size</label><select id="uiPopupSize"
+          onchange="saveUiSetting('popup_size',this.value)">
+        <option value="small">Small</option><option value="medium">Medium</option>
+        <option value="large">Large</option></select></div>
+      <div><label>Popup position</label><select id="uiPopupPosition"
+          onchange="saveUiSetting('popup_position',this.value)">
+        <option value="bottom-right">Bottom right</option>
+        <option value="bottom-left">Bottom left</option>
+        <option value="top-right">Top right</option>
+        <option value="top-left">Top left</option>
+        <option value="center">Center</option></select></div>
+    </div>
+    <label class="checkline"><input type="checkbox" id="uiSidebarCollapsed"
+      onchange="saveUiSetting('sidebar_collapsed',this.checked)"> Sidebar collapsed</label>
+    <label class="checkline"><input type="checkbox" id="uiLiteMode"
+      onchange="saveUiSetting('lite_mode',this.checked)"> Lite mode (slow PC — kam particles, no blur, slow animation)</label>
+    <label class="checkline"><input type="checkbox" id="uiBriefing"
+      onchange="saveUiSetting('briefing_enabled',this.checked)"> Opening briefing card (dashboard)</label>
+    <div class="row">
+      <div><label class="checkline"><input type="checkbox" id="uiQuietEnabled"
+        onchange="saveUiSetting('quiet_hours_enabled',this.checked)"> Quiet hours (sound cues band)</label></div>
+      <div><label>Quiet start</label><input id="uiQuietStart" type="time" value="22:00"
+        onchange="saveUiSetting('quiet_start',this.value)"></div>
+      <div><label>Quiet end</label><input id="uiQuietEnd" type="time" value="07:00"
+        onchange="saveUiSetting('quiet_end',this.value)"></div>
+    </div>
+    <div class="btnrow">
+      <button onclick="showPage('studio')">🎙 Voice settings (Voice Studio)</button>
+      <button onclick="micLevelTest()">Mic test + level</button>
+      <button onclick="speakerTest()">Speaker test</button>
+      <button onclick="pasteToChat()">📋 Paste to chat</button>
+      <button onclick="copyLastReply()">Copy last reply</button>
+    </div>
+    <div id="micLevelOut" class="muted" style="margin-top:6px"></div>
+    <h3 style="margin-top:16px">Controls preview</h3>
+    <p class="muted">Eye state preview (asli state nahi badalta, 3 sec baad wapas):</p>
+    <div class="btnrow">
+      <button onclick="previewEyeState('idle')">Idle</button>
+      <button onclick="previewEyeState('listening')">Listening</button>
+      <button onclick="previewEyeState('thinking')">Thinking</button>
+      <button onclick="previewEyeState('speaking')">Speaking</button>
+    </div>
+    <p class="muted" style="margin-top:10px">Sound cue preview:</p>
+    <div class="btnrow">
+      <button onclick="playCue('listen',true)">▶ Listen cue</button>
+      <button onclick="playCue('done',true)">▶ Done cue</button>
+      <button onclick="playCue('error',true)">▶ Error cue</button>
+    </div>
+    <p class="muted" style="margin-top:10px">Hotkeys (app window focused ho tab):
+      <kbd>Ctrl+Alt+V</kbd> talk · <kbd>Ctrl+Alt+Space</kbd> type ·
+      <kbd>Ctrl+Alt+H</kbd> dashboard · <kbd>Ctrl+Alt+X</kbd> stop speaking ·
+      <kbd>Ctrl+Alt+End</kbd> emergency · <kbd>Y</kbd>/<kbd>N</kbd> approval pending ho tab.
+      Global hotkey ke liye KDE Settings → Shortcuts me <span class="mono">itachi</span> command bind karo.</p>
+    <div class="btnrow">
+      <button onclick="backupNow()">Backup now</button>
+      <button onclick="verifyHistory()">Verify history chain</button>
+      <label style="text-transform:none;letter-spacing:0">Import chat (JSON/text)
+        <input id="chatImportFile" type="file" accept=".json,.txt" onchange="importChatFile(this)"></label>
+    </div>
+    <div id="controlsOut" class="muted" style="margin-top:8px"></div>
   </div>
   <div class="card"><h3>Live background</h3>
     <p class="muted">Animated crimson-moon scene drawn live on canvas (original

@@ -71,6 +71,11 @@ CREATE TABLE IF NOT EXISTS logs (
   id TEXT PRIMARY KEY, level TEXT NOT NULL DEFAULT 'info', source TEXT NOT NULL,
   message TEXT NOT NULL, created_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+-- 0.4.5: append-only hash-chained audit history (features045).
+CREATE TABLE IF NOT EXISTS audit_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL,
+  event TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '',
+  prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 -- Computer Use execution loop (Phase 3). Additive: created if missing,
 -- never dropped. cu_steps.status 'uncertain' = was running when the
 -- backend died; side-effecting uncertain steps are never auto-retried.
