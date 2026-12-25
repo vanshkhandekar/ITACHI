@@ -1,0 +1,47 @@
+ITACHI 0.5.2 — Android STANDALONE install guide
+Created by Cyber Franky
+
+This is the full ITACHI on your phone. No PC needed, no server,
+no same-Wi-Fi tricks. (The old PC-connect APK is a different app;
+both can stay installed together.)
+
+INSTALL
+1. Copy ITACHI-0.5.2-Android-Standalone.apk to your phone
+   (USB, WhatsApp to yourself, Drive — anything).
+2. Tap the APK file. If Android asks, allow "Install unknown apps"
+   for your file manager / browser, then tap Install.
+3. Open ITACHI. Allow notifications (for reminders) when asked.
+
+FIRST SETUP (2 minutes, free keys)
+1. Open "AI Model Manager" (Providers & Models).
+   Groq and Google Gemini are already added — only keys are missing.
+2. Paste your free Groq key on the Groq card -> "Add key".
+   (Free key: console.groq.com -> API Keys. No card needed.)
+3. Paste your free Gemini key on the Gemini card -> "Add key".
+   (Free key: aistudio.google.com -> Get API key.)
+4. Press "Self-test" on a card. PASS = ready.
+5. Optional voice upgrade: Voice Studio -> paste Fish Audio key.
+   Without it, the phone's own Android voice speaks. With it,
+   the neel voice (s3-pro-free) speaks.
+
+Keys stay on your phone, encrypted with Android Keystore.
+They are sent only to Groq / Gemini / Fish when you chat or speak.
+
+TRY IT
+- Chat: type or tap the mic and speak (Hinglish works).
+- Say: "Itachi activate Rinnegan" / "activate Sharingan"
+- Say: "remind me to drink water in 5 minutes"
+- Say: "briefing sunao" / "system status"
+- Say: "remember: my favourite colour is crimson"
+- Mini eye: voice command "popup on" (allow "Display over other
+  apps" once). Drag it anywhere, tap to open ITACHI,
+  long-press to remove it.
+
+GOOD TO KNOW
+- Memory, tasks, settings and chats live only on this phone.
+- PC control / computer-use / PC files still need the PC build —
+  the phone app says so honestly instead of faking it.
+- Updates: download the new APK and install over this one;
+  your keys and data stay.
+- Uninstall: long-press the ITACHI icon -> Uninstall.
+  (This removes the phone data and keys with the app.)
