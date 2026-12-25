@@ -54,19 +54,21 @@ function tomoePath(orbit, head) {
   ctx.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], e[0], e[1]);
   ctx.closePath();
 }
+let eyeStyle = "sharingan";
 function draw(angle, t) {
+  const rin = eyeStyle === "rinnegan";
   ctx.clearRect(0, 0, cv.width, cv.height);
   // glow bloom
   const pulse = 1 + Math.sin(t * 1.6) * .035;
   const g = ctx.createRadialGradient(C, C, R * .1, C, C, R * 1.25 * pulse);
-  g.addColorStop(0, "rgba(255,42,60,.40)");
-  g.addColorStop(.55, "rgba(224,30,55,.13)");
+  g.addColorStop(0, rin ? "rgba(167,139,250,.45)" : "rgba(255,42,60,.40)");
+  g.addColorStop(.55, rin ? "rgba(139,92,246,.15)" : "rgba(224,30,55,.13)");
   g.addColorStop(1, "rgba(0,0,0,0)");
   ctx.fillStyle = g;
   ctx.beginPath(); ctx.arc(C, C, R * 1.25 * pulse, 0, 7); ctx.fill();
   // HUD tick ring, counter-rotating
   ctx.save(); ctx.translate(C, C); ctx.rotate(-angle * .35);
-  ctx.strokeStyle = "rgba(255,42,60,.55)"; ctx.lineWidth = 2;
+  ctx.strokeStyle = rin ? "rgba(196,181,253,.6)" : "rgba(255,42,60,.55)"; ctx.lineWidth = 2;
   for (let i = 0; i < 72; i++) {
     const a = i / 72 * Math.PI * 2, big = i % 6 === 0;
     ctx.beginPath();
@@ -77,30 +79,44 @@ function draw(angle, t) {
   }
   ctx.restore();
   ctx.beginPath(); ctx.arc(C, C, R * .94, 0, 7);
-  ctx.lineWidth = 2.2; ctx.strokeStyle = "rgba(224,30,55,.65)";
+  ctx.lineWidth = 2.2; ctx.strokeStyle = rin ? "rgba(139,92,246,.7)" : "rgba(224,30,55,.65)";
   ctx.setLineDash([R * .5, R * .14]); ctx.lineDashOffset = angle * R * .3;
   ctx.stroke(); ctx.setLineDash([]);
   // iris: black rim + flat crimson disc
   ctx.beginPath(); ctx.arc(C, C, irisR, 0, 7);
   ctx.fillStyle = "#050103"; ctx.fill();
   const ig = ctx.createRadialGradient(C, C, irisR * .1, C, C, irisR * .945);
-  ig.addColorStop(0, "#e81424"); ig.addColorStop(.78, "#d9041d");
-  ig.addColorStop(.95, "#a80316"); ig.addColorStop(1, "#7a0211");
+  if (rin) { ig.addColorStop(0, "#c9b8ec"); ig.addColorStop(.55, "#a78bda");
+    ig.addColorStop(.85, "#8b6fc7"); ig.addColorStop(1, "#6d4fa8"); }
+  else { ig.addColorStop(0, "#e81424"); ig.addColorStop(.78, "#d9041d");
+    ig.addColorStop(.95, "#a80316"); ig.addColorStop(1, "#7a0211"); }
   ctx.beginPath(); ctx.arc(C, C, irisR * .945, 0, 7);
   ctx.fillStyle = ig; ctx.fill();
   // 3 tomoe on their ring, rotating together (~0.8 rad/s, clearly visible)
   ctx.save(); ctx.translate(C, C); ctx.rotate(angle);
   ctx.beginPath(); ctx.arc(0, 0, irisR * .945, 0, 7); ctx.clip();
-  ctx.strokeStyle = "#050103"; ctx.fillStyle = "#050103";
-  ctx.lineWidth = Math.max(1.4, irisR * .205 * .14);
-  ctx.beginPath(); ctx.arc(0, 0, irisR * .57, 0, 7); ctx.stroke();
-  for (let k = 0; k < 3; k++) {
-    ctx.save(); ctx.rotate(k * Math.PI * 2 / 3 - Math.PI / 2);
-    tomoePath(irisR * .57, irisR * .205); ctx.fill(); ctx.restore();
+  if (rin) {
+    ctx.strokeStyle = "#241a3d"; ctx.fillStyle = "#1a1230";
+    for (const [r, w] of [[.84,.035],[.66,.04],[.48,.04],[.30,.035]]) {
+      ctx.lineWidth = Math.max(1.6, irisR * w);
+      ctx.beginPath(); ctx.arc(0, 0, irisR * r, 0, 7); ctx.stroke();
+    }
+    for (let k = 0; k < 6; k++) {
+      ctx.save(); ctx.rotate(k * Math.PI / 3 - Math.PI / 2);
+      tomoePath(irisR * .66, irisR * .105); ctx.fill(); ctx.restore();
+    }
+  } else {
+    ctx.strokeStyle = "#050103"; ctx.fillStyle = "#050103";
+    ctx.lineWidth = Math.max(1.4, irisR * .205 * .14);
+    ctx.beginPath(); ctx.arc(0, 0, irisR * .57, 0, 7); ctx.stroke();
+    for (let k = 0; k < 3; k++) {
+      ctx.save(); ctx.rotate(k * Math.PI * 2 / 3 - Math.PI / 2);
+      tomoePath(irisR * .57, irisR * .205); ctx.fill(); ctx.restore();
+    }
   }
   ctx.restore();
   // pupil + highlight
-  ctx.beginPath(); ctx.arc(C, C, irisR * .185, 0, 7);
+  ctx.beginPath(); ctx.arc(C, C, irisR * (rin ? .13 : .185), 0, 7);
   ctx.fillStyle = "#050103"; ctx.fill();
   ctx.beginPath(); ctx.arc(C - irisR * .055, C - irisR * .07, irisR * .018, 0, 7);
   ctx.fillStyle = "rgba(255,255,255,.5)"; ctx.fill();
@@ -122,6 +138,7 @@ async function pollUiSettings() {
       token ? {Authorization: "Bearer " + token} : {}});
     if (r.ok) {
       const ui = await r.json();
+      eyeStyle = ui.eye_style || "sharingan";
       miniAnimOn = ui.mini_anim !== false && ui.motion_level !== "off";
       animSpeed = (ui.anim_speed || 1) * (ui.lite_mode ? .6 : 1);
       document.body.dataset.theme = ui.theme || "crimson";

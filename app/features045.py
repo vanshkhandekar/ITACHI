@@ -19,6 +19,7 @@ from . import config, db
 
 # ---------------------------------------------------------------- UI settings
 UI_DEFAULTS = {
+    "eye_style": "sharingan",  # sharingan (approved default) | rinnegan
     "main_anim": True,          # main Sharingan eye animation
     "mini_anim": True,          # popup (mini) eye animation, separate toggle
     "theme": "crimson",         # crimson|oled|dim|high-contrast|gold|cyan
@@ -61,6 +62,7 @@ _ENUMS = {
     "density": {"comfortable", "compact"},
     "bg_style": {"moon", "grid", "plain"},
     "bg_intensity": {"dim", "normal", "strong"},
+    "eye_style": {"sharingan", "rinnegan"},
 }
 _RANGES = {  # key -> (min, max, round_digits or None for int)
     "font_scale": (0.85, 1.3, 2), "anim_speed": (0.25, 2.5, 2),

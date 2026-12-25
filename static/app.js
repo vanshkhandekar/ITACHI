@@ -32,7 +32,7 @@ function toast(msg) {
 // ---------- 0.4.5 backend-served UI settings + sound cues ----------
 // Main + mini use different browser profiles; DB settings are the one
 // source both read (mini polls). localStorage stays only as fallback.
-const UI_DEFAULTS = {main_anim: true, mini_anim: true, theme: "crimson",
+const UI_DEFAULTS = {eye_style: "sharingan", main_anim: true, mini_anim: true, theme: "crimson",
   font_scale: 1, motion_level: "full", sound_cues: true,
   recognition_lang: "hi-IN", followup_seconds: 0, address_term: "",
   user_name: "", daily_ai_cap: 200, anim_speed: 1, eye_size: 1,
@@ -63,7 +63,7 @@ function applyUiSettings() {
   document.documentElement.style.fontSize =
     Math.round(16 * (uiSettings.font_scale || 1)) + "px";
   const set = (id, v) => { if ($(id)) $(id).value = v; };
-  set("uiTheme", uiSettings.theme); set("uiMotion", uiSettings.motion_level);
+  set("uiTheme", uiSettings.theme); set("uiEyeStyle", uiSettings.eye_style); set("uiMotion", uiSettings.motion_level);
   set("uiFontScale", String(uiSettings.font_scale));
   set("uiRecLang", uiSettings.recognition_lang);
   set("uiFollowup", uiSettings.followup_seconds);
@@ -158,6 +158,8 @@ const UI_PRESETS = {
     glow_intensity: 1.2, panel_opacity: .92, panel_blur: 4},
   cyan: {theme: "cyan", accent_color: "#22d3ee", bg_style: "grid",
     glow_intensity: 1.1, panel_opacity: .88, panel_blur: 4},
+  rinnegan: {eye_style: "rinnegan", accent_color: "#8b5cf6",
+    glow_intensity: 1.15, bg_style: "moon"},
   minimal: {theme: "dim", accent_color: "#e01e37", bg_style: "plain",
     motion_level: "less", anim_speed: .6, glow_intensity: .3,
     panel_blur: 0, density: "compact", sound_cues: false},
@@ -1467,6 +1469,23 @@ function drawSharingan(ctx, irisR, angle, alpha, scale) {
   drawTomoeRing(ctx, angle, EYE.ring * irisR, EYE.head * irisR, "#050103");
   ctx.restore();
 }
+function drawRinnegan(ctx, irisR, angle, alpha) {
+  // Original canvas Rinnegan: lavender iris (drawn by caller), dark
+  // concentric rings + six small tomoe on the middle ring rotating with
+  // eyeAngle so animation is clearly visible; rings pulse subtly.
+  ctx.save(); ctx.globalAlpha = alpha;
+  ctx.strokeStyle = "#241a3d"; ctx.lineCap = "round";
+  for (const [r, w] of [[.84,.035],[.66,.04],[.48,.04],[.30,.035]]) {
+    ctx.lineWidth = Math.max(1.6, irisR * w);
+    ctx.beginPath(); ctx.arc(0, 0, irisR * r, 0, 7); ctx.stroke();
+  }
+  ctx.save(); ctx.rotate(angle); ctx.fillStyle = "#1a1230";
+  for (let k = 0; k < 6; k++) {
+    ctx.save(); ctx.rotate(k * Math.PI / 3 - Math.PI / 2);
+    tomoePath(ctx, irisR * .66, irisR * .105); ctx.fill(); ctx.restore();
+  }
+  ctx.restore(); ctx.restore();
+}
 const tickSpriteCache = new Map();
 const gradientCache = new Map();
 function cachedRadial(ctx, key, x, y, r0, r1, stops) {
@@ -1486,8 +1505,9 @@ function drawOrb(cv, gold) {
   const t = orbState.t, amp = orbState.amp;
   const voiceActive = state === "listening" || state === "speaking";
   ctx.clearRect(0, 0, W, W);
-  const main = gold ? "212,160,23" : "224,30,55";
-  const hot = gold ? "255,209,102" : "255,42,60";
+  const rinnegan = uiSettings.eye_style === "rinnegan";
+  const main = gold ? "212,160,23" : rinnegan ? "139,92,246" : "224,30,55";
+  const hot = gold ? "255,209,102" : rinnegan ? "196,181,253" : "255,42,60";
   const accent = gold ? "224,30,55" : "139,92,246";
   // ember particles (Lite/less-motion: fewer, cheaper)
   const particleCount = uiSettings.lite_mode ? 10
@@ -1588,9 +1608,13 @@ function drawOrb(cv, gold) {
   // the very edge — researched anatomy, no vignette/texture rings)
   ctx.beginPath(); ctx.arc(C, C, irisR, 0, 7);
   ctx.fillStyle = "#050103"; ctx.fill();
-  const ig = cachedRadial(ctx, `iris|${W}|${Math.round(irisR / 4)}`,
+  const ig = cachedRadial(ctx,
+    `iris|${W}|${rinnegan ? "rin" : "sha"}|${Math.round(irisR / 4)}`,
     C, C, irisR * .1, irisR * .945,
-    [[0, "#e81424"], [.78, "#d9041d"], [.95, "#a80316"], [1, "#7a0211"]]);
+    rinnegan ? [[0, "#c9b8ec"], [.55, "#a78bda"], [.85, "#8b6fc7"],
+                [1, "#6d4fa8"]]
+             : [[0, "#e81424"], [.78, "#d9041d"], [.95, "#a80316"],
+                [1, "#7a0211"]]);
   ctx.beginPath(); ctx.arc(C, C, irisR * .945, 0, 7);
   ctx.fillStyle = ig; ctx.fill();
   if (gold) {  // Deep Focus gold rim line outside the black rim
@@ -1602,14 +1626,17 @@ function drawOrb(cv, gold) {
   // waves + tomoe spin-up, pattern unchanged).
   ctx.save(); ctx.translate(C, C);
   ctx.beginPath(); ctx.arc(0, 0, irisR * .945, 0, 7); ctx.clip();
+  const drawEye = rinnegan
+    ? (a, al) => drawRinnegan(ctx, irisR, a, al)
+    : (a, al) => drawSharingan(ctx, irisR, a, al, 1);
   if (orbState.eyeSpeed > 1.15) {  // spin blur ghosts on spin-up
-    drawSharingan(ctx, irisR, orbState.eyeAngle - .16, .20, 1);
-    drawSharingan(ctx, irisR, orbState.eyeAngle - .34, .10, 1);
+    drawEye(orbState.eyeAngle - .16, .20);
+    drawEye(orbState.eyeAngle - .34, .10);
   }
-  drawSharingan(ctx, irisR, orbState.eyeAngle, 1, 1);
+  drawEye(orbState.eyeAngle, 1);
   ctx.restore();
   // medium black pupil (~.185R, spring-driven)
-  const pupilR = irisR * (.13 + orbState.pupil * .13 + amp * .015);
+  const pupilR = irisR * ((rinnegan ? .09 : .13) + orbState.pupil * (rinnegan ? .07 : .13) + amp * .015);
   ctx.save();
   ctx.beginPath(); ctx.arc(C, C, pupilR, 0, 7);
   ctx.fillStyle = "#050103"; ctx.fill(); ctx.restore();
