@@ -568,18 +568,29 @@ function addMsg(text, who, meta, isErr) { // compat for any legacy caller
 async function sendChat() {
   const input = $("chatInput"); const text = input.value.trim();
   const t = activeTab();
-  if (!text && !t.attachments.length) return;
+  if (!text && !t.attachments.length) {
+    toast("Type a message first"); input.focus(); return; }
   if (busyTabs.has(t.id)) return toast("This tab is already working — Stop it or use another tab (background tabs keep running)");
   input.value = ""; t.input = ""; autoGrow(input); renderTabs();
   // 0.4.9: eye-switch command (typed or spoken) — local + instant,
   // no provider needed. Parser/handler live in app.js.
-  if (text && !t.attachments.length &&
+  // Exact tool chips (system status / list files / my tasks) always take
+  // the same orchestrate tool path — never the voice-command path.
+  const isToolChip = /^(system status|list files|my tasks|tasks)$/i.test(text);
+  if (text && !t.attachments.length && !isToolChip &&
       typeof handleVoiceCommand === "function" &&
       (looksLikeVoiceCommand(text) ||
-       (typeof pendingVoiceConfirm !== "undefined" && pendingVoiceConfirm))) {
+       (typeof pendingVoiceConfirm !== "undefined" && pendingVoiceConfirm) ||
+       (typeof pendingClarify !== "undefined" && pendingClarify))) {
     addMsg(text, "user");
     const fromVoice = lastInputWasVoice; lastInputWasVoice = false;
     if (await handleVoiceCommand(text, fromVoice)) return;
+    // Not actually a command: drop the optimistic user bubble so
+    // dispatchSend does not add the same message a second time.
+    const last = t.messages[t.messages.length - 1];
+    if (last && last.role === "user" && last.text === text)
+      t.messages.pop();
+    renderMessages(); saveTabs();
   }
   await dispatchSend(t, text || "Analyze the attached file(s).");
 }
@@ -663,7 +674,16 @@ async function dispatchSend(t, rawText, isResend) {
       body: JSON.stringify({message, agent_id: t.agentId || "main", history})});
     if (!resp.ok) {
       const d = await resp.json().catch(() => ({}));
-      throw new Error(d.error || d.detail || ("Chat HTTP " + resp.status));
+      let msg = d.error || d.detail || ("Chat HTTP " + resp.status);
+      if (Array.isArray(msg))
+        msg = msg.map((x) => x.msg || "invalid value").join("; ");
+      if (resp.status === 429) {
+        const wait = resp.headers.get("Retry-After");
+        msg = "Too many requests (429) — rate limited" +
+          (wait ? ", retry after " + wait + "s" : ", please wait a moment") +
+          ". " + msg;
+      }
+      throw new Error(msg);
     }
     const reader = resp.body.getReader(), dec = new TextDecoder();
     let buf = "";
@@ -882,14 +902,32 @@ function paletteKey(e) {
 /* ================= wiring ================= */
 const _showPage = showPage;
 showPage = function (name) {
+  const prev = document.body.dataset.page;
   _showPage(name);
   toggleDrawer(false);
+  // Context panel is per-view: close it when the page changes (and it
+  // never stays open over a mobile layout).
+  if (layout.contextOpen && (name !== prev || innerWidth <= 900))
+    toggleContextPanel(false);
   document.querySelectorAll("nav#tabs button").forEach((b) =>
     b.setAttribute("aria-current", b.dataset.page === name ? "page" : "false"));
   if (name === "chat") { renderTabs(); renderMessages(); syncComposerFromTab(); }
 };
 function initShell() {
+  if (innerWidth <= 900) layout.contextOpen = false;
   applyLayout();
+  addEventListener("resize", () => {
+    if (innerWidth <= 900 && layout.contextOpen)
+      toggleContextPanel(false);
+  });
+  // Sidebar nav affordance: every item is a real button with a tooltip
+  // + aria-label (essential when collapsed to icons only).
+  document.querySelectorAll("nav#tabs button").forEach((b) => {
+    const label = (b.querySelector(".nav-label") || {}).textContent ||
+      b.dataset.page;
+    b.title = label;
+    b.setAttribute("aria-label", label);
+  });
   // sidebar / drawer / topbar
   $("sidebarToggle").addEventListener("click", () => {
     if (innerWidth <= 900) toggleDrawer(false); else toggleSidebar();

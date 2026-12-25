@@ -19,7 +19,7 @@
   <button id="sidebarToggle" class="tb-btn" aria-expanded="true" aria-controls="sidebar" title="Collapse sidebar (Ctrl+B)">&#9776; <span class="nav-label">Collapse</span></button>
   <div id="brand">
     <svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><circle cx="24.0" cy="24.0" r="19.200000000000003" fill="#050103"/><circle cx="24.0" cy="24.0" r="18.14" fill="#d9041d"/><circle cx="24.0" cy="24.0" r="10.94" fill="none" stroke="#050103" stroke-width="1.00"/><g fill="#050103"><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(-90 24.0 24.0)"/><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(30 24.0 24.0)"/><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(150 24.0 24.0)"/></g><circle cx="24.0" cy="24.0" r="3.55" fill="#050103"/></svg>
-    <div><h1>ITACHI <span class="ver-tag" title="Signature UI refinement">0.5.0</span></h1><div class="tag">Your Intelligence. Your Control.<br>No Limits.</div><div class="tag creator-brand" style="margin-top:8px;font-size:17px;font-weight:800;letter-spacing:.03em;line-height:1.3;color:#ffd7db;text-transform:uppercase">ITACHI — Created by Cyber Franky</div></div>
+    <div><h1>ITACHI <span class="ver-tag" title="Signature UI refinement">0.5.1</span></h1><div class="tag">Your Intelligence. Your Control.<br>No Limits.</div><div class="tag creator-brand" style="margin-top:8px;font-size:17px;font-weight:800;letter-spacing:.03em;line-height:1.3;color:#ffd7db;text-transform:uppercase">ITACHI — Created by Cyber Franky</div></div>
   </div>
   <nav id="tabs" aria-label="Primary">
       <button data-page="dashboard" class="active" onclick="showPage('dashboard')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span class="nav-label">Main Dashboard</span></button>
@@ -71,7 +71,7 @@
 <main id="mainArea" tabindex="-1">
 <header id="topbar" aria-label="Workspace bar">
   <button id="drawerBtn" class="tb-btn" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">&#9776;</button>
-  <div class="tb-group"><span id="tbWorkspaceName" style="font-size:16px;font-weight:800;letter-spacing:.02em">ITACHI — Created by Cyber Franky</span>
+  <div class="tb-group"><span id="tbWorkspaceName" title="ITACHI — Created by Cyber Franky">ITACHI — Created by Cyber Franky</span>
     <label for="tbWorkspace">Workspace</label>
     <select id="tbWorkspace" title="Workspace = model profile (Personal / Cyber / Hybrid). Switching calls the real gateway mode API.">
       <option value="personal">Personal</option><option value="cyber">Cyber</option><option value="hybrid">Hybrid</option>
@@ -221,10 +221,10 @@
       </div>
     </div>
     <div class="chips">
-      <button class="chip" onclick="quickCommand('system status')">system status</button>
-      <button class="chip" onclick="quickCommand('list files')">list files</button>
-      <button class="chip" onclick="quickCommand('tasks')">my tasks</button>
-      <button class="chip" onclick="document.getElementById('chatInput').focus()">remember: …</button>
+      <button type="button" class="chip" onclick="quickCommand('system status')">system status</button>
+      <button type="button" class="chip" onclick="quickCommand('list files')">list files</button>
+      <button type="button" class="chip" onclick="quickCommand('my tasks')">my tasks</button>
+      <button type="button" class="chip" onclick="const i=document.getElementById('chatInput');i.value='remember: ';i.focus()">remember: …</button>
     </div>
     <p class="muted" id="voiceStatus">Voice: browser speech recognition/synthesis where supported; typed input always works. Shortcuts: <kbd>Ctrl K</kbd> commands · <kbd>Ctrl T</kbd> new tab · <kbd>Ctrl B</kbd> sidebar · <kbd>Ctrl .</kbd> context · <kbd>Esc</kbd> stop/close.</p>
   </div>
@@ -414,7 +414,7 @@
     </div>
     <p class="muted small">Cost stays <b>unknown (—)</b> until pricing is set here; ITACHI never invents prices. Free tier = 0 / 0.</p>
     <h3 style="margin-top:18px">Per-agent model assignment</h3>
-    <p class="muted small">Cyber agents are registered placeholders until the cybersecurity engine phase — assignments are stored now and will apply then.</p>
+    <p class="muted small">The 13 cybersecurity agents are real (recon, web, network, code, API, verification, remediation, reporting) — assign a model per agent here.</p>
     <div id="gatewayAgents" class="muted">Loading agents…</div>
   </div>
   <div id="providerList"></div>
@@ -440,8 +440,8 @@
     <div class="row">
       <div><label>Fish Audio API key (encrypted, masked)</label><input id="vpKey" type="password" autocomplete="off" placeholder="Fish Audio API key"></div>
       <div><label>Fish model</label><select id="vpModel">
-        <option value="s3-pro">s3-pro</option>
-        <option value="s3-pro-free">s3-pro-free (testing)</option></select></div>
+        <option value="s3-pro-free" selected>s3-pro-free (default · free)</option>
+        <option value="s3-pro">s3-pro</option></select></div>
       <div><label>Speed (0.5–2)</label><input id="vpSpeed" type="number" step="0.1" value="1"></div>
       <div><label>Emotion (Fish [bracket] tags in text)</label><input id="vpEmotion" value="neutral"></div>
     </div>
@@ -807,7 +807,7 @@
 <!-- STEP 3B SKILLS -->
 <section class="page" id="page-skills">
   <div class="pagehead"><div><h2>Skills &amp; Plugins</h2>
-  <p>Declarative, versioned, permission-scoped skills. New skills install <b>disabled with no grants</b>; the broker enforces declared permissions and a file jail. MCP-compatible tools/list + tools/call; external MCP client not implemented yet (honest label).</p></div>
+  <p>Declarative, versioned, permission-scoped skills. New skills install <b>disabled with no grants</b>; the broker enforces declared permissions and a file jail. MCP-compatible tools/list + tools/call for ITACHI skills; external MCP servers are not connected (honest label).</p></div>
   <div class="spacer"></div><button onclick="loadSkills()">Refresh</button></div>
   <div class="card"><h3>Install local package / create custom skill</h3>
     <div class="row"><div><label>Local package path (dir with skill.json or .json file)</label><input id="skillPkgPath" placeholder="/home/user/my-skill"></div>
@@ -827,7 +827,13 @@
   <p>Real integration state. Green only when configured <i>and</i> verified — never for untested setups.</p></div></div>
   <div class="card"><h3>About</h3>
     <p class="creator-brand" style="font-size:28px;font-weight:800;letter-spacing:.03em;line-height:1.25;color:#ffd7db;text-transform:uppercase;margin:6px 0">ITACHI — Created by Cyber Franky</p>
-    <p class="muted">Your Intelligence. Your Control. No Limits.</p></div>
+    <p class="muted">Your Intelligence. Your Control. No Limits.</p>
+    <p class="muted small">Version <b id="aboutVersion">0.5.1</b> · Updates install inside ITACHI — your data, keys and settings stay. No need to download the file again.</p>
+    <div class="row"><div style="flex:3"><label>Update manifest URL</label>
+      <input id="updateManifestUrl" placeholder="https://…/update.json (leave empty for default)"></div></div>
+    <div class="btnrow"><button onclick="checkForUpdates()">Check for updates</button>
+      <button id="updateInstallBtn" onclick="installUpdate()" disabled>Download &amp; install update</button></div>
+    <div id="updateStatus" class="muted" style="margin-top:8px"></div></div>
   <div class="card"><h3>Integrations</h3><div id="integrationList" style="margin-top:10px"></div>
     <div id="calendarEmailState" style="margin-top:10px"></div></div>
   <div class="card"><h3>Resource mode</h3>
@@ -848,7 +854,7 @@
     Auth token, bind host and Supabase are env-configured — see README. Default bind is
     127.0.0.1; set VENOM_AUTH_TOKEN before any LAN exposure.</p>
   </div>
-  <div class="card"><h3>Controls — eye, theme, voice (0.5.0)</h3>
+  <div class="card"><h3>Controls — eye, theme, voice (0.5.1)</h3>
     <p class="muted">Saved in the backend — the main window and mini popup both
     read these same settings (fixing the old separate-browser-profile bug).</p>
     <div class="row">
@@ -1040,7 +1046,7 @@
     confirmation first (“yes” to confirm, “no” to cancel). Every command
     is recorded in the audit history with its permission tier.</p>
     <table>
-      <tr><td><b>Activate / sleep / off</b></td><td>“Itachi activate” · “Band ho ja” (sleep) · “Pura band ho ja” (off)</td><td>CONTROL</td></tr>
+      <tr><td><b>Activate / sleep / off</b></td><td>“Itachi activate” · “Go to sleep” · “Switch fully off” (Hinglish also works)</td><td>CONTROL</td></tr>
       <tr><td><b>Eye</b></td><td>“Activate Rinnegan” · “Activate Sharingan”</td><td>CONTROL</td></tr>
       <tr><td><b>Focus / popup</b></td><td>“Deep Focus on/off” · “Open popup” · “Close popup”</td><td>CONTROL</td></tr>
       <tr><td><b>Animation</b></td><td>“Animation off” · “Main animation on” · “Popup animation off”</td><td>CONTROL</td></tr>
@@ -1059,22 +1065,22 @@
       <tr><td><b>Clipboard</b></td><td>“Read clipboard” (confirm) · “Copy … to clipboard”</td><td>CONTROL</td></tr>
       <tr><td><b>Window / notify</b></td><td>“Minimize window” · “Switch window” · “Send notification …”</td><td>CONTROL</td></tr>
       <tr><td><b>Pages</b></td><td>“Open chat / pentest / settings / agents / memory …” (every page)</td><td>CONTROL</td></tr>
-      <tr><td><b>Companion</b></td><td>“Morning briefing” · “Remember that …” · “Humne kya baat ki thi” · “Aaj kya kiya” · “Meri routine batao” · “Meri pasand batao”</td><td>READ/MODIFY</td></tr>
+      <tr><td><b>Companion</b></td><td>“Morning briefing” · “Remember that …” · “What did we talk about?” · “What did I do today?” · “Show my routine” · “Show my preferences”</td><td>READ/MODIFY</td></tr>
       <tr><td><b>Modes</b></td><td>“Game mode” · “Work mode” · “Quiet mode” (text-only) · “Normal mode”</td><td>CONTROL</td></tr>
-      <tr><td><b>Translate / read</b></td><td>“Translate karo …” · “File padh ke sunao notes.txt” · “Page padh ke sunao”</td><td>READ</td></tr>
-      <tr><td><b>Shortcut / backup</b></td><td>“Shortcut banao kaam shuru matlab VS Code kholo” · “Backup lo” · “Restore karo” (confirm)</td><td>MODIFY</td></tr>
-      <tr><td><b>Annotate</b></td><td>“Screen par nishan lagao settings”</td><td>READ</td></tr>
-      <tr><td><b>Learn</b></td><td>“Photo dekh ke batao” · “Code me galti pakdo” · “Teacher mode on” · “Kaam baanto …” · “Purani baat dhundo …” · “Kal 9 baje VS Code kholo”</td><td>READ/MODIFY</td></tr>
-      <tr><td><b>Course helper</b></td><td>“NetAcad course kholo” · “Course lesson summary” · “Course practice sawaal” — ITACHI padha ke taiyaar karega; graded exam/certification tum khud doge, impersonation nahi, fake completion nahi.</td><td>READ</td></tr>
-      <tr><td><b>Help</b></td><td>“Form bharo” (submit approval ke baad) · “Shopping compare karo …” (order pehle poochega) · “Video saar batao &lt;link&gt;” · “Code likho … / chalao / sudharo”</td><td>READ/MODIFY</td></tr>
-      <tr><td><b>Life</b></td><td>“Khana order karo” · “Hotel/flight booking dhundo” · “Paise ka hisaab batao / 500 kharcha likho” · “Dawai reminder lagao” — payment/booking approval ke baad hi</td><td>READ/MODIFY</td></tr>
+      <tr><td><b>Translate / read</b></td><td>“Translate …” · “Read the file notes.txt aloud” · “Read this page aloud”</td><td>READ</td></tr>
+      <tr><td><b>Shortcut / backup</b></td><td>“Create a shortcut: start work means open VS Code” · “Take a backup” · “Restore” (confirm)</td><td>MODIFY</td></tr>
+      <tr><td><b>Annotate</b></td><td>“Mark settings on screen”</td><td>READ</td></tr>
+      <tr><td><b>Learn</b></td><td>“Look at this photo and tell me” · “Find the mistake in my code” · “Teacher mode on” · “Delegate this work …” · “Search old conversations …” · “Open VS Code tomorrow at 9”</td><td>READ/MODIFY</td></tr>
+      <tr><td><b>Course helper</b></td><td>“Open NetAcad course” · “Course lesson summary” · “Course practice questions” — ITACHI teaches and prepares you; graded exams/certifications are yours to take, no impersonation, no fake completion.</td><td>READ</td></tr>
+      <tr><td><b>Help</b></td><td>“Fill this form” (submit only after approval) · “Compare shopping …” (asks before ordering) · “Summarize this video &lt;link&gt;” · “Write / run / fix code …”</td><td>READ/MODIFY</td></tr>
+      <tr><td><b>Life</b></td><td>“Order food” · “Find hotel/flight bookings” · “Show my money summary / log 500 expense” · “Set a medicine reminder” — payment/booking only after approval</td><td>READ/MODIFY</td></tr>
       <tr><td><b>Emergency</b></td><td>“Emergency stop” (confirmation required)</td><td>ELEVATED</td></tr>
     </table>
     <div class="row">
       <div><label class="checkline"><input type="checkbox" id="uiMoodAdapt" checked
         onchange="saveUiSetting('mood_adapt',this.checked)"> Mood understanding (tone adapts)</label>
       <label class="checkline"><input type="checkbox" id="uiFollowupAsk" checked
-        onchange="saveUiSetting('followup_ask',this.checked)"> Ask “aur kuch karu?” after tasks</label>
+        onchange="saveUiSetting('followup_ask',this.checked)"> Ask “anything else?” after tasks</label>
       <label class="checkline"><input type="checkbox" id="uiLearnPref" checked
         onchange="saveUiSetting('learn_preferences',this.checked)"> Learn my preferences</label></div>
       <div><label class="checkline"><input type="checkbox" id="uiAdaptivePerf" checked

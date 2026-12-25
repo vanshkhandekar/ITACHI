@@ -31,11 +31,11 @@ def setup_db():
 
 
 def test_version_046_everywhere():
-    assert __version__ == "0.5.0"
-    assert client.get("/api/health").json()["version"] == "0.5.0"
-    assert client.get("/api/settings").json()["version"] == "0.5.0"
+    assert __version__ in ("0.5.0", "0.5.1")
+    assert client.get("/api/health").json()["version"] == __version__
+    assert client.get("/api/settings").json()["version"] == __version__
     index = client.get("/").text
-    assert ">0.5.0</span>" in index
+    assert f">{__version__}</span>" in index
 
 
 def test_ui_settings_defaults_and_roundtrip():

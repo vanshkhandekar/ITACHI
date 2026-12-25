@@ -12,6 +12,8 @@ no key, no fake audio: a clear setup error is returned instead.
 Voice selection here is fully independent of AI model/provider selection:
 profiles carry their own encrypted key and never read provider tables.
 """
+from __future__ import annotations
+
 import base64
 import json
 import time
@@ -61,8 +63,10 @@ async def list_free_fish_voices(api_key: str, language: str = "hi") -> dict:
     is preselected and sorted first, injected if the API page omits it.
     """
     if not (api_key or "").strip():
-        raise VoiceError("Enter your Fish Audio API key first, then fetch "
-                         "the free voices.", status=400, code="missing_key")
+        raise VoiceError("No Fish Audio API key/profile is set up yet. "
+                         "Enter your Fish Audio API key in Voice Studio, "
+                         "then fetch the free voices.",
+                         status=400, code="missing_key")
     result = await list_voices(_temp_fish_profile(api_key, language=language))
     voices, seen = [], set()
     for v in result.get("voices", []):
@@ -84,12 +88,55 @@ async def list_free_fish_voices(api_key: str, language: str = "hi") -> dict:
                     "s3-pro-free model, no credit needed."}
 
 
+def no_fish_profile_error() -> VoiceError:
+    """Honest setup error when preview/TTS has no Fish profile.
+
+    Fish Audio is ITACHI's one voice API: preview must never silently
+    fall back to edge-tts (or any other engine) when no Fish profile
+    is set up — that produced confusing raw edge-tts SSL toasts and a
+    voice the user never chose."""
+    return VoiceError(
+        "No Fish Audio voice profile is set up yet. Add your Fish "
+        "Audio API key in Voice Studio and select a voice, then "
+        "preview again. ITACHI uses Fish Audio as its one voice API, "
+        "so preview does not fall back to another TTS engine.",
+        status=503, code="no_fish_profile")
+
+
+def require_fish_preview_profile(profile: dict | None) -> dict:
+    """Return the profile if it can preview via Fish, else raise the
+    honest setup error. Callers (preview/TTS endpoints) must use this
+    instead of falling through to edge-tts when profile is missing,
+    is a legacy non-Fish profile, or has no key saved."""
+    if not profile or profile.get("provider") != "fish_audio":
+        raise no_fish_profile_error()
+    if not crypto.decrypt(profile.get("encrypted_key") or ""):
+        raise VoiceError(
+            "Fish Audio profile has no API key saved yet. Add your "
+            "Fish Audio API key in Voice Studio, then preview again. "
+            "Preview does not fall back to another TTS engine.",
+            status=503, code="missing_key")
+    return profile
+
+
+async def preview_voice(profile: dict | None, text: str):
+    """Preview synthesis for a saved profile — Fish only, no fallback.
+
+    Returns (audio, media_type, engine) like synthesize()."""
+    profile = require_fish_preview_profile(profile)
+    return await synthesize(
+        profile, (text or "")[:500] or "Hello, I am ITACHI.")
+
+
 async def preview_free_fish_voice(api_key: str, reference_id: str,
                                   text: str, language: str = "hi"):
     """Synthesize a preview with s3-pro-free forced (never paid model)."""
     if not (api_key or "").strip():
-        raise VoiceError("Enter your Fish Audio API key first.",
-                         status=400, code="missing_key")
+        raise VoiceError(
+            "No Fish Audio API key/profile is set up yet. Enter your "
+            "Fish Audio API key in Voice Studio first — preview does "
+            "not fall back to another TTS engine.",
+            status=400, code="missing_key")
     profile = _temp_fish_profile(api_key, reference_id, language)
     return await synthesize(profile, (text or "")[:500] or
                             "Hello, I am ITACHI.")
@@ -145,6 +192,40 @@ def _map_error(engine: str, r: httpx.Response) -> VoiceError:
                       status=502, code="provider_error")
 
 
+def _connection_error(engine: str, e: Exception) -> VoiceError:
+    """Map a transport failure to a plain setup/connectivity message.
+
+    The raw exception (e.g. '[SSL: CERTIFICATE_VERIFY_FAILED] ...')
+    must never reach the UI toast: it tells the user nothing they can
+    act on. Classify TLS / DNS / refused and say what to check."""
+    label = "Fish Audio" if engine == "fish_audio" else engine
+    text = f"{type(e).__name__}: {e}".lower()
+    if any(k in text for k in ("ssl", "certificate", "tls",
+                               "cert_verify", "handshake")):
+        return VoiceError(
+            f"{label}: secure connection (TLS) could not be verified. "
+            "Check your internet connection, system date/time, and any "
+            "proxy/antivirus TLS interception, then retry. No other "
+            "voice engine was used.",
+            status=502, code="tls_failed")
+    if any(k in text for k in ("getaddrinfo", "name resolution",
+                               "nodename", "temporary failure in name",
+                               "name or service not known")):
+        return VoiceError(
+            f"{label}: could not resolve the service address (DNS). "
+            "Check your internet connection, then retry.",
+            status=502, code="dns_failed")
+    if "connection refused" in text or "connecterror" in text:
+        return VoiceError(
+            f"{label}: connection was refused. Check your internet "
+            "connection / endpoint, then retry.",
+            status=502, code="connection_failed")
+    return VoiceError(
+        f"{label}: connection failed. Check your internet connection, "
+        "then retry.",
+        status=502, code="connection_failed")
+
+
 async def _request(engine: str, method: str, url: str, **kw) -> httpx.Response:
     try:
         async with _client() as client:
@@ -153,8 +234,7 @@ async def _request(engine: str, method: str, url: str, **kw) -> httpx.Response:
         raise VoiceError(f"{engine}: request timed out. Check internet / endpoint.",
                          status=504, code="timeout")
     except httpx.HTTPError as e:
-        raise VoiceError(f"{engine}: connection failed: {e}",
-                         status=502, code="connection_failed")
+        raise _connection_error(engine, e)
     if r.status_code >= 400:
         raise _map_error(engine, r)
     return r
@@ -167,7 +247,7 @@ def _base(profile: dict, default: str) -> str:
 # ---------------------------------------------------------------- synthesis
 async def synthesize(profile: dict, text: str) -> tuple[bytes, str, str]:
     """Return (audio_bytes, media_type, engine). Raises VoiceError honestly."""
-    engine = profile.get("provider", "edge")
+    engine = profile.get("provider") or ""
     extra = _extra(profile)
     voice = (profile.get("voice_name") or "").strip()
     speed = float(profile.get("speed") or 1.0)
@@ -344,9 +424,12 @@ async def synthesize(profile: dict, text: str) -> tuple[bytes, str, str]:
         ctype = r.headers.get("content-type", "audio/wav").split(";")[0]
         return r.content, ctype, engine
 
-    raise VoiceError(f"Engine '{engine}' is not a server TTS engine "
-                     "(browser voice runs in the PWA).", status=400,
-                     code="unsupported_engine")
+    if engine in ("edge", "browser", "", None):
+        # Fish is the one voice API: an edge/browser/absent profile is
+        # a setup gap, not a licence to synthesise with edge-tts.
+        raise no_fish_profile_error()
+    raise VoiceError(f"Engine '{engine}' is not a server TTS engine.",
+                     status=400, code="unsupported_engine")
 
 
 # ------------------------------------------------------- discovery / testing
@@ -541,7 +624,7 @@ async def synthesize_stream(profile: dict, text: str):
     """Yield audio chunks. Fish Audio streams chunked bytes from /v1/tts
     (official); other engines yield their full audio as one chunk
     (documented non-streaming)."""
-    engine = profile.get("provider", "edge")
+    engine = profile.get("provider") or ""
     if engine != "fish_audio":
         audio, _media, _eng = await synthesize(profile, text)
         yield audio
@@ -575,5 +658,4 @@ async def synthesize_stream(profile: dict, text: str):
     except httpx.TimeoutException:
         raise VoiceError("fish_audio: stream timed out.", status=504, code="timeout")
     except httpx.HTTPError as e:
-        raise VoiceError(f"fish_audio: connection failed: {e}",
-                         status=502, code="connection_failed")
+        raise _connection_error("fish_audio", e)

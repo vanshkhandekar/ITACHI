@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import config, db, providers  # noqa: E402
+from app import __version__, config, db, providers  # noqa: E402
 from app.main import app  # noqa: E402
 
 client = TestClient(app, base_url="http://127.0.0.1")
@@ -807,7 +807,7 @@ def test_companion_actions_mocked_subprocess(monkeypatch):
 
 def test_pwa_manifest_and_shell():
     m = client.get("/static/manifest.json").json()
-    assert m["name"] == "ITACHI" and m["display"] == "standalone"
+    assert m["name"].startswith("ITACHI") and m["display"] == "standalone"
     assert m["icons"] and m["start_url"] == "/"
     sw = client.get("/static/sw.js").text
     assert "venom-v1.1" in sw and "/api/" in sw
@@ -815,4 +815,4 @@ def test_pwa_manifest_and_shell():
     assert 'name="viewport"' in html and "Fish Audio" in html
     assert client.get("/static/test-page.html").status_code == 200
     assert client.get("/api/browser/status").json()["running"] is False
-    assert client.get("/api/health").json()["version"] == "0.5.0"
+    assert client.get("/api/health").json()["version"] == __version__

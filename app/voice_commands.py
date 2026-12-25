@@ -1,6 +1,7 @@
 """ITACHI 0.5.0 — general voice/text commands (same style as 0.4.9 eye
 commands). Spoken English + Hinglish + Devanagari transcript; UI text
-stays English. Mirrored in static/app.js (parseVoiceCommand).
+stays English. Backend is the single parser (JS sends text here; eye has a
+JS mirror for instant switch, audited via backend).
 
 Commands: eye switch (delegates to eye_commands), Deep Focus on/off,
 mini popup open/close, animation on/off (main/popup/both), wallpaper
@@ -40,7 +41,8 @@ _DEVANAGARI = [
     ("मेरा", "mera"), ("मेरी", "meri"), ("कल", "kal"), ("बजे", "baje"),
     ("वॉल्यूम", "volume"), ("आवाज", "voice"), ("ब्राइटनेस", "brightness"),
     ("एक्टिवेट", "activate"), ("डीएक्टिवेट", "deactivate"),
-    ("जाग", "jaag"), ("सो", "so"), ("जाओ", "jao"), ("हो", "ho"),
+    ("जाग", "jaag"), ("सो", "so"), ("जाओ", "jao"), ("जा", "ja"),
+    ("पूरा", "pura"), ("पूरी", "pura"), ("हो", "ho"),
     ("वाईफाई", "wifi"), ("ब्लूटूथ", "bluetooth"), ("गाना", "gaana"),
     ("म्यूजिक", "music"), ("फाइल", "file"), ("फोल्डर", "folder"),
     ("क्लिपबोर्ड", "clipboard"), ("थीम", "theme"), ("विंडो", "window"),
@@ -120,22 +122,45 @@ def parse_voice_command(text: str):
     has_on = bool(cwords & _ON)
     has_off = bool(cwords & _OFF)
     question = bool(cwords & _QUESTION)
+    # Negation: "mat kholo / mat lagao / order cancel" never executes.
+    if "mat" in cwords or "dont" in cwords or "cancel karo" in core_norm \
+            or core_norm.startswith("cancel "):
+        return None
+    # Question guard FIRST (before every parser): questions go to chat.
+    _allow_q = ("screen par kya", "what is on my screen", "kya bol sakta",
+                "what can i say", "aaj kya kiya", "humne kya baat",
+                "kya baat ki thi", "system status", "status batao",
+                "briefing sunao", "briefing batao", "pasand kya",
+                "routine kya", "course progress", "clipboard kya hai",
+                "purani baat", "translate karo", "translation")
+    if question and not any(a in core_norm for a in _allow_q):
+        return None
+    # Wallpaper named eye wins over eye switch.
+    if "wallpaper" in cwords:
+        for style, names in _WALLPAPERS:
+            if any(n in core_norm for n in names):
+                return _cmd("wallpaper", f"Wallpaper: {style}.",
+                            "Wallpaper badal diya.", bg_style=style)
 
-    _sch = re.match(r"^(?:hey\s+)?(?:itachi[, ]*)?(kal|aaj)?\s*"
-                    r"(\d{1,2})(?::(\d{2}))?\s*baje\s+(.+)$", raw_low) or \
-        re.match(r"^(?:hey\s+)?(?:itachi[, ]*)?(\d+)\s*minute\s+"
-                 r"(?:baad|bad)\s+(.+)$", raw_low)
-    if _sch:
-        if "minute" in raw_low and "baje" not in raw_low:
-            return _cmd("schedule_voice_task", "Scheduled.",
-                        f"{_sch.group(1)} minute baad kaam kar dunga.",
-                        command_text=_sch.group(2).strip(),
-                        minutes=int(_sch.group(1)))
+    _rel = re.match(r"^(?:hey\s+)?(?:itachi[, ]*)?(\d+)\s*"
+                    r"(minutes|minute|ghante|ghanta|hour|hours)\s+"
+                    r"(?:baad|bad)\s+(.+)$", raw_low)
+    if _rel:
+        mins = int(_rel.group(1)) * (1 if _rel.group(2).startswith("minute") else 60)
         return _cmd("schedule_voice_task", "Scheduled.",
-                    f"{_sch.group(2)} baje kaam kar dunga.",
+                    f"{mins} minute baad kaam kar dunga.",
+                    command_text=_rel.group(3).strip(), minutes=mins)
+    _sch = re.match(r"^(?:hey\s+)?(?:itachi[, ]*)?(kal|aaj)?\s*"
+                    r"(\d{1,2})(?::(\d{2}))?\s*baje\s+(.+)$", raw_low)
+    if _sch:
+        hour, minute = int(_sch.group(2)), int(_sch.group(3) or 0)
+        if hour > 23 or minute > 59:
+            return _cmd("clarification", "That time does not look right.",
+                        "Time sahi nahi laga. Dobara bolo, jaise kal 9 baje.")
+        return _cmd("schedule_voice_task", "Scheduled.",
+                    f"{hour} baje kaam kar dunga.",
                     command_text=_sch.group(4).strip(),
-                    hour=int(_sch.group(2)),
-                    minute=int(_sch.group(3) or 0),
+                    hour=hour, minute=minute,
                     tomorrow=(_sch.group(1) == "kal"))
     _sc = re.match(r"^(?:hey\s+)?(?:itachi[, ]*)?shortcut\s+banao\s+"
                    r"(.+?)\s+(?:matlab|=|means)\s+(.+)$", raw_low)
@@ -156,7 +181,8 @@ def parse_voice_command(text: str):
 
     # --- 0.5.0 idea 1: morning briefing (spoken summary) ---
     if "briefing" in cwords or core_norm in (
-            "morning briefing", "aaj ka plan", "aaj ka briefing",
+            "morning briefing", "aaj ka plan", "aaj ka plan batao",
+            "aaj ka briefing",
             "subah ki briefing", "din ka plan"):
         if not (question and not cwords & {"sunao", "batao", "do", "suna"}):
             return _cmd("briefing", "Morning briefing.",
@@ -197,15 +223,21 @@ def parse_voice_command(text: str):
         if m:
             due_minutes = int(m.group(1)) * 60
         hour = None
-        m = re.search(r"(\d{1,2})\s*(baje|am|pm)", core_norm)
+        due_minute = 0
+        m = re.search(r"(\d{1,2})(?:\s+(\d{2}))?\s*(baje|am|pm)", core_norm)
         if m:
             hour = int(m.group(1))
+            due_minute = int(m.group(2) or 0)
+            if hour > 23 or due_minute > 59:
+                return _cmd("clarification",
+                            "That time does not look right.",
+                            "Time sahi nahi laga. Dobara bolo, jaise 9:30 baje.")
             if "pm" in core_norm and hour < 12:
                 hour += 12
         content = re.sub(r"\b\d+\s*(minute|min|mint|ghante|ghanta|hour|hours)"
                          r"\s*(me|mein|baad)?\b", "", content)
         content = re.sub(r"\b(kal|tomorrow|subah|morning|shaam|evening)?\s*"
-                         r"\d{1,2}\s*(baje|am|pm)\b", "", content)
+                         r"\d{1,2}(?::\d{2})?\s*(baje|am|pm)\b", "", content)
         content = re.sub(r"\b(reminder\s+(lagao|laga do|set karo|set)?|"
                          r"yaad\s+(dilana|dilao))\b", "", content)
         content = re.sub(r"\s+", " ", content).strip(" .,")
@@ -213,7 +245,7 @@ def parse_voice_command(text: str):
             return _cmd("reminder", f"Reminder set: {content}",
                         f"Reminder laga diya: {content}",
                         content=content, due_in_minutes=due_minutes,
-                        due_hour=hour,
+                        due_hour=hour, due_minute=due_minute,
                         tomorrow=("kal" in cwords or "tomorrow" in cwords))
         return None
 
@@ -236,8 +268,9 @@ def parse_voice_command(text: str):
         if not target.startswith("http"):
             target = "https://" + target
         authorized = bool(cwords & {"authorized", "confirm", "confirmed",
-                                    "meri", "mera", "my", "own", "pakka",
-                                    "haan", "yes"})
+                                    "pakka"}) or \
+            "meri website hai confirm" in core_norm or \
+            "my website confirm" in core_norm
         out = _cmd("pentest_scan", f"Starting security scan: {target}",
                    f"Security scan shuru kar raha hoon: {target}",
                    url=target)
@@ -332,15 +365,20 @@ def parse_voice_command(text: str):
             return _cmd("course_open", "Opening course.",
                         "Course khol raha hoon. Padh ke samjhaunga, "
                         "practice karwaunga.", url=url)
-        if cwords & {"summary", "samjhao", "padho", "batao"}:
-            return _cmd("course_summarize", "Lesson summary.",
-                        "Lesson padh ke summary sunata hoon.")
-        if cwords & {"practice", "sawaal", "question", "quiz"}:
-            return _cmd("course_practice", "Practice questions.",
-                        "Practice sawaal banata hoon.")
+        if cwords & {"exam", "test", "certification", "quiz"} and \
+                cwords & {"solve", "kar", "karo", "de", "do", "complete"}:
+            return _cmd("course_guardrail", "Exam help: learn first.",
+                        "Exam tum khud doge, main padha ke taiyaar "
+                        "karunga. Practice sawaal banau?")
         if cwords & {"progress", "kitna", "hisaab"}:
             return _cmd("course_progress", "Course progress.",
                         "Course progress batata hoon.")
+        if cwords & {"summary", "samjhao", "padho", "batao"}:
+            return _cmd("course_summarize", "Lesson summary.",
+                        "Lesson padh ke summary sunata hoon.")
+        if cwords & {"practice", "sawaal", "question"}:
+            return _cmd("course_practice", "Practice questions.",
+                        "Practice sawaal banata hoon.")
 
 
     # food / booking (final payment/booking only after approval)
@@ -386,7 +424,7 @@ def parse_voice_command(text: str):
     if cwords & {"khareedna", "kharidna", "shopping", "compare"} or \
             ("price" in cwords and cwords & {"compare", "batao", "dekho"}):
         item = re.sub(r"\b(compare|karo|kar|shopping|khareedna|kharidna|"
-                      r"price|batao|dekho|itachi|hey|mujhe|chahiye)\b",
+                      r"price|batao|dekho|itachi|hey|mujhe|chahiye|hai|order|karo)\b",
                       "", core_norm).strip()
         return _cmd("shopping_compare", f"Comparing: {item}",
                     "Price compare karke batata hoon. Order se pehle "
@@ -407,6 +445,9 @@ def parse_voice_command(text: str):
     if "code" in cwords and cwords & {"likho", "banao", "write"}:
         task = re.sub(r"^.*?(?:code likho|code banao)\s*", "",
                       raw_low).strip()
+        if not task:
+            task = re.sub(r"\b(code|likho|banao|ka|ke|itachi|hey)\b",
+                          "", core_norm).strip()
         return _cmd("code_write", "Writing code.",
                     "Code likh raha hoon.", task=task)
     if "code" in cwords and cwords & {"chalao", "run", "chalana"}:
@@ -539,12 +580,20 @@ def parse_voice_command(text: str):
         if re.search(r"\b(itachi\s+)?(activate|jaag jao|chalu ho ja|"
                      r"wake up|uth jao)\b", core_norm) and \
                 not cwords & {"focus", "popup", "animation", "voice",
-                              "wifi", "bluetooth", "lite"}:
+                              "wifi", "bluetooth", "lite", "emergency",
+                              "settings", "pentest", "scan", "theme",
+                              "wallpaper", "sidebar", "game", "work",
+                              "quiet", "teacher", "course"}:
             return _cmd("activation", "ITACHI activated — listening.",
                         "Haan bhai, sun raha hoon. Bolo kya karna hai?",
                         state="listening")
-        if re.search(r"\b(deactivate|band ho ja|so jao|sleep|"
-                     r"chup ho ja)\b", core_norm):
+        if re.search(r"\b(deactivate|band ho ja|band ho jao|so jao|"
+                     r"so ja|sleep|chup ho ja)\b", core_norm) and \
+                not cwords & {"focus", "popup", "animation", "voice",
+                              "wifi", "bluetooth", "lite", "emergency",
+                              "settings", "pentest", "theme", "wallpaper",
+                              "sidebar", "game", "work", "quiet",
+                              "teacher", "course", "music", "gaana"}:
             off = bool(cwords & {"pura", "poora", "completely", "full",
                                  "hamesha"})
             return _cmd("activation",
@@ -586,6 +635,12 @@ def parse_voice_command(text: str):
         return _cmd("eye_style", eye["confirmation"], eye["spoken"],
                     eye_style=eye["eye_style"])
 
+    if "focus page" in core_norm:
+        return _cmd("open_page", "Opening Deep Focus.",
+                    "Deep Focus khol raha hoon.", page="focus")
+    if "voice page" in core_norm or "voice assistant" in core_norm:
+        return _cmd("open_page", "Opening Voice Assistant.",
+                    "Voice Assistant khol raha hoon.", page="voice")
     # --- Deep Focus ---
     if "focus" in cwords:
         if has_off:
@@ -720,7 +775,7 @@ def parse_voice_command(text: str):
     num_m = re.search(r"(\d{1,3})", core_norm)
     if "volume" in cwords or ("awaaz" in cwords and
                               cwords & {"badhao", "kam", "mute", "tez", "dhire"}):
-        if "mute" in cwords:
+        if "mute" in cwords or cwords & {"band", "off"}:
             level = "mute"
         elif cwords & {"badhao", "tez", "up", "increase"}:
             level = "up"
@@ -819,6 +874,10 @@ def parse_voice_command(text: str):
                           f"Listing {folder}.", f"{folder} dikha raha hoon.")
         if cwords & {"banao", "create", "mkdir"}:
             m = re.search(r"folder\s+(\S+)", raw_low)
+            if m and m.group(1) in ("banao", "create", "mkdir"):
+                m2 = re.search(r"(\S+)\s+folder\s+(?:banao|create)",
+                               raw_low)
+                m = m2
             if m:
                 return device("file_mkdir", {"path": m.group(1)},
                               f"Create folder {m.group(1)}.",
@@ -895,6 +954,27 @@ def parse_voice_command(text: str):
         return _cmd("open_page", "Opening Automation.",
                     "Reminders dikha raha hoon.", page="automation")
 
+    if core_norm in ("terminal kholo", "terminal open", "open terminal"):
+        return device("open_app", {"app": "konsole", "path": ""},
+                      "Opening terminal on your laptop.",
+                      "Laptop par terminal khol raha hoon.")
+    if core_norm in ("code kholo", "open code"):
+        return device("open_app", {"app": "code", "path": ""},
+                      "Opening VS Code on your laptop.",
+                      "Laptop par VS Code khol raha hoon.")
+    if cwords & {"downloads", "documents", "pictures", "desktop"} and \
+            cwords & {"kholo", "open", "dikhao"}:
+        folder = next(n.capitalize() for n in
+                      ("downloads", "documents", "pictures", "desktop")
+                      if n in cwords)
+        return device("list_files", {"path": folder},
+                      f"Listing {folder}.", f"{folder} dikha raha hoon.")
+    if domain_m and cwords & {"open", "kholo"}:
+        return _cmd("browser_open", f"Opening {domain_m.group(1)}.",
+                    "Browser me khol raha hoon.",
+                    url=("https://" + domain_m.group(1)
+                         if not domain_m.group(1).startswith("http")
+                         else domain_m.group(1)))
     # apps open/close (allowlist, CONTROL tier)
     for app, names in _APPS:
         if any(n in core_norm for n in names):
@@ -913,13 +993,15 @@ def parse_voice_command(text: str):
             return None
 
     # --- open page ---
-    if cwords & {"open", "kholo", "dikhao", "jao", "show", "go"} or \
+    if cwords & {"open", "kholo", "dikhao", "jao", "show", "go",
+                 "activate"} or \
             len(core) <= 3:
         for page, names in _PAGES:
             if any(re.search(r"\b" + re.escape(n) + r"\b", core_norm)
                    for n in names):
                 if not (cwords & {"open", "kholo", "dikhao", "jao",
-                                  "show", "go", "page", "khol"}):
+                                  "show", "go", "page", "khol",
+                                  "activate"}):
                     # bare page name only when the whole utterance is it
                     if core_norm not in names and \
                             core_norm not in tuple(n + " page" for n in names):

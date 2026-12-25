@@ -47,8 +47,49 @@ async def _run_one(task: dict) -> str:
             return (f"Scheduled command needs your confirmation, "
                     f"not auto-run: {text}")
         cmd, params = parsed["command"], parsed["params"]
+        # Terminal tiering applies to scheduled work too.
+        if cmd == "pc_device" and params.get("action") == "term_run":
+            tc = tools.classify_terminal(
+                params["device_params"].get("command", ""))
+            if tc["tier_num"] >= 2:
+                return (f"Scheduled terminal command needs confirmation "
+                        f"(tier {tc['tier_num']}), not auto-run: {text}")
+        # UI/settings commands execute for real via settings store.
+        from . import features045 as _f
+        if cmd == "eye_style":
+            _f.put_ui_settings({"eye_style": params["eye_style"]})
+            return f"Scheduled command done: {parsed['confirmation']}"
+        if cmd == "animation":
+            patch = {}
+            if params["target"] in ("main", "both"):
+                patch["main_anim"] = params["on"]
+            if params["target"] in ("popup", "both"):
+                patch["mini_anim"] = params["on"]
+            _f.put_ui_settings(patch)
+            return f"Scheduled command done: {parsed['confirmation']}"
+        if cmd == "ui_setting":
+            _f.put_ui_settings(params["patch"])
+            return f"Scheduled command done: {parsed['confirmation']}"
+        if cmd == "activation":
+            _f.put_ui_settings({"activation_state": params["state"]})
+            return f"Scheduled command done: {parsed['confirmation']}"
+        if cmd == "system_status":
+            info = tools.system_info()
+            return (f"Scheduled system status — CPU cores "
+                    f"{info['cpu_count']}, RAM available "
+                    f"{info['ram_available_mb']} MB, disk free "
+                    f"{info['disk_free_gb']} GB")
+        if cmd == "remember":
+            mid = db.new_id()
+            db.execute("INSERT INTO memory(id,kind,title,content,tags,"
+                       "created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                       (mid, "fact", params["content"][:80],
+                        params["content"], "voice scheduled",
+                        db.now(), db.now()))
+            return f"Scheduled command done: {parsed['confirmation']}"
         device_map = {"pc_open_app": ("open_app", params),
-                      "device_action": (params.get("action", ""), params)}
+                      "pc_device": (params.get("action", ""),
+                                    params.get("device_params", {}))}
         if cmd in device_map:
             action_name, aparams = device_map[cmd]
             dev = db.row("SELECT id FROM devices ORDER BY last_seen_at "
@@ -58,7 +99,8 @@ async def _run_one(task: dict) -> str:
             from . import agents as _agents
             _agents.queue_device_task(dev["id"], action_name, aparams)
             return f"Scheduled command queued to laptop: {text}"
-        return f"Scheduled command ready: {parsed['confirmation']}"
+        return (f"Scheduled command needs the dashboard open to run, "
+                f"not auto-run: {text}")
     raise ValueError(f"Unknown task action: {action}")
 
 

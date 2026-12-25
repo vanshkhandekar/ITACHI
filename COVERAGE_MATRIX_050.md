@@ -20,3 +20,16 @@
 | Food/booking, travel, money account, health reminders | PARTIAL | Options/compare; payment/booking final step user |
 | Auto-update, offline mode, dictation, two voices, hand gestures, voice identity, morning wake-up | NOT IMPLEMENTED | User explicitly excluded |
 | Windows runtime, Arch KDE double-click/tray, Android PWA | NOT TESTED | Physical validation pending |
+
+## 0.5.1 deep-completion pass (2026-12-25)
+Fixed from audit: scheduled voice tasks now execute (settings/system/
+remember/device queue, terminal tiering), time validation (no 500),
+question + negation guards first, activation target shielding,
+pentest invalid/private target = blocked with no score, Fish-only
+preview (no edge fallback), popup /mini 404, topbar clipping, mini
+branding, silent validation toasts, voice orb labels, clarification
+"haan" executes, multi-command aur/comma, English UI leaks, installer
+path + English messages. Regression: tests/test_051.py +
+tests/test_051_backend.py. Remaining PARTIAL/NOT TESTED unchanged:
+physical laptop mic/double-click/tray, Windows runtime, Android,
+live Fish/Groq/Gemini keys in dashboard, companion device actions.

@@ -900,24 +900,15 @@ async def tts(body: TtsIn):
             return Response(content=audio, media_type=media,
                             headers={"X-ITACHI-TTS-Engine": engine})
         except voice_cloud.VoiceError as e:
-            if not body.allow_fallback:
-                return JSONResponse({"ok": False, "code": e.code, "error": str(e)},
-                                    status_code=e.status)
-            db.log("warn", "voice", f"TTS {profile['provider']} failed ({e.code}); "
-                                   "automatic local (edge) fallback used")
-        except Exception as e:  # noqa: BLE001 - edge-tts network failure etc.
-            if not body.allow_fallback:
-                raise HTTPException(502, f"Server TTS failed: {e}. "
-                                         "Browser speechSynthesis preview still works.")
-    try:
-        audio = await voice.synthesize_edge(text, body.language,
-                                            body.voice_name, body.speed)
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(502, f"Server TTS failed: {e}. "
-                                 "Browser speechSynthesis preview still works offline.")
-    return Response(content=audio, media_type="audio/mpeg",
-                    headers={"X-ITACHI-TTS-Engine": "edge",
-                             "X-ITACHI-TTS-Fallback": "local"})
+            return JSONResponse({"ok": False, "code": e.code, "error": str(e)},
+                                status_code=e.status)
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(502, "Server TTS failed. Check the Fish "
+                                     "Audio key in Voice Studio; browser "
+                                     "voice fallback still works.")
+    err = voice_cloud.no_fish_profile_error()
+    return JSONResponse({"ok": False, "code": err.code, "error": str(err)},
+                        status_code=err.status)
 
 
 @app.post("/api/voice/tts/stream")
@@ -985,12 +976,13 @@ async def voice_preview(vid: str, body: dict = {}):
     text = (body.get("text") or "Hello, I am ITACHI. Your intelligence, "
             "your control, no limits.")[:500]
     try:
-        audio, media, engine = await voice.synthesize_profile(profile, text)
+        audio, media, engine = await voice_cloud.preview_voice(profile, text)
     except voice_cloud.VoiceError as e:
         return JSONResponse({"ok": False, "code": e.code, "error": str(e)},
                             status_code=e.status)
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(502, f"Preview synthesis failed: {e}")
+    except Exception:  # noqa: BLE001
+        raise HTTPException(502, "Preview synthesis failed. Check the "
+                                 "Fish Audio key and internet connection.")
     return Response(content=audio, media_type=media,
                     headers={"X-ITACHI-TTS-Engine": engine})
 
@@ -2305,6 +2297,40 @@ def put_ui_settings(body: dict):
         raise HTTPException(400, str(e))
 
 
+@app.get("/api/update/check")
+async def update_check(manifest_url: str = ""):
+    """In-tool update check against the configured manifest URL."""
+    from . import updater
+    try:
+        return await updater.check_for_updates(manifest_url)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Update check failed: {e}")
+
+
+@app.post("/api/update/install")
+async def update_install(body: dict = {}):
+    """Download + SHA256-verify + install update, preserving
+    data/keys/settings. Restart required afterwards."""
+    from . import updater
+    try:
+        return await updater.download_and_install(
+            str(body.get("manifest_url") or ""),
+            force=bool(body.get("force")))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Update failed: {e}")
+
+
+@app.post("/api/update/rollback")
+def update_rollback(body: dict = {}):
+    from . import updater
+    try:
+        return updater.rollback(str(body.get("backup_path") or ""))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.post("/api/settings/ui/reset")
 def reset_ui_settings():
     """Reset all UI settings to defaults; returns the full settings."""
@@ -2334,9 +2360,12 @@ def voice_command(body: dict):
     needs_confirmation commands never execute on first utterance."""
     text_in = str(body.get("text") or "")
     # Learned voice shortcuts win: exact phrase -> stored command text.
+    import re as _re
+    _norm_sc = _re.sub(r"^(hey\s+)?itachi[, ]*", "",
+                       text_in.strip().lower()).strip(" .!?")
     _sc = db.row("SELECT content FROM memory WHERE kind='shortcut' AND "
                  "lower(title)=? ORDER BY updated_at DESC LIMIT 1",
-                 (text_in.strip().lower(),))
+                 (_norm_sc,))
     if _sc and _sc["content"].strip().lower() != text_in.strip().lower():
         text_in = _sc["content"]
     parsed = voice_commands.parse_voice_command(text_in)
@@ -2418,7 +2447,8 @@ def voice_command(body: dict):
         if params.get("due_in_minutes"):
             due = _time.time() + params["due_in_minutes"] * 60
         elif params.get("due_hour") is not None:
-            when = _dt.now().replace(hour=params["due_hour"], minute=0,
+            when = _dt.now().replace(hour=params["due_hour"] % 24,
+                                     minute=params.get("due_minute", 0) % 60,
                                      second=0, microsecond=0)
             if params.get("tomorrow") or when.timestamp() <= _time.time():
                 when += _td(days=1)
@@ -2557,7 +2587,8 @@ def voice_command(body: dict):
                             "exams and certifications are yours to take "
                             "yourself — no impersonation, no fake "
                             "completion.")
-        features045.append_audit("course_helper", cmd)
+        if cmd != "course_progress":
+            features045.append_audit("course_helper", cmd)
         if cmd == "course_progress":
             rows = db.rows("SELECT detail, ts FROM audit_history WHERE "
                            "event='course_helper' ORDER BY ts DESC LIMIT 20")

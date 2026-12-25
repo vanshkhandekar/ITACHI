@@ -92,3 +92,22 @@ else echo "exe SKIP: makensis not available"; fi
 cd "$REL" && sha256sum "ITACHI-$V-Linux-App.tar.gz" "itachi_${V}_amd64.deb" \
   "ITACHI-$V-x86_64.AppImage" "ITACHI-$V-Setup.exe" 2>/dev/null > "ITACHI-$V-SHA256SUMS.txt"
 ls -lh "$REL" | grep "$V"
+# Update manifest for the in-tool updater (upload with the release)
+python3 - "$V" "$REL" <<'PYEOF'
+import hashlib, json, sys
+from pathlib import Path
+v, rel = sys.argv[1], Path(sys.argv[2])
+def sha(name):
+    p = rel / name
+    return hashlib.sha256(p.read_bytes()).hexdigest() if p.exists() else ""
+manifest = {
+    "version": v,
+    "notes": f"ITACHI {v}",
+    "package_url": f"https://github.com/CyberFranky/itachi/releases/download/v{v}/ITACHI-{v}-Linux-App.tar.gz",
+    "sha256": sha(f"ITACHI-{v}-Linux-App.tar.gz"),
+    "appimage_url": f"https://github.com/CyberFranky/itachi/releases/download/v{v}/ITACHI-{v}-x86_64.AppImage",
+    "appimage_sha256": sha(f"ITACHI-{v}-x86_64.AppImage"),
+}
+(rel / "update.json").write_text(json.dumps(manifest, indent=2))
+print("update.json OK")
+PYEOF

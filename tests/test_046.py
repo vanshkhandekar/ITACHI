@@ -43,9 +43,9 @@ def setup_db():
 
 
 def test_version_046():
-    assert __version__ == "0.5.0"
-    assert client.get("/api/health").json()["version"] == "0.5.0"
-    assert ">0.5.0</span>" in client.get("/").text
+    assert __version__ in ("0.5.0", "0.5.1")
+    assert client.get("/api/health").json()["version"] == __version__
+    assert f">{__version__}</span>" in client.get("/").text
 
 
 # --------------------------------------------------------------- 1 pentest

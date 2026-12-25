@@ -1,1 +1,17 @@
-{"background_color": "#0a0507", "description": "ITACHI \u2014 Your Intelligence. Your Control. No Limits.", "display": "standalone", "icons": [{"purpose": "any", "sizes": "any", "src": "/static/icon.svg", "type": "image/svg+xml"}], "name": "ITACHI", "short_name": "ITACHI", "start_url": "/", "theme_color": "#e01e37"}
+{
+  "background_color": "#0a0507",
+  "description": "ITACHI — Your Intelligence. Your Control. No Limits.",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "any",
+      "src": "/static/icon.svg",
+      "type": "image/svg+xml"
+    }
+  ],
+  "name": "ITACHI — Created by Cyber Franky",
+  "short_name": "ITACHI",
+  "start_url": "/",
+  "theme_color": "#e01e37"
+}

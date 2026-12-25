@@ -339,3 +339,16 @@ Approved black/crimson Sharingan UI/eye unchanged. Fixes:
 - **`POST /api/settings/ui/reset`** resets all UI settings to defaults
   (Settings → Reset uses it).
 - Empty/whitespace memory title is rejected `400` (create + update).
+
+## 0.4.7–0.5.1 (2026-12-25)
+- 0.4.7 Rinnegan eye style option; 0.4.8 vibrant glowing Rinnegan,
+  neel default voice, English UI + "ITACHI — Created by Cyber Franky"
+  branding, wallpapers + custom upload.
+- 0.4.9 voice/text eye switch ("Itachi activate Rinnegan").
+- 0.5.0 complete voice access A-to-Z, activation OFF/SLEEP/LISTENING,
+  persona, course/life helpers, transformation FX, free Fish voices.
+- 0.5.1 deep-completion audit fix pass: scheduled execution, time
+  validation, question/negation guards, pentest blocked-no-score,
+  Fish-only preview, popup/topbar/mini/clarification/multi-command
+  fixes, English UI, installer fixes. Demo: release/demo-051.mp4.
+  NOT TESTED: physical laptop/Windows/Android (see coverage matrix).

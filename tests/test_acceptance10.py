@@ -493,7 +493,7 @@ def test_10_cancel_background_task_verified_stopped():
 def test_11_cross_device_pwa_pairing_cloud_vs_local():
     manifest = json.loads((ROOT / "static" / "manifest.json")
                           .read_text(encoding="utf-8"))
-    assert manifest["name"] == "ITACHI" and manifest["short_name"]
+    assert manifest["name"].startswith("ITACHI") and manifest["short_name"]
     assert manifest["display"] == "standalone"
     assert manifest["start_url"] == "/" and manifest["icons"]
     assert manifest["theme_color"] and manifest["background_color"]

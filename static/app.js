@@ -19,16 +19,47 @@ async function api(path, opts = {}) {
     if (t) { authToken = t; sessionStorage.setItem("venom_token", t); return api(path, opts); }
   }
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.detail || data.error || (path + " → HTTP " + r.status));
+  if (!r.ok) {
+    // FastAPI validation detail is an ARRAY of {loc,msg} — stringifying
+    // it raw gave "[object Object]" / silent-looking failures. Flatten
+    // it into a readable message; 429 gets an honest wait message.
+    let msg = data.error || data.detail || "";
+    if (Array.isArray(msg))
+      msg = msg.map((d) => {
+        const field = (d.loc || []).filter((x) => x !== "body").join(".");
+        return (field ? field + ": " : "") + (d.msg || "invalid value");
+      }).join("; ");
+    else if (msg && typeof msg === "object")
+      msg = msg.message || JSON.stringify(msg);
+    if (r.status === 429) {
+      const wait = r.headers.get("Retry-After");
+      msg = "Too many requests (429) — rate limited" +
+        (wait ? ", retry after " + wait + "s" : ", please wait a moment") +
+        (msg ? ". " + msg : "");
+    }
+    const err = new Error(msg || (path + " → HTTP " + r.status));
+    err.status = r.status;
+    throw err;
+  }
   return data;
 }
 const post = (p, body) => api(p, {method: "POST", body: JSON.stringify(body || {})});
 const put = (p, body) => api(p, {method: "PUT", body: JSON.stringify(body || {})});
 const del = (p) => api(p, {method: "DELETE"});
+let toastTimer = null;
 function toast(msg) {
-  const t = $("toast"); t.textContent = msg; t.classList.add("show");
-  setTimeout(() => t.classList.remove("show"), 3400);
+  const t = $("toast"); if (!t) return;
+  t.textContent = String(msg ?? ""); t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 4200);
 }
+// No silent failures: any unhandled async error (memory/cyber/pentest
+// validation, 422/429, network) surfaces as a toast instead of vanishing
+// into the console. Handled errors never reach here, so no duplicates.
+window.addEventListener("unhandledrejection", (e) => {
+  const m = e.reason && e.reason.message ? e.reason.message : String(e.reason || "");
+  if (m) { toast(m); e.preventDefault(); }
+});
 // ---------- 0.4.5 backend-served UI settings + sound cues ----------
 // Main + mini use different browser profiles; DB settings are the one
 // source both read (mini polls). localStorage stays only as fallback.
@@ -158,6 +189,8 @@ async function loadUiSettings() {
   try { uiSettings = {...uiSettings, ...(await api("/api/settings/ui"))}; }
   catch (e) { /* backend offline: defaults + localStorage fallback */ }
   applyUiSettings();
+  if (typeof syncActivationFromSettings === "function")
+    syncActivationFromSettings();
   try {
     const u = await api("/api/usage/daily");
     if ($("uiDailyUsage")) $("uiDailyUsage").textContent =
@@ -231,12 +264,16 @@ function parseEyeCommand(text) {
   const label = target === "rinnegan" ? "Rinnegan" : "Sharingan";
   return {eye_style: target, action,
           confirmation: label + " activated.",
-          spoken: label + " activate ho gaya."};
+          spoken: label + " activated."};
 }
 let lastInputWasVoice = false;
 async function handleEyeCommand(text, fromVoice) {
   const parsed = parseEyeCommand(text);
   if (!parsed) return false;
+  // Route through the backend voice-command endpoint so the switch is
+  // AUDITED (audit_history) and persisted server-side like every other
+  // voice command — the old local-only path left no audit trail. Local
+  // apply first for instant feedback; backend result then syncs us.
   const patch = {eye_style: parsed.eye_style};
   // Keep the accent in step only while it is still a stock eye accent,
   // so a custom accent the user picked is never overwritten.
@@ -248,7 +285,14 @@ async function handleEyeCommand(text, fromVoice) {
          (fromVoice ? "voice command" : "eye command") + " · eye style");
   playCue("done");
   try {
-    uiSettings = {...uiSettings, ...(await put("/api/settings/ui", patch))};
+    const r = await post("/api/voice/command", {text});
+    if (r && r.matched && r.settings)
+      uiSettings = {...uiSettings, ...r.settings};
+    if (patch.accent_color)
+      uiSettings = {...uiSettings,
+        ...(await put("/api/settings/ui",
+                      {accent_color: patch.accent_color})),
+        eye_style: parsed.eye_style};
     applyUiSettings();
   } catch (e) { toast("Eye switch save failed: " + e.message); }
   if (fromVoice || ($("speakReplies") && $("speakReplies").checked))
@@ -277,7 +321,12 @@ function triggerEyeTransform() {
   }
   playCue("done");
 }
-const VOICE_HINT = /(focus|popup|mini|animation|wallpaper|background|emergency|briefing|screenshot|screen|reminder|yaad|pentest|scan|vs ?code|visual studio|spotify|chrome|firefox|brave|vlc|obsidian|volume|brightness|wifi|bluetooth|gaana|music|clipboard|terminal|browser|website|theme|lite mode|sidebar|font|glow|window|notification|memory|agents?|settings|chat|dashboard|status|voice|awaaz|file|folder|commands|rinnegan|sharingan|renegan|regenag)/i;
+// Hint gate for shell.js sendChat: anything the backend voice parser
+// can match must pass here, or the command never reaches it (remember /
+// reminder / backup / translate / course / khana / paise / dawai /
+// activate / band ho ja / game mode / shortcut / form / shopping ...).
+// Backend returns matched:false for non-commands and chat continues.
+const VOICE_HINT = /(focus|popup|mini|animation|wallpaper|background|emergency|briefing|screenshot|screen|reminder|remind|yaad|pentest|scan|vs ?code|visual studio|spotify|chrome|firefox|brave|vlc|obsidian|volume|brightness|wifi|bluetooth|gaana|music|clipboard|terminal|browser|website|theme|lite mode|sidebar|font|glow|window|notification|memory|agents?|settings|chat|dashboard|status|voice|awaaz|awaz|file|folder|commands?|rinnegan|sharingan|renegan|regenag|remember|backup|restore|translate|shortcut|annotate|nishan|course|netacad|teacher|practice|lesson|khana|food|restaurant|hotel|flight|booking|travel|paise|kharcha|money|dawai|medicine|health|form|shopping|order|video|code|galti|delegate|baanto|routine|pasand|preference|activate|deactivate|band ho|so jao|jaag|wake up|game mode|work mode|quiet mode|normal mode|notes?|calendar|email|photo|image|summary|saar|padh|sunao|likho|sudharo|chalao|kholo|band karo|chalu|baje|minute baad|aaj kya|humne kya|purani baat|list files|tasks)/i;
 function looksLikeVoiceCommand(text) {
   return !!parseEyeCommand(text) || VOICE_HINT.test(String(text || ""));
 }
@@ -322,7 +371,7 @@ async function executeVoiceParsed(parsed, fromVoice, confirmed) {
         const sizes = {small: [260, 340], medium: [320, 420],
                        large: [400, 520]};
         const [w, h] = sizes[uiSettings.popup_size] || sizes.medium;
-        miniPopupWindow = window.open("/mini.html", "itachi-mini",
+        miniPopupWindow = window.open("/mini", "itachi-mini",
           `width=${w},height=${h},popup=yes`);
         if (!miniPopupWindow)
           toast("Popup blocked by browser — allow popups for ITACHI");
@@ -372,7 +421,7 @@ async function executeVoiceParsed(parsed, fromVoice, confirmed) {
     case "pentest_control":
       showPage("pentest");
       if (typeof pentestScanId !== "undefined" && pentestScanId)
-        await pentestControl(p.action === "status" ? "resume" : p.action)
+        await pentestControl(p.action)
           .catch((e) => toast(e.message));
       else toast("No scan is running");
       break;
@@ -511,7 +560,7 @@ async function executeVoiceParsed(parsed, fromVoice, confirmed) {
   notifyWorkDone("ITACHI", parsed.confirmation);
   if (fromVoice && uiSettings.followup_ask && !uiSettings.quiet_mode &&
       !["activation", "voice_replies"].includes(parsed.command))
-    say(parsed.spoken + " Aur kuch karu, " +
+    say(parsed.spoken + " Anything else, " +
         (uiSettings.user_name || "Cyber Franky") + "?");
   else say(parsed.spoken);
   return true;
@@ -523,16 +572,46 @@ function notifyWorkDone(title, body) {
       new Notification(title, {body});
   } catch (e) {}
 }
+let pendingClarify = null;   // {text, expires} low-confidence transcript
 async function handleVoiceCommand(text, fromVoice) {
-  // Multi-command: "VS Code kholo aur phir volume 50 karo"
+  const norm = String(text || "").toLowerCase().trim();
+  // Clarification: low-confidence transcript was stored, not acted on.
+  // "haan/yes" executes the STORED text; "nahi/no" drops it.
+  if (pendingClarify && Date.now() < pendingClarify.expires) {
+    if (/^(yes|haan|ha|confirm|pakka|sure|ok|okay)\b/.test(norm)) {
+      const stored = pendingClarify.text; pendingClarify = null;
+      window._clarifyText = null;
+      toast("Running: " + stored);
+      if (await handleVoiceCommand(stored, fromVoice)) return true;
+      // Not a voice command: send the stored text as normal chat.
+      showPage("chat");
+      if ($("chatInput")) $("chatInput").value = stored;
+      lastInputWasVoice = !!fromVoice;
+      sendChat();
+      return true;
+    }
+    if (/^(no|nahi|nahin|cancel|mat|ruk)\b/.test(norm)) {
+      pendingClarify = null; window._clarifyText = null;
+      toast("Cancelled — please repeat");
+      if (fromVoice) speak("Okay, cancelled. Please repeat.");
+      else setOrb("idle");
+      return true;
+    }
+    pendingClarify = null; window._clarifyText = null;
+  }
+  // Multi-command: "VS Code kholo aur volume 50 karo",
+  // "volume 50, brightness 30", "open popup and theme cyan".
+  // Split on aur/and/phir/then/comma/semicolon ONLY when every part
+  // independently looks like a command, so normal sentences that
+  // merely contain "aur" or a comma are never chopped up.
   const parts = String(text || "").split(
-    /\s+(?:aur phir|phir|and then|then)\s+|\s*;\s*/i)
+    /\s+(?:aur phir|phir|and then|then|aur|and)\s+|\s*[,;]\s*/i)
     .map((x) => x.trim()).filter(Boolean);
-  if (parts.length > 1 && parts.every((x) => looksLikeVoiceCommand(x))) {
+  if (parts.length > 1 &&
+      parts.every((x) => x.length >= 3 && looksLikeVoiceCommand(x))) {
     for (const part of parts) await handleVoiceCommand(part, fromVoice);
     return true;
   }
-  const norm = String(text || "").toLowerCase().trim();
   // Pending confirmation: yes/haan executes, no/nahi cancels.
   if (pendingVoiceConfirm && Date.now() < pendingVoiceConfirm.expires) {
     if (/^(yes|haan|ha|confirm|pakka|sure|ok|okay)\b/.test(norm)) {
@@ -548,7 +627,7 @@ async function handleVoiceCommand(text, fromVoice) {
     if (/^(no|nahi|nahin|cancel|mat|ruk)\b/.test(norm)) {
       pendingVoiceConfirm = null;
       toast("Cancelled"); addMsg("Cancelled.", "venom", "voice command");
-      if (fromVoice) speak("Theek hai, cancel kar diya.");
+      if (fromVoice) speak("Okay, cancelled.");
       else setOrb("idle");
       return true;
     }
@@ -583,7 +662,7 @@ async function handleVoiceCommand(text, fromVoice) {
     toast(e.message);
     addMsg(e.message, "venom", "voice command error", true);
     playCue("error"); setOrb("idle");
-    if (fromVoice) speak("Problem ho gayi: " + e.message);
+    if (fromVoice) speak("Something went wrong: " + e.message);
     return true;
   }
 }
@@ -681,7 +760,9 @@ function previewUiSetting(key, value) {
   uiSettings[key] = value; applyUiSettings();
 }
 const UI_PRESETS = {
-  default: {...UI_DEFAULTS},
+  // Default = visual defaults only (see applyUiPreset): resetting the
+  // look must not wipe user_name / activation / voice preferences.
+  default: {},
   oled: {theme: "oled", accent_color: "#e01e37", bg_style: "plain",
     bg_intensity: "dim", glow_intensity: .5, panel_opacity: 1,
     panel_blur: 0, motion_level: "full"},
@@ -697,9 +778,21 @@ const UI_PRESETS = {
 };
 async function applyUiPreset(name) {
   const preset = UI_PRESETS[name]; if (!preset) return;
-  uiSettings = {...uiSettings, ...preset}; applyUiSettings();
+  // A preset must FULLY define the look: start from visual defaults so
+  // a previous preset's eye_style/theme/accent/density/etc. never leaks
+  // into the next one (e.g. Rinnegan eye surviving the Gold preset).
+  const visualDefaults = {eye_style: "sharingan", theme: "crimson",
+    accent_color: "#e01e37", bg_style: "moon", bg_intensity: "normal",
+    glow_intensity: 1, panel_opacity: .92, panel_blur: 0,
+    motion_level: "full", anim_speed: 1, eye_size: 1, font_scale: 1,
+    density: "comfortable", sound_cues: true, lite_mode: false,
+    main_anim: true, mini_anim: true, sidebar_collapsed: false};
+  const patch = {...visualDefaults, ...preset};
+  if (patch.eye_style && patch.eye_style !== uiSettings.eye_style)
+    triggerEyeTransform();
+  uiSettings = {...uiSettings, ...patch}; applyUiSettings();
   try {
-    uiSettings = {...uiSettings, ...(await put("/api/settings/ui", preset))};
+    uiSettings = {...uiSettings, ...(await put("/api/settings/ui", patch))};
     applyUiSettings(); toast("Preset applied: " + name);
   } catch (e) { toast("Preset save failed: " + e.message); }
 }
@@ -709,7 +802,10 @@ async function resetUiSettings() {
   try {
     uiSettings = {...UI_DEFAULTS,
       ...(await post("/api/settings/ui/reset"))};
-    applyUiSettings(); toast("Default settings restored");
+    applyUiSettings();
+    if (typeof setActivation === "function")
+      setActivation(uiSettings.activation_state || "off", false);
+    toast("Default settings restored");
   } catch (e) { toast("Reset failed: " + e.message); }
 }
 async function micLevelTest() {
@@ -730,7 +826,7 @@ async function micLevelTest() {
 }
 function speakerTest() {
   playCue("done", true);
-  speakBrowser("Speaker test. ITACHI ki awaaz aa rahi hai to sab theek hai.");
+  speakBrowser("Speaker test. If you can hear ITACHI, everything is working.");
 }
 async function pasteToChat() {
   try {
@@ -802,8 +898,8 @@ async function backupNow() {
   try { const r = await post("/api/backup/now");
     $("controlsOut").textContent =
       `Backup complete: ${r.file} (${Math.round(r.size_bytes/1024)} KB, ` +
-      `${r.kept} backups rakhe, purane ${r.removed.length} hataye)`;
-  } catch (e) { $("controlsOut").textContent = "Backup fail: " + e.message; }
+      `${r.kept} backups kept, ${r.removed.length} old removed)`;
+  } catch (e) { $("controlsOut").textContent = "Backup failed: " + e.message; toast("Backup failed: " + e.message); }
 }
 async function verifyHistory() {
   try { const r = await api("/api/history/verify");
@@ -843,8 +939,25 @@ function setOrb(state, label) {
       (uiSettings.address_term ? ", " + uiSettings.address_term : ""),
     listening: "Listening…",
     thinking: "Thinking…", speaking: "Speaking…"};
-  if ($("orbLabel")) $("orbLabel").textContent = label || labels[state] || state;
-  if ($("voiceOrbLabel") && label) $("voiceOrbLabel").textContent = label;
+  const text = label || labels[state] || state;
+  // Sync EVERY orb/mic label, not just the dashboard one — the voice
+  // page label used to stay stuck on "Listening…" after idle because
+  // it was only updated when an explicit label was passed.
+  if ($("orbLabel")) $("orbLabel").textContent = text;
+  if ($("voiceOrbLabel")) $("voiceOrbLabel").textContent =
+    state === "idle" ? "Tap Mic and speak in English" : text;
+  if ($("hudVoiceState")) $("hudVoiceState").textContent =
+    state === "listening" ? text
+    : state === "idle" ? 'Mic closed · tap ring or say "Hey Itachi"'
+    : text;
+  if ($("focusLabel")) $("focusLabel").textContent =
+    state === "idle" ? "Deep Focus — ITACHI is ready" : text;
+  for (const id of ["pillMic", "focusPillMic"]) {
+    const el = $(id);
+    if (el) el.innerHTML = state === "listening"
+      ? '<i class="dot yellow"></i>Microphone open'
+      : '<i class="dot grey"></i>Microphone closed';
+  }
   const dot = $("orbDot");
   if (dot) dot.className = "dot " + (state === "idle" ? "green" : state === "thinking" ? "grey" : "yellow");
 }
@@ -982,7 +1095,8 @@ function addMsg(text, who, meta, isErr) {
   return div;
 }
 async function sendChat(streaming) {
-  const text = val("chatInput"); if (!text) return;
+  const text = val("chatInput");
+  if (!text) { toast("Type a message first"); return; }
   $("chatInput").value = "";
   addMsg(text, "user");
   // 0.4.9: eye-switch command (typed or spoken) runs locally and
@@ -1162,12 +1276,14 @@ function makeRecognition(continuous, onText, onEnd) {
         activationState === "listening") {
       // Mis-heard: ask clarification instead of acting blindly.
       pendingVoiceConfirm = null;
-      toast("Did you say: " + text + "?");
-      addMsg("Samajh nahi aaya pakka. Kya aapne kaha: \"" + text +
-             "\"? Dobara bolo ya haan bolo.", "venom", "clarification");
-      speak("Samajh nahi aaya pakka. Kya aapne kaha: " + text +
-            "? Dobara bolo.");
+      pendingClarify = {text, expires: Date.now() + 60000};
       window._clarifyText = text;
+      toast("Did you say: " + text + "? Say haan to run it");
+      addMsg("Not sure I heard that right. Did you say: \"" + text +
+             "\"? Say haan/yes to run it, nahi/no to cancel, " +
+             "or just repeat it.", "venom", "clarification");
+      speak("Did you say: " + text + "? Say haan to run it, " +
+            "or repeat it.");
       return;
     }
     if (text) onText(text);
@@ -1184,7 +1300,8 @@ function makeRecognition(continuous, onText, onEnd) {
       rec._fatal = true;
       if (typeof activationState !== "undefined" &&
           activationState !== "off") {
-        activationState = "off"; setActivationUi(); }
+        activationState = "off"; activationMicLive = false;
+        setActivationUi(); }
     }
     if (err !== "aborted" && err !== "no-speech")
       toast("Mic error: " + err + " — check mic permission / browser, or type instead");
@@ -1245,6 +1362,7 @@ function toggleMic() {
 // word. "Band ho ja / deactivate" -> SLEEP. "Pura band ho ja" -> OFF.
 // Emergency stop is separate (tools block, confirmation required).
 let activationState = "off";   // off | sleep | listening
+let activationMicLive = false; // recognizer actually running right now
 let sleepTimer = null;
 const ACTIVATE_RE = /\b(itachi\s+)?(activate|jaag jao|chalu ho ja|wake up|uth jao)\b/i;
 const DEACTIVATE_RE = /\b(deactivate|band ho ja|so jao|sleep|chup ho ja)\b/i;
@@ -1252,9 +1370,12 @@ function setActivationUi() {
   document.body.dataset.activation = activationState;
   wakeOn = activationState !== "off";
   setWakeButtons();
-  const label = {off: "OFF — mic closed",
-    sleep: "SLEEP — say “Itachi activate”",
-    listening: "LISTENING — speak freely"}[activationState];
+  const label = activationState !== "off" && !activationMicLive
+    ? activationState.toUpperCase() +
+      " — saved state, tap Voice to resume mic"
+    : {off: "OFF — mic closed",
+       sleep: "SLEEP — say “Itachi activate”",
+       listening: "LISTENING — speak freely"}[activationState];
   for (const id of ["activationState", "activationStateHud"])
     if ($(id)) $(id).textContent = label;
   if (activationState === "sleep") setOrb("idle", "Sleeping — say “Itachi activate”");
@@ -1272,6 +1393,21 @@ function armSleepTimer() {
         "Bahut der se kuch nahi suna, so raha hoon. 'Itachi activate' bolna.");
   }, secs * 1000);
 }
+function syncActivationFromSettings() {
+  // Reload sync: persisted activation_state must match the buttons /
+  // labels after a page reload (it used to always show OFF). The mic
+  // itself needs a user tap to restart in most browsers, so a restored
+  // sleep/listening state is labelled honestly until Voice is tapped.
+  const saved = uiSettings.activation_state;
+  if (!["off", "sleep", "listening"].includes(saved)) return;
+  if (activationMicLive) return;  // live session wins over stored value
+  activationState = saved;
+  setActivationUi();
+  if (saved === "sleep")
+    setOrb("idle", "Sleeping — tap Voice to resume mic");
+  if (saved === "listening")
+    setOrb("idle", "Listening state restored — tap Voice to resume mic");
+}
 async function setActivation(state, announce, spokenText) {
   activationState = state;
   uiSettings.activation_state = state;
@@ -1279,6 +1415,7 @@ async function setActivation(state, announce, spokenText) {
   setActivationUi();
   if (state === "off") {
     clearTimeout(sleepTimer);
+    activationMicLive = false;
     listening = false;
     if (recognition) { try { recognition.stop(); } catch (e) {} }
     stopMicAnalyser();
@@ -1287,7 +1424,10 @@ async function setActivation(state, announce, spokenText) {
   }
   if (!recognition || !listening) {
     if (!startActivationRecognizer()) {
-      activationState = "off"; setActivationUi();
+      activationState = "off"; activationMicLive = false;
+      uiSettings.activation_state = "off";
+      put("/api/settings/ui", {activation_state: "off"}).catch(() => {});
+      setActivationUi();
       toast("Mic unavailable — check permission / browser");
       return false;
     }
@@ -1331,14 +1471,20 @@ function startActivationRecognizer() {
   });
   if (!recognition) return false;
   if (!uiSettings.voice_battery_saver) startMicAnalyser();
-  return startRecognition(recognition,
+  const started = startRecognition(recognition,
     activationState === "sleep" ? "Sleeping — say “Itachi activate”"
                                 : "Listening — speak freely");
+  activationMicLive = started;
+  if (started) setActivationUi();
+  return started;
 }
 function toggleWake() {
-  // Wake button now cycles the state machine: OFF -> SLEEP -> OFF.
-  // (LISTENING is entered by saying "Itachi activate".)
-  if (activationState === "off") setActivation("sleep", false);
+  // Wake button cycles: OFF -> SLEEP -> OFF. A state restored after
+  // reload (mic not live yet) resumes that state on first tap instead
+  // of switching it off. LISTENING is entered by "Itachi activate".
+  if (activationState !== "off" && !activationMicLive)
+    setActivation(activationState, false);
+  else if (activationState === "off") setActivation("sleep", false);
   else setActivation("off", false);
 }
 async function micTest() {
@@ -1642,11 +1788,19 @@ async function loadMemory() {
     : `<div class="empty"><b>No memory yet.</b><br>Say "remember: …" in chat or add one above.</div>`;
 }
 async function addMemory() {
-  await post("/api/memory", {title: val("memTitle"), content: val("memContent"),
-    kind: $("memKind").value, tags: val("memTags")});
-  toast("Memory saved"); loadMemory();
+  const title = val("memTitle"), content = val("memContent");
+  if (!title) { toast("Memory title is required"); $("memTitle").focus(); return; }
+  if (!content) { toast("Memory content is required"); $("memContent").focus(); return; }
+  try {
+    await post("/api/memory", {title, content,
+      kind: $("memKind").value, tags: val("memTags")});
+    toast("Memory saved"); loadMemory();
+  } catch (e) { toast("Memory not saved: " + e.message); }
 }
-async function deleteMemory(id) { await del("/api/memory/" + id); loadMemory(); }
+async function deleteMemory(id) {
+  try { await del("/api/memory/" + id); toast("Memory deleted"); loadMemory(); }
+  catch (e) { toast("Delete failed: " + e.message); }
+}
 async function exportMemory() {
   const data = await api("/api/memory/export");
   const a = document.createElement("a");
@@ -2825,8 +2979,11 @@ async function planMyDay() {
   } catch (e) { out.innerHTML = `<div class="muted">${esc(e.message)}</div>`; }
 }
 async function hudSend() {
-  const text = val("hudInput"); if (!text) return;
+  const text = val("hudInput");
+  if (!text) { toast("Type a message first"); $("hudInput").focus(); return; }
   $("hudInput").value = "";
+  if (looksLikeVoiceCommand(text) &&
+      await handleVoiceCommand(text, false)) return;
   await talkOrType(text, $("hudReply"));
 }
 async function talkOrType(text, outEl) {
@@ -2871,7 +3028,11 @@ async function loadFocus() {
   if (!eyeAnimOn) drawOrb($("focusCanvas"), true);
 }
 async function focusSend() {
-  const text = val("focusInput"); if (!text) return;
+  const text = val("focusInput");
+  if (!text) { toast("Type a message first"); $("focusInput").focus(); return; }
+  if (looksLikeVoiceCommand(text) &&
+      await handleVoiceCommand(text, false)) {
+    $("focusInput").value = ""; return; }
   $("focusInput").value = "";
   $("focusLabel").textContent = "Thinking…";
   const reply = await talkOrType(text, $("focusReply"));
@@ -3442,17 +3603,24 @@ async function loadCyber() {
     '<option value="">(register a target first)</option>';
 }
 async function registerTarget() {
+  if (!val("cyberName")) { toast("Target name is required"); $("cyberName").focus(); return; }
+  if (!val("cyberUrl") && !val("cyberPath")) {
+    toast("Enter a target URL or a local path"); $("cyberUrl").focus(); return; }
+  try {
   const r = await post("/api/cyber/targets", {name: val("cyberName"),
     base_url: val("cyberUrl"), local_path: val("cyberPath"),
     authorization: val("cyberAuth"),
     allow_active: $("cyberActive").checked});
   toast("Target registered: " + r.name); loadCyber();
+  } catch (e) { toast("Target not registered: " + e.message); }
 }
 async function scanTarget(id, mode) {
   toast("Scanning (" + mode + ")…");
-  const r = await post(`/api/cyber/targets/${id}/scan`, {mode});
-  toast(`Scan done: ${r.summary.total} findings, risk ${r.summary.overall_risk}`);
-  loadCyber(); showFindings(id);
+  try {
+    const r = await post(`/api/cyber/targets/${id}/scan`, {mode});
+    toast(`Scan done: ${r.summary.total} findings, risk ${r.summary.overall_risk}`);
+    loadCyber(); showFindings(id);
+  } catch (e) { toast("Scan failed: " + e.message); }
 }
 async function showFindings(id) {
   const [f, rem] = await Promise.all([
@@ -3594,7 +3762,17 @@ async function loadPentest() {
       <td>${x.score ?? "—"}</td><td>${x.findings_count}</td>
       <td><button onclick="viewPentest('${x.id}')">View</button></td></tr>`).join("") + "</table>"
     : "No scan history yet.";
-  if (pentestScanId) await pollPentest();
+  // Restore the last scan's panels on (re)load / page revisit instead
+  // of leaving status/agents/findings/report blank until View is tapped.
+  if (!pentestScanId && scans.scans.length)
+    pentestScanId = scans.scans[0].id;
+  if (pentestScanId) {
+    await pollPentest();
+    const latest = scans.scans.find((x) => x.id === pentestScanId);
+    if (latest && ["queued", "running", "paused"].includes(latest.status)
+        && !pentestTimer)
+      pentestTimer = setInterval(pollPentest, 1500);
+  }
 }
 async function revokePentestAuth(domain) {
   await del("/api/pentest/authorizations/" + encodeURIComponent(domain));
@@ -3621,6 +3799,7 @@ async function startPentest() {
 async function viewPentest(id) { pentestScanId = id; await pollPentest(); }
 async function pentestControl(action) {
   if (!pentestScanId) { toast("No scan is selected"); return; }
+  if (action === "status") { await pollPentest(); toast("Scan status refreshed"); return; }
   await post(`/api/pentest/scans/${pentestScanId}/${action}`);
   toast("Scan " + action); await pollPentest();
 }
@@ -3631,7 +3810,8 @@ async function pollPentest() {
     `<b>${esc(s.url)}</b> · status <b>${esc(s.status)}</b> · phase ${esc(s.phase)}` +
     ` · progress ${s.progress}%` +
     (s.score !== null && s.score !== undefined ?
-      ` · <b>score ${s.score}/100</b> · ${esc(s.verdict)}` : "") +
+      ` · <b>score ${s.score}/100</b> · ${esc(s.verdict)}`
+      : (s.verdict ? ` · ${esc(s.verdict)}` : "")) +
     (s.error ? ` · <span class="badge bad">${esc(s.error)}</span>` : "");
   $("pentestAgents").innerHTML = s.agents.length ?
     s.agents.map((a) => `<div>${a.status === "done" ? "✅" :
@@ -3650,7 +3830,7 @@ async function pollPentest() {
     ` · <a href="/api/cyber/reports/${s.report_id}/download?fmt=html">HTML download</a>` +
     ` · score <b>${s.score}/100</b> · ${esc(s.verdict)}`
     : "The HTML + PDF report will appear here when the scan completes.";
-  if (["done", "failed", "cancelled"].includes(s.status)) {
+  if (["done", "failed", "cancelled", "blocked", "partial"].includes(s.status)) {
     clearInterval(pentestTimer); pentestTimer = null;
     if (s.status === "done") loadPentestHistoryOnly();
   }
@@ -3718,3 +3898,45 @@ document.addEventListener("keydown", (e) => {
     cuDecide(id, approve).catch((err) => toast(err.message));
   }
 });
+
+// ---- In-tool updates (0.5.1): check -> download -> verify -> install ----
+let _pendingUpdate = null;
+async function checkForUpdates() {
+  const url = ($("updateManifestUrl") || {}).value || "";
+  $("updateStatus").textContent = "Checking for updates…";
+  try {
+    const info = await api("/api/update/check" +
+      (url ? "?manifest_url=" + encodeURIComponent(url) : ""));
+    _pendingUpdate = info;
+    if ($("aboutVersion")) $("aboutVersion").textContent = info.current_version;
+    if (info.update_available) {
+      $("updateStatus").innerHTML =
+        `Update available: <b>${esc(info.latest_version)}</b>` +
+        (info.notes ? ` — ${esc(info.notes)}` : "") +
+        `<br>Your data, keys and settings will be preserved.`;
+      $("updateInstallBtn").disabled = false;
+    } else {
+      $("updateStatus").textContent =
+        `ITACHI ${info.current_version} is up to date.`;
+      $("updateInstallBtn").disabled = true;
+    }
+  } catch (e) {
+    $("updateStatus").textContent = "Update check failed: " + e.message;
+  }
+}
+async function installUpdate() {
+  if (!confirm("Download and install the update? ITACHI will need a restart. Your data, keys and settings stay.")) return;
+  const url = ($("updateManifestUrl") || {}).value || "";
+  $("updateStatus").textContent = "Downloading and verifying update…";
+  $("updateInstallBtn").disabled = true;
+  try {
+    const res = await post("/api/update/install", { manifest_url: url });
+    $("updateStatus").innerHTML =
+      `<b>${esc(res.message || "Update installed.")}</b>` +
+      (res.backup_path ? `<br>Rollback backup: ${esc(res.backup_path)}` : "");
+    toast("Update installed — restart ITACHI");
+  } catch (e) {
+    $("updateStatus").textContent = "Update failed: " + e.message;
+    $("updateInstallBtn").disabled = false;
+  }
+}

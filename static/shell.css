@@ -481,3 +481,61 @@ body[data-bgstyle="rinnegan-eye"]{
 .card{border-color:rgba(255,255,255,.07);box-shadow:none}
 #telemetryStrip{opacity:.82;font-size:11px;padding:6px 12px}
 .hud-frame{border-color:rgba(255,255,255,.06)}
+
+/* ===== UI glitch fixes: topbar reachability + sidebar affordance =====
+   Desktop topbar was flex-wrap:nowrap with flex:none groups and a long
+   brand, so at 1440px (and even 1920px, main is capped) Search /
+   Context / Profile were clipped off the right edge. Wrap instead,
+   let the brand shrink/ellipsize, keep action buttons reachable. */
+#topbar{flex-wrap:wrap;row-gap:8px}
+#topbar .tb-group{flex:0 1 auto;min-width:0}
+#topbar .tb-group:first-of-type{flex:1 1 220px}
+#tbWorkspaceName{display:block;min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;
+  font-size:clamp(12px,1.1vw,16px)}
+#topbar select{flex:0 1 auto;min-width:0}
+#tbModel{width:auto;max-width:190px}
+#tbWorkspace{width:auto;max-width:140px}
+#topbar .tb-spacer{flex:1 1 0;min-width:0}
+#paletteBtn,#contextToggle,#topbar>button:last-child{flex:none}
+#tbConnection,.core-chip{flex:none}
+@media(max-width:1540px){#tbMode{display:none}}
+/* Sidebar items must read as tappable navigation: pointer, hover
+   border + chevron, visible focus, stronger active state. */
+nav#tabs button{cursor:pointer;border:1px solid transparent}
+nav#tabs button::after{content:"›";margin-left:auto;opacity:0;
+  transition:opacity .15s;font-size:16px;line-height:1}
+nav#tabs button:hover,nav#tabs button:focus-visible{
+  border-color:var(--line);background:rgba(224,30,55,.08)}
+nav#tabs button:hover::after,nav#tabs button:focus-visible::after,
+nav#tabs button.active::after{opacity:.85}
+body.sidebar-collapsed nav#tabs button::after{display:none}
+nav#tabs{scrollbar-width:thin}
+.chips .chip{min-height:36px}
+/* Topbar one-row fit: container is capped (~1180px) even at 1920px
+   viewport, so viewport media queries alone never shrank it. Hide the
+   duplicate Mode badge + group labels (titles remain), shrink brand
+   and selects; wrap stays as the safety net, never clipping. */
+#tbMode{display:none}
+#topbar .tb-group label{display:none}
+#topbar{gap:8px}
+#topbar .tb-group:first-of-type{flex:0 1 210px}
+#tbWorkspaceName{font-size:13.5px}
+#tbWorkspace{width:104px;max-width:104px}
+#tbModel{width:158px;max-width:158px}
+#tbConnection{max-width:168px;overflow:hidden;text-overflow:ellipsis}
+#paletteBtn kbd{display:none}
+@media(max-width:900px){
+  #tbWorkspaceName{display:none}
+  #topbar .tb-group:first-of-type{flex:0 1 auto}
+}
+#topbar .tb-group:first-of-type{flex:0 1 322px}
+#topbar select{flex:none}
+#tbModel{width:148px;max-width:148px}
+#tbConnection{max-width:150px}
+@media(max-width:900px){#topbar .tb-group:first-of-type{flex:0 1 auto}}
+@media(max-width:1500px) and (min-width:901px){
+  /* Connection state also lives in the sidebar health badge. */
+  #tbConnection{display:none}
+  #topbar .tb-group:first-of-type{flex-basis:300px}
+}

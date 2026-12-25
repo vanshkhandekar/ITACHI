@@ -18,8 +18,13 @@ Safety model — skills are DECLARATIVE, never arbitrary code:
 - Versioned: every install/update records a version row; update
   keeps history, remove deletes the skill + workspace.
 - MCP-compatible tool listing: tools/list + tools/call JSON-RPC
-  shapes over the same broker. A full external MCP *client* is NOT
-  implemented (labelled honestly in the API/UI).
+  shapes over the same broker, exposing ITACHI's own skills only.
+  An external MCP *client* (connecting to other MCP servers) is NOT
+  implemented: doing that safely needs server configuration, a
+  permission/approval model for foreign tools, and transport/SSRF
+  guards wired through the API/UI — not a label change. Until then
+  mcp_status() reports it honestly as not connected, and no copy
+  may imply external MCP servers can be connected.
 - Workflow-from-task: a finished orchestration run can be saved as
   a DRAFT skill; it activates only after human approval.
 """
@@ -379,9 +384,29 @@ def run_tool(skill_id: str, tool_name: str, args: dict | None = None,
 
 
 # ------------------------------------------------------------ MCP shapes
+def mcp_status() -> dict:
+    """Honest MCP state for API/UI copy.
+
+    What exists: an MCP-compatible tools/list + tools/call surface
+    over ITACHI's own enabled skills (broker-enforced). What does
+    NOT exist: an external MCP client — ITACHI cannot connect to
+    other MCP servers, and listing must never be labelled as if it
+    could."""
+    return {
+        "mcp_compatible_listing": True,
+        "external_mcp_client": False,
+        "status": "not_connected",
+        "label": "ITACHI skills — MCP-compatible listing "
+                 "(external MCP client not implemented)",
+        "detail": "tools/list and tools/call expose ITACHI's own "
+                  "enabled skills only. Connecting to external MCP "
+                  "servers is not implemented, so no external MCP "
+                  "server is connected."}
+
+
 def mcp_tools_list() -> dict:
-    """MCP-compatible tools/list over enabled skills. Full external
-    MCP client: NOT implemented (honest label)."""
+    """MCP-compatible tools/list over enabled skills. External MCP
+    client: NOT implemented (see mcp_status — honest label)."""
     tools = []
     for skill in list_skills():
         if not skill["enabled"]:
@@ -392,10 +417,13 @@ def mcp_tools_list() -> dict:
                 "description": tool.get("description", ""),
                 "inputSchema": tool.get("input_schema") or
                 {"type": "object", "properties": {}}})
+    status = mcp_status()
     return {"tools": tools,
-            "note": "MCP-compatible listing over ITACHI skills; "
-                    "connecting to external MCP servers is not "
-                    "implemented yet"}
+            "mcp_compatible_listing": True,
+            "external_mcp_client": False,
+            "mcp_status": status["status"],
+            "label": status["label"],
+            "note": status["detail"]}
 
 
 def mcp_call(name: str, arguments: dict | None = None) -> dict:
@@ -405,7 +433,9 @@ def mcp_call(name: str, arguments: dict | None = None) -> dict:
     result = run_tool(skill_id, tool_name, arguments or {})
     return {"content": [{"type": "text",
                          "text": json.dumps(result["result"])}],
-            "isError": False}
+            "isError": False,
+            "_meta": {"itachi/external_mcp_client": False,
+                      "itachi/source": "itachi-skills-broker"}}
 
 
 # ------------------------------------------------- workflow from a task

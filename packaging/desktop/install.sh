@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# ITACHI 0.4.4 installer (Arch/Ubuntu/Debian/Fedora, per-user, no sudo)
+# ITACHI installer (Arch/Ubuntu/Debian/Fedora, per-user, no sudo)
 set -eu
 SRC="$(cd "$(dirname "$0")" && pwd)"
+# Works from package root (./install.sh) and from packaging/desktop/
+if [ ! -d "$SRC/app" ] && [ -d "$SRC/../../app" ]; then
+  SRC="$(cd "$SRC/../.." && pwd)"
+fi
 APP_HOME="$HOME/.local/share/itachi"
-echo "ITACHI install ho raha hai -> $APP_HOME"
+echo "Installing ITACHI -> $APP_HOME"
 mkdir -p "$APP_HOME/app" "$HOME/.local/bin" \
   "$HOME/.local/share/applications" \
   "$HOME/.local/share/icons/hicolor/512x512/apps" \
@@ -36,7 +40,7 @@ Categories=Utility;Development;
 StartupWMClass=ITACHI
 EOF
 chmod +x "$HOME/.local/share/applications/itachi.desktop"
-# Desktop icon (double-click launch, terminal dobara nahi chalana padega)
+# Desktop icon (double-click launch, no terminal needed again)
 DESKTOP_DIR="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"
 [ -n "$DESKTOP_DIR" ] || DESKTOP_DIR="$HOME/Desktop"
 mkdir -p "$DESKTOP_DIR"
@@ -46,8 +50,8 @@ command -v gio >/dev/null && gio set "$DESKTOP_DIR/ITACHI.desktop" metadata::tru
 command -v update-desktop-database >/dev/null && update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -f "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
 echo ""
-echo "  ITACHI install ho gaya 🔴"
-echo "  Desktop par ITACHI icon ban gaya hai — double-click karke kholo."
-  echo "  App menu me bhi 'ITACHI' milega."
-echo "  Pehli baar setup me 1-2 minute lagega (internet chahiye)."
-echo "  Terminal se bhi chalega: itachi"
+echo "  ITACHI installed."
+echo "  A desktop ITACHI icon was created — double-click to open."
+  echo "  ITACHI is also in your app menu."
+echo "  First launch setup takes 1-2 minutes (internet required)."
+echo "  You can also run: itachi"

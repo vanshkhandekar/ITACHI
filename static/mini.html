@@ -36,7 +36,7 @@
 <canvas id="eye" width="220" height="220" title="Reopen ITACHI" aria-label="Reopen ITACHI"></canvas>
 <h1>ITACHI</h1>
 <p class="creator-brand" style="font-size:15px;font-weight:800;letter-spacing:.06em;color:#ffd7db;text-transform:uppercase;text-align:center">ITACHI — Created by Cyber Franky</p>
-<p>Tap the eye — ITACHI will reopen</p>
+<p id="miniStatus">Tap the eye — ITACHI will reopen</p>
 <button id="micBtn" type="button" title="Speak a command">🎤 Speak a command</button>
 <button id="quitBtn" type="button" title="Quit ITACHI completely">⏻ Quit completely</button>
 <script>
@@ -191,7 +191,9 @@ async function pollUiSettings() {
       eyeStyle = newStyle;
       if (ui.popup_visible === false) { window.close(); return; }
       document.body.dataset.activation = ui.activation_state || "off";
-      document.querySelector("p").textContent =
+      // Target the status line by id: querySelector("p") matched the
+      // creator-branding paragraph first and overwrote it.
+      document.getElementById("miniStatus").textContent =
         ui.activation_state === "sleep"
           ? "Sleeping — say \u201cItachi activate\u201d"
           : ui.activation_state === "listening"

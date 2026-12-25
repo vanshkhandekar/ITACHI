@@ -269,22 +269,30 @@ def search_conversations(q: str, agent_id: str = "", limit: int = 50) -> list[di
 
 # ---------------------------------------------------- calendar/email honesty
 def integration_status(name: str) -> dict:
-    """Calendar/email are NOT implemented integrations yet. Report the
-    real state: disconnected when unconfigured, and never fake data."""
+    """Calendar/email are NOT connected integrations. Report the real
+    state plainly: status is always "disconnected" (never a
+    placeholder like "awaiting_implementation" that reads as a
+    half-connected state), and no data is ever faked or read.
+    Environment credentials being present does not connect anything.
+    """
+    name = (name or "").strip().lower()
     env_keys = {"calendar": ("VENOM_CALENDAR_ICS_URL", "VENOM_CALENDAR_TOKEN"),
                 "email": ("VENOM_EMAIL_IMAP_HOST", "VENOM_EMAIL_ADDRESS")}
-    keys = env_keys.get(name, ())
-    configured = any(os.environ.get(k) for k in keys)
+    if name not in env_keys:
+        raise ValueError(
+            f"Unknown integration '{name}'; expected calendar or email")
+    configured = any(os.environ.get(k) for k in env_keys[name])
     if configured:
-        return {"integration": name, "configured": True,
-                "status": "awaiting_implementation",
-                "detail": f"{name} credentials are present in the "
-                          "environment, but the integration itself is not "
-                          "implemented yet — no data is being read. This "
-                          "is reported honestly instead of faking a "
-                          "connection."}
-    return {"integration": name, "configured": False,
-            "status": "disconnected",
-            "detail": f"No {name} integration is configured. ITACHI does "
-                      f"not read your {name}. Configure it in a later "
-                      "phase; reminders/tasks work locally meanwhile."}
+        detail = (f"{name.capitalize()} is disconnected: credentials "
+                  "are present in the environment, but no "
+                  f"{name} integration is connected, so ITACHI does "
+                  f"not read your {name}. Reminders/tasks work "
+                  "locally meanwhile.")
+    else:
+        detail = (f"{name.capitalize()} is disconnected: no {name} "
+                  "integration is configured, so ITACHI does not "
+                  f"read your {name}. Reminders/tasks work locally "
+                  "meanwhile.")
+    return {"integration": name, "configured": configured,
+            "connected": False, "implemented": False,
+            "status": "disconnected", "detail": detail}
