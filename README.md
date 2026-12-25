@@ -103,12 +103,14 @@ One-click downloads (latest release):
 | Linux | [AppImage](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-x86_64.AppImage) | `chmod +x` once, double-click |
 | Windows | [Setup.exe](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-Setup.exe) | Double-click, desktop icon appears |
 | macOS | [ITACHI.app zip](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-macOS.zip) | Unzip, drag to Applications, right-click → Open |
-| Android | [APK](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-Android.apk) | Tap to install, enter your PC's ITACHI address |
+| Android (Standalone) | [APK](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.2/ITACHI-0.5.2-Android-Standalone.apk) | Tap to install — full ITACHI on the phone, no PC needed |
+| Android (Remote) | [APK](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.2/ITACHI-0.5.2-Android-Remote.apk) | Tap to install — control your laptop from the phone |
 
 Portable/alternate builds: [Windows zip](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-Windows-Portable.zip) ·
 [Linux .deb](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/itachi_0.5.1_amd64.deb) ·
 [Android PWA guide](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-Android-PWA.zip) ·
-[SHA-256 checksums](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-SHA256SUMS.txt)
+[SHA-256 checksums (desktop)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-SHA256SUMS.txt) ·
+[SHA-256 checksums (Android)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.2/ITACHI-0.5.2-SHA256SUMS.txt)
 
 > Windows/macOS/Android builds are unsigned (SmartScreen: *More info → Run
 > anyway*; Gatekeeper: right-click → *Open*) and their runtime on real
@@ -142,9 +144,20 @@ Applications, then right-click → *Open* the first time (unsigned app,
 Gatekeeper). Intel and Apple Silicon companion binaries are included.
 
 ### Android
-Install `ITACHI-0.5.1-Android.apk`, open it, and enter your PC's ITACHI
-address (same Wi-Fi, e.g. `http://192.168.1.5:8765`). Or open the
-dashboard in your phone browser and "Add to Home screen" for the PWA.
+Two APKs, both installable side by side:
+
+- **ITACHI Standalone** (`ITACHI-0.5.2-Android-Standalone.apk`) — the full
+  ITACHI on your phone, no PC needed: same HUD UI, Sharingan/Rinnegan eye,
+  customize/presets, chat via your own Groq/Gemini keys, Fish Audio voice
+  (phone voice fallback), floating eye popup, memory, reminders and a light
+  security check. Keys are stored encrypted in the Android Keystore.
+- **ITACHI Remote** (`ITACHI-0.5.2-Android-Remote.apk`) — control your
+  laptop from the phone: connect with your PC's ITACHI address + token
+  (same Wi-Fi), then voice commands, eye switch, apps/files/system,
+  screenshot, pentest and emergency stop, all from the phone.
+
+Or open the dashboard in your phone browser and "Add to Home screen"
+for the PWA.
 
 ## Updates
 
