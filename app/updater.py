@@ -40,7 +40,7 @@ from .http_client import async_client as make_client
 
 DEFAULT_MANIFEST_URL = os.environ.get(
     "ITACHI_UPDATE_MANIFEST_URL",
-    "https://raw.githubusercontent.com/CyberFranky/itachi/main/update.json")
+    "https://raw.githubusercontent.com/vanshkhandekar/ITACHI/main/update.json")
 # Directories/files inside the app tree that an update must never touch.
 PRESERVE = {"data", ".venv", "workspace_files", "reports", "screenshots"}
 

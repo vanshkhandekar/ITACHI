@@ -10,7 +10,7 @@ mkdir -p "$REL" /tmp/itachi-stage
 rm -rf "$STAGE"; mkdir -p "$STAGE/companion-bin"
 cd "$ROOT"
 # Tracked source only (no data/secrets/.venv/screenshots)
-git ls-files | grep -vE '^(screenshots|reports|spikes|release|data)/|\.mp4$|\.mp3$|COMPLETE_CODE' |
+git ls-files | grep -vE '^(screenshots|reports|spikes|release|data)/|\.mp4$|\.mp3$|COMPLETE_CODE|^update.json$' |
 while read -r f; do mkdir -p "$STAGE/$(dirname "$f")"; cp "$f" "$STAGE/$f"; done
 for b in itachi-companion-linux-amd64 itachi-companion-linux-arm64 itachi-companion-windows-amd64.exe; do
   [ -f "companion-go/dist/$b" ] && cp "companion-go/dist/$b" "$STAGE/companion-bin/"
