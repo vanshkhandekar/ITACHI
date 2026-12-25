@@ -1,0 +1,39 @@
+ITACHI Remote 0.5.2 — Android install guide
+Created by Cyber Franky
+
+WHAT THIS IS
+------------
+Phone remote control for ITACHI running on your laptop: voice commands,
+chat, eye switch (Sharingan/Rinnegan), Deep Focus, popup, emergency
+stop, screenshot + Vision, apps/files/system, computer-use goals,
+pentest start/status, settings, and the full PC UI.
+
+BEFORE INSTALLING
+-----------------
+1. Start ITACHI on the laptop.
+2. Phone and laptop on the SAME Wi-Fi (or both on Tailscale).
+3. Note the laptop address, e.g. 192.168.1.5:8765
+   (laptop ITACHI shows the LAN address / pairing line under Devices).
+4. If an auth token is set on the laptop, keep it ready — or copy the
+   full pairing line:  http://192.168.1.5:8765 --token YOUR_TOKEN
+
+INSTALL
+-------
+1. Copy ITACHI-0.5.2-Android-Remote.apk to the phone.
+2. Open it; allow "install unknown apps" for your file manager if asked.
+   (Debug-signed sideload build — not from Play Store.)
+3. Open "ITACHI Remote".
+4. Enter laptop address + token, OR tap "Paste pairing code" after
+   copying the pairing line, then "Test & Connect".
+5. Allow microphone permission for voice commands when asked.
+
+NOTES
+-----
+- The token is stored encrypted (Android Keystore AES-256-GCM).
+- Screenshot shows ITACHI Vision's description of the laptop screen;
+  the raw image never leaves laptop memory (by design).
+- Apps/files/screenshot/computer-use need the companion paired on the
+  laptop (ITACHI -> Devices).
+- Emergency stop button halts all laptop actions immediately.
+- Physical-device testing is still pending — report any issue with the
+  exact screen/error text.
