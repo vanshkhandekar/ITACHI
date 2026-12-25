@@ -12,12 +12,15 @@
  * (flashlight/brightness/volume/DND/alarm/vibrate/settings/navigation)
  * go through AndroidBridge.phoneControl. Every bridge call is defensive:
  * an absent/older bridge falls back to localStorage and honest errors.
+ * Offline utilities (calculator, unit converter, notes, reminder
+ * list/cancel, red/black themes, permission/battery panel, system
+ * toggles) run on-device with no key and no network.
  * No local LLM. Features that truly need the PC (laptop companion,
  * computer-use, file jail) answer honestly instead of faking.
  */
 (function () {
   "use strict";
-  var VERSION = "0.5.3";
+  var VERSION = "0.5.4";
   var bridge = window.AndroidBridge || null;
   var origFetch = window.fetch.bind(window);
 
@@ -768,7 +771,8 @@
     "reply. Open Providers & Models, paste your free Groq or Gemini key " +
     "on the seeded provider card, and press Self-test. Tool commands " +
     "(system status, remember…, purani baat, reminders, flashlight/" +
-    "brightness/volume/DND/alarm) work without a key.";
+    "brightness/volume/DND/alarm, calculator, unit converter and " +
+    "notes) work offline without a key.";
   async function chatWithFallback(body) {
     var agent = agents().filter(function (a) {
       return a.id === (body.agent_id || "main"); })[0] || agents()[0];
@@ -845,14 +849,17 @@
   //   wifi_settings | bluetooth_settings | accessibility_settings | ""
   //   back | home | recents | notifications | ""
   var PHONE_ACTIONS = {flashlight: 1, brightness: 1, volume: 1, dnd: 1,
+    wifi: 1, bluetooth: 1,
     alarm: 1, vibrate: 1, wifi_settings: 1, bluetooth_settings: 1,
     accessibility_settings: 1, back: 1, home: 1, recents: 1,
     notifications: 1};
   var PHONE_ALIASES = {torch: "flashlight", flash: "flashlight",
     flashlight_on: "flashlight", flashlight_off: "flashlight",
     do_not_disturb: "dnd", "do-not-disturb": "dnd",
-    dnd_on: "dnd", dnd_off: "dnd", wifi: "wifi_settings",
-    bluetooth: "bluetooth_settings", accessibility: "accessibility_settings",
+    dnd_on: "dnd", dnd_off: "dnd",
+    wifi_on: "wifi", wifi_off: "wifi",
+    bluetooth_on: "bluetooth", bluetooth_off: "bluetooth",
+    accessibility: "accessibility_settings",
     notification: "notifications", shade: "notifications",
     global_notifications: "notifications", global_back: "back",
     global_home: "home", global_recents: "recents",
@@ -889,6 +896,13 @@
     var bAction = action, bValue = v;
     if (action === "dnd") {
       bAction = v === "off" ? "dnd_off" : "dnd_on"; bValue = "";
+    } else if (action === "wifi" || action === "bluetooth") {
+      // Native bridge: wifi_on/off/toggle, bluetooth_on/off/toggle.
+      // Android may restrict the direct switch and open the system
+      // panel/settings instead; that result is reported honestly.
+      bAction = action + "_" +
+        (v === "off" ? "off" : v === "toggle" ? "toggle" : "on");
+      bValue = "";
     } else if (["back", "home", "recents", "notifications"]
                .indexOf(action) >= 0) {
       bAction = "global_" + action; bValue = "";
@@ -1013,13 +1027,26 @@
     }
     if (/\b(vibrate|vibration)\b/.test(text))
       return {action: "vibrate", value: "500", label: "Vibrate"};
-    if (/\b(wifi|wi-fi)\b/.test(text))
+    if (/\b(wifi|wi-fi)\b/.test(text)) {
+      if (/\bsettings\b/.test(text))
+        return {action: "wifi_settings", value: "",
+                label: "Wi-Fi settings"};
+      if (off) return {action: "wifi", value: "off", label: "Wi-Fi OFF"};
+      if (on) return {action: "wifi", value: "on", label: "Wi-Fi ON"};
       return {action: "wifi_settings", value: "",
-              label: "Wi-Fi settings (Android direct Wi-Fi toggle " +
-                     "allow nahi karta, settings khol raha hoon)"};
-    if (/\bbluetooth\b/.test(text))
+              label: "Wi-Fi settings"};
+    }
+    if (/\bbluetooth\b/.test(text)) {
+      if (/\bsettings\b/.test(text))
+        return {action: "bluetooth_settings", value: "",
+                label: "Bluetooth settings"};
+      if (off)
+        return {action: "bluetooth", value: "off", label: "Bluetooth OFF"};
+      if (on)
+        return {action: "bluetooth", value: "on", label: "Bluetooth ON"};
       return {action: "bluetooth_settings", value: "",
               label: "Bluetooth settings"};
+    }
     if (/\baccessibility\b/.test(text))
       return {action: "accessibility_settings", value: "",
               label: "Accessibility settings"};
@@ -1086,10 +1113,836 @@
   // Re-arm reminders after app restart.
   tasks().forEach(scheduleReminder);
 
+  // ---------------------------------------------------------- offline utilities
+  // Calculator (safe hand-written parser, never eval), unit converter,
+  // notes (kind="note" rows in the existing SQLite memory DB via the
+  // MemoryDb bridge, localStorage mirror fallback), reminder list/cancel
+  // on the existing task system, red/black dark theme presets, and a
+  // permission/battery status reader. All of it works offline, no key.
+  // The approved Sharingan eye is never touched by themes.
+  function formatNumber(n) {
+    if (!isFinite(n)) return String(n);
+    if (n === 0) return "0";
+    var s = String(parseFloat(n.toPrecision(12)));
+    return s;
+  }
+  // ---- calculator: tokenizer + recursive-descent parser ----
+  // Supports + - * / % (remainder) ^ (power, right-assoc), parentheses,
+  // unary +/-, implicit multiplication (2(3+4), 2pi), constants pi/e and
+  // functions sqrt/abs/round/floor/ceil/log10/ln. Word operators
+  // (plus/minus/times/divided by/into/power) are normalised first.
+  function normalizeCalcWords(text) {
+    return String(text || "").toLowerCase()
+      .replace(/×/g, "*").replace(/÷/g, "/").replace(/−/g, "-")
+      .replace(/,/g, "")
+      .replace(/\bto the power of\b/g, "^")
+      .replace(/\bmultiplied by\b/g, "*")
+      .replace(/\bdivided by\b/g, "/")
+      .replace(/\bplus\b/g, "+").replace(/\bminus\b/g, "-")
+      .replace(/\btimes\b/g, "*").replace(/\binto\b/g, "*")
+      .replace(/\bsquare root of\s+([0-9.]+)/g, "sqrt($1)")
+      .replace(/\bsqrt of\s+([0-9.]+)/g, "sqrt($1)")
+      .replace(/(\d)\s*x\s*(?=[\d(])/g, "$1*")
+      .trim();
+  }
+  function tokenizeCalc(src) {
+    var tokens = [], i = 0;
+    while (i < src.length) {
+      var c = src.charAt(i);
+      if (c === " " || c === "\t") { i++; continue; }
+      if (/[0-9.]/.test(c)) {
+        var num = "";
+        var dots = 0;
+        while (i < src.length && /[0-9.]/.test(src.charAt(i))) {
+          if (src.charAt(i) === ".") dots++;
+          num += src.charAt(i); i++;
+        }
+        // Scientific notation only when digits follow e/E (+/-).
+        if (i < src.length && /[eE]/.test(src.charAt(i)) &&
+            /[0-9]/.test(src.charAt(i + 1) || "") ||
+            (i < src.length && /[eE]/.test(src.charAt(i)) &&
+             /[+-]/.test(src.charAt(i + 1) || "") &&
+             /[0-9]/.test(src.charAt(i + 2) || ""))) {
+          num += src.charAt(i); i++;
+          if (/[+-]/.test(src.charAt(i))) { num += src.charAt(i); i++; }
+          while (i < src.length && /[0-9]/.test(src.charAt(i))) {
+            num += src.charAt(i); i++;
+          }
+        }
+        if (dots > 1 || num === ".")
+          throw new Error("Invalid number: " + num);
+        tokens.push({type: "num", value: parseFloat(num)});
+        continue;
+      }
+      if (/[a-z]/.test(c)) {
+        var name = "";
+        while (i < src.length && /[a-z0-9]/.test(src.charAt(i))) {
+          name += src.charAt(i); i++;
+        }
+        tokens.push({type: "name", value: name});
+        continue;
+      }
+      if ("+-*/%^()".indexOf(c) >= 0) {
+        tokens.push({type: c, value: c}); i++; continue;
+      }
+      throw new Error("Unexpected character: " + c);
+    }
+    return tokens;
+  }
+  var CALC_FUNCS = {
+    sqrt: Math.sqrt, abs: Math.abs, round: Math.round,
+    floor: Math.floor, ceil: Math.ceil, ln: Math.log,
+    log10: function (x) { return Math.log(x) / Math.LN10; }
+  };
+  function calculate(rawExpr) {
+    var src = normalizeCalcWords(rawExpr);
+    if (!src) throw new Error("Nothing to calculate.");
+    if (src.length > 200)
+      throw new Error("Expression is too long (max 200 characters).");
+    var tokens = tokenizeCalc(src);
+    if (!tokens.length) throw new Error("Nothing to calculate.");
+    if (tokens.length > 100)
+      throw new Error("Expression is too complex.");
+    var pos = 0, depth = 0;
+    function peek() { return tokens[pos] || null; }
+    function next() { return tokens[pos++]; }
+    function parseExpr() {
+      var v = parseTerm();
+      while (peek() && (peek().type === "+" || peek().type === "-")) {
+        var op = next().type, rhs = parseTerm();
+        v = op === "+" ? v + rhs : v - rhs;
+      }
+      return v;
+    }
+    function parseTerm() {
+      var v = parseFactor();
+      for (;;) {
+        var t = peek();
+        if (t && (t.type === "*" || t.type === "/" || t.type === "%")) {
+          next();
+          var rhs = parseFactor();
+          if ((t.type === "/" || t.type === "%") && rhs === 0)
+            throw new Error(t.type === "/"
+              ? "Division by zero is not possible."
+              : "Remainder by zero is not possible.");
+          v = t.type === "*" ? v * rhs : t.type === "/" ? v / rhs
+            : v % rhs;
+        } else if (t && (t.type === "(" || t.type === "name")) {
+          v = v * parseFactor();  // implicit multiplication: 2(3+4), 2pi
+        } else return v;
+      }
+    }
+    function parseFactor() { return parsePower(); }
+    function parsePower() {
+      var base = parseUnary();
+      if (peek() && peek().type === "^") {
+        next();
+        var exp = parsePower();  // right-associative
+        if (Math.abs(exp) > 1000)
+          throw new Error("Exponent is too large.");
+        base = Math.pow(base, exp);
+      }
+      return base;
+    }
+    function parseUnary() {
+      var t = peek();
+      if (t && t.type === "-") { next(); return -parseUnary(); }
+      if (t && t.type === "+") { next(); return parseUnary(); }
+      return parseAtom();
+    }
+    function parseAtom() {
+      var t = next();
+      if (!t) throw new Error("Expression ended unexpectedly.");
+      if (t.type === "num") return t.value;
+      if (t.type === "(") {
+        if (++depth > 20) throw new Error("Too many nested brackets.");
+        var v = parseExpr();
+        depth--;
+        if (!peek() || peek().type !== ")")
+          throw new Error("Missing closing bracket.");
+        next();
+        return v;
+      }
+      if (t.type === "name") {
+        if (t.value === "pi") return Math.PI;
+        if (t.value === "e") return Math.E;
+        if (CALC_FUNCS[t.value]) {
+          if (!peek() || peek().type !== "(")
+            throw new Error(t.value + " needs brackets, e.g. " +
+                            t.value + "(16).");
+          next();
+          if (++depth > 20) throw new Error("Too many nested brackets.");
+          var arg = parseExpr();
+          depth--;
+          if (!peek() || peek().type !== ")")
+            throw new Error("Missing closing bracket.");
+          next();
+          var out = CALC_FUNCS[t.value](arg);
+          if (!isFinite(out))
+            throw new Error(t.value + "(" + formatNumber(arg) +
+                            ") has no real answer.");
+          return out;
+        }
+        throw new Error("Unknown name: " + t.value +
+          ". Supported: pi, e, sqrt, abs, round, floor, ceil, log10, ln.");
+      }
+      throw new Error("Unexpected: " + t.value);
+    }
+    var result = parseExpr();
+    if (pos < tokens.length)
+      throw new Error("Could not understand the full expression.");
+    if (!isFinite(result))
+      throw new Error("The result is too large to show.");
+    return result;
+  }
+  function calcReply(expr) {
+    // "20 percent of 150" / "20% of 150"
+    var pm = String(expr || "").toLowerCase().match(
+      /^\s*(-?[0-9.]+)\s*(?:%|percent)\s+of\s+(.+)$/);
+    var value, shown;
+    if (pm) {
+      value = (+pm[1] / 100) * calculate(pm[2]);
+      shown = formatNumber(+pm[1]) + "% of " + pm[2].trim();
+    } else {
+      value = calculate(expr);
+      shown = normalizeCalcWords(expr);
+    }
+    return {expression: shown, result: value,
+            reply: shown + " = " + formatNumber(value)};
+  }
+
+  // ---- unit converter ----
+  // factor = how many base units one of this unit is. Temperature is
+  // affine, handled separately. Data uses 1024-based units.
+  var UNIT_CATEGORIES = {
+    length: {label: "Length", units: {
+      mm: {label: "Millimeters (mm)", factor: 0.001,
+           aliases: ["mm", "millimeter", "millimeters", "millimetre", "millimetres"]},
+      cm: {label: "Centimeters (cm)", factor: 0.01,
+           aliases: ["cm", "centimeter", "centimeters", "centimetre", "centimetres"]},
+      m: {label: "Meters (m)", factor: 1,
+          aliases: ["m", "meter", "meters", "metre", "metres"]},
+      km: {label: "Kilometers (km)", factor: 1000,
+           aliases: ["km", "kilometer", "kilometers", "kilometre", "kilometres"]},
+      inch: {label: "Inches (in)", factor: 0.0254,
+             aliases: ["in", "inch", "inches"]},
+      ft: {label: "Feet (ft)", factor: 0.3048,
+           aliases: ["ft", "foot", "feet"]},
+      yard: {label: "Yards (yd)", factor: 0.9144,
+             aliases: ["yd", "yard", "yards"]},
+      mile: {label: "Miles (mi)", factor: 1609.344,
+             aliases: ["mi", "mile", "miles"]}
+    }},
+    weight: {label: "Weight", units: {
+      g: {label: "Grams (g)", factor: 0.001,
+          aliases: ["g", "gram", "grams", "gm"]},
+      kg: {label: "Kilograms (kg)", factor: 1,
+           aliases: ["kg", "kilogram", "kilograms", "kilo", "kilos"]},
+      tonne: {label: "Tonnes (t)", factor: 1000,
+              aliases: ["t", "tonne", "tonnes", "ton", "tons"]},
+      oz: {label: "Ounces (oz)", factor: 0.028349523125,
+           aliases: ["oz", "ounce", "ounces"]},
+      lb: {label: "Pounds (lb)", factor: 0.45359237,
+           aliases: ["lb", "lbs", "pound", "pounds"]}
+    }},
+    temperature: {label: "Temperature", units: {
+      celsius: {label: "Celsius (°C)",
+                aliases: ["c", "celsius", "centigrade", "degree celsius",
+                          "degrees celsius"]},
+      fahrenheit: {label: "Fahrenheit (°F)",
+                   aliases: ["f", "fahrenheit", "degree fahrenheit",
+                             "degrees fahrenheit"]},
+      kelvin: {label: "Kelvin (K)", aliases: ["k", "kelvin", "kelvins"]}
+    }},
+    volume: {label: "Volume", units: {
+      ml: {label: "Milliliters (ml)", factor: 0.001,
+           aliases: ["ml", "milliliter", "milliliters", "millilitre", "millilitres"]},
+      liter: {label: "Liters (L)", factor: 1,
+              aliases: ["l", "liter", "liters", "litre", "litres"]},
+      gallon: {label: "Gallons (US gal)", factor: 3.785411784,
+               aliases: ["gal", "gallon", "gallons"]},
+      cup: {label: "Cups (US)", factor: 0.2365882365,
+            aliases: ["cup", "cups"]}
+    }},
+    time: {label: "Time", units: {
+      second: {label: "Seconds", factor: 1,
+               aliases: ["s", "sec", "secs", "second", "seconds"]},
+      minute: {label: "Minutes", factor: 60,
+               aliases: ["min", "mins", "minute", "minutes"]},
+      hour: {label: "Hours", factor: 3600,
+             aliases: ["h", "hr", "hrs", "hour", "hours"]},
+      day: {label: "Days", factor: 86400, aliases: ["day", "days"]},
+      week: {label: "Weeks", factor: 604800, aliases: ["week", "weeks"]}
+    }},
+    speed: {label: "Speed", units: {
+      ms: {label: "Meters/second (m/s)", factor: 1,
+           aliases: ["m/s", "meters per second", "metres per second", "mps"]},
+      kmh: {label: "Kilometers/hour (km/h)", factor: 1 / 3.6,
+            aliases: ["km/h", "kmh", "kmph", "kilometers per hour",
+                      "kilometres per hour"]},
+      mph: {label: "Miles/hour (mph)", factor: 0.44704,
+            aliases: ["mph", "miles per hour"]},
+      knot: {label: "Knots", factor: 0.5144444444,
+             aliases: ["knot", "knots", "kt"]}
+    }},
+    area: {label: "Area", units: {
+      sqm: {label: "Square meters (m²)", factor: 1,
+            aliases: ["sqm", "m2", "square meter", "square meters",
+                      "square metre", "square metres"]},
+      sqft: {label: "Square feet (ft²)", factor: 0.09290304,
+             aliases: ["sqft", "ft2", "square foot", "square feet"]},
+      acre: {label: "Acres", factor: 4046.8564224,
+             aliases: ["acre", "acres"]},
+      hectare: {label: "Hectares (ha)", factor: 10000,
+                aliases: ["ha", "hectare", "hectares"]},
+      sqkm: {label: "Square kilometers (km²)", factor: 1000000,
+             aliases: ["sqkm", "km2", "square kilometer",
+                       "square kilometers", "square kilometre",
+                       "square kilometres"]}
+    }},
+    data: {label: "Data", units: {
+      byte: {label: "Bytes (B)", factor: 1,
+             aliases: ["b", "byte", "bytes"]},
+      kb: {label: "Kilobytes (KB, 1024 B)", factor: 1024,
+           aliases: ["kb", "kilobyte", "kilobytes"]},
+      mb: {label: "Megabytes (MB)", factor: 1048576,
+           aliases: ["mb", "megabyte", "megabytes"]},
+      gb: {label: "Gigabytes (GB)", factor: 1073741824,
+           aliases: ["gb", "gigabyte", "gigabytes"]},
+      tb: {label: "Terabytes (TB)", factor: 1099511627776,
+           aliases: ["tb", "terabyte", "terabytes"]}
+    }}
+  };
+  var UNIT_ALIASES = {};
+  Object.keys(UNIT_CATEGORIES).forEach(function (cat) {
+    Object.keys(UNIT_CATEGORIES[cat].units).forEach(function (key) {
+      UNIT_CATEGORIES[cat].units[key].aliases.forEach(function (a) {
+        UNIT_ALIASES[a] = {category: cat, key: key};
+      });
+      UNIT_ALIASES[key] = {category: cat, key: key};
+    });
+  });
+  function resolveUnit(name) {
+    var n = String(name || "").toLowerCase()
+      .replace(/°/g, "").replace(/\s+/g, " ").trim()
+      .replace(/^(degrees?|deg)\s+/, "");
+    if (UNIT_ALIASES[n]) return UNIT_ALIASES[n];
+    // "degrees celsius" was stripped to "celsius"; also try with prefix.
+    if (UNIT_ALIASES["degrees " + n]) return UNIT_ALIASES["degrees " + n];
+    return null;
+  }
+  function convertUnit(value, fromName, toName) {
+    var from = resolveUnit(fromName), to = resolveUnit(toName);
+    if (!from) throw new Error("Unknown unit: " + fromName);
+    if (!to) throw new Error("Unknown unit: " + toName);
+    if (from.category !== to.category)
+      throw new Error("Cannot convert " +
+        UNIT_CATEGORIES[from.category].label.toLowerCase() + " to " +
+        UNIT_CATEGORIES[to.category].label.toLowerCase() + ".");
+    var v = +value;
+    if (!isFinite(v)) throw new Error("Value must be a number.");
+    var out;
+    if (from.category === "temperature") {
+      var c = from.key === "celsius" ? v
+        : from.key === "fahrenheit" ? (v - 32) * 5 / 9 : v - 273.15;
+      out = to.key === "celsius" ? c
+        : to.key === "fahrenheit" ? c * 9 / 5 + 32 : c + 273.15;
+    } else {
+      out = v * UNIT_CATEGORIES[from.category].units[from.key].factor /
+            UNIT_CATEGORIES[to.category].units[to.key].factor;
+    }
+    if (!isFinite(out)) throw new Error("The result is too large to show.");
+    return {value: v, from: from.key, to: to.key,
+            category: from.category, result: out,
+            from_label: UNIT_CATEGORIES[from.category].units[from.key].label,
+            to_label: UNIT_CATEGORIES[to.category].units[to.key].label,
+            reply: formatNumber(v) + " " + from.key + " = " +
+                   formatNumber(out) + " " + to.key};
+  }
+  function parseConvertCommand(rawText) {
+    var text = String(rawText || "").trim()
+      .replace(/^(hey\s+)?itachi[, ]*/i, "").replace(/[?.!]+$/, "").trim();
+    var low = text.toLowerCase();
+    var m;
+    // "how many miles in 5 km" / "how many miles are there in 5 km"
+    if ((m = low.match(/^how many\s+(.+?)\s+(?:are there\s+)?in\s+(-?[0-9.]+)\s+(.+)$/)))
+      return {value: +m[2], from: m[3], to: m[1], explicit: false};
+    // "convert 5 km to miles" / "5 km to miles" / "5 km in miles"
+    if ((m = low.match(/^(convert\s+)?(-?[0-9.]+)\s*(.+?)\s+(?:to|in|into|=)\s+(.+)$/)) &&
+        resolveUnit(m[3]) && resolveUnit(m[4]))
+      return {value: +m[2], from: m[3], to: m[4],
+              explicit: !!m[1]};
+    if (/^convert\b/.test(low))
+      return {invalid: true,
+              detail: "Say it like: convert 5 km to miles, or " +
+                      "convert 100 fahrenheit to celsius."};
+    return null;
+  }
+
+  // ---- notes (kind="note" in SQLite memory / localStorage mirror) ----
+  function notesBackend() {
+    return dbMemoryAvailable() ? "sqlite" : "localStorage";
+  }
+  function notesList(query) {
+    var q = String(query || "").toLowerCase().trim();
+    return memory().filter(function (x) {
+      if (x.kind !== "note") return false;
+      if (!q) return true;
+      return (x.title + " " + x.content + " " + x.tags)
+        .toLowerCase().indexOf(q) >= 0;
+    });
+  }
+  function addNote(text, source) {
+    var body = String(text || "").trim();
+    if (!body) throw new Error("Note text is empty.");
+    if (body.length > 5000)
+      throw new Error("Note is too long (max 5000 characters).");
+    var title = body.split("\n")[0].trim().slice(0, 80) || "Note";
+    var item = saveMemoryItem(title, body, "note", "note",
+                              source || "panel");
+    return {note: item, backend: notesBackend()};
+  }
+  function deleteNote(id) {
+    var found = notesList("").filter(function (x) {
+      return String(x.id) === String(id); })[0];
+    if (!found) return null;
+    deleteMemoryItem(found.id);
+    return found;
+  }
+  function notesReply(list, heading) {
+    if (!list.length) return heading + ": none found.";
+    return heading + " (" + list.length + "):\n" +
+      list.slice(0, 20).map(function (n, i) {
+        return (i + 1) + ". " + n.title +
+          (n.content && n.content !== n.title
+            ? " — " + String(n.content).slice(0, 120) : "");
+      }).join("\n");
+  }
+
+  // ---- red/black dark theme presets (eye artwork untouched) ----
+  var THEME_PRESETS = [
+    {id: "crimson", label: "Crimson Dark", accent_color: "#e01e37",
+     bg_style: "moon", glow_intensity: 1.0},
+    {id: "oled", label: "OLED Black", accent_color: "#e01e37",
+     bg_style: "plain", glow_intensity: 0.5},
+    {id: "blood-red", label: "Blood Red", accent_color: "#ff1f3d",
+     bg_style: "moon", glow_intensity: 1.3},
+    {id: "midnight-red", label: "Midnight Red", accent_color: "#b3122e",
+     bg_style: "plain", glow_intensity: 0.7},
+    {id: "dim", label: "Dim Dark", accent_color: "#c91836",
+     bg_style: "plain", glow_intensity: 0.4},
+    {id: "high-contrast", label: "High Contrast Dark",
+     accent_color: "#ff2a44", bg_style: "plain", glow_intensity: 0.8}
+  ];
+  var THEME_ALIASES = {
+    crimson: "crimson", crimsondark: "crimson", default: "crimson",
+    oled: "oled", oledblack: "oled", black: "oled", pureblack: "oled",
+    bloodred: "blood-red", blood: "blood-red", red: "blood-red",
+    brightred: "blood-red",
+    midnightred: "midnight-red", midnight: "midnight-red",
+    redblack: "midnight-red", blackred: "midnight-red",
+    darkred: "midnight-red",
+    dim: "dim", dimdark: "dim", dark: "dim",
+    highcontrast: "high-contrast", contrast: "high-contrast"
+  };
+  function resolveThemePreset(name) {
+    var key = String(name || "").toLowerCase().replace(/[^a-z]/g, "");
+    var id = THEME_ALIASES[key];
+    if (!id) return null;
+    return THEME_PRESETS.filter(function (p) { return p.id === id; })[0] ||
+           null;
+  }
+  function applyThemePreset(name) {
+    var preset = resolveThemePreset(name);
+    if (!preset) return null;
+    // Only theme/accent/background/glow change. eye_style, main_anim and
+    // mini_anim are deliberately not in this patch.
+    var settings = putUiSettings({theme: preset.id,
+      accent_color: preset.accent_color, bg_style: preset.bg_style,
+      glow_intensity: preset.glow_intensity});
+    return {preset: preset, settings: settings};
+  }
+
+  // ---- permission / battery status (bridge if present, else honest) ----
+  function boolOrNull(v) {
+    if (typeof v === "boolean") return v;
+    if (v === 1 || v === "true" || v === "granted") return true;
+    if (v === 0 || v === "false" || v === "denied") return false;
+    return null;
+  }
+  function bridgeStatusObject(names) {
+    for (var i = 0; i < names.length; i++) {
+      var fn = bridgeFn(names[i]);
+      if (!fn) continue;
+      try {
+        var out = parseBridgeJson(fn(), null);
+        if (out && typeof out === "object") return out;
+      } catch (e) { /* try next name */ }
+    }
+    return null;
+  }
+  function permissionStatus() {
+    var st = phoneState();
+    var state = st.state || {};
+    // Native bridge (when present): permissionState("all") ->
+    // {permissions:{name:{granted,status,rationale,...}}, granted:{...}},
+    // batteryState() -> {percent,charging,power_save_mode,...},
+    // overlayState() -> {running,overlay_granted},
+    // toggleState() -> nested {flashlight/wifi/bluetooth/dnd:{on,...}}.
+    // Older/absent bridge methods fall back to phoneState fields, then
+    // to honest "not reported" — values are never guessed.
+    var permAll = null;
+    var permFn = bridgeFn("permissionState");
+    if (permFn) {
+      try { permAll = parseBridgeJson(permFn("all"), null); }
+      catch (e) { permAll = null; }
+    }
+    var extra = bridgeStatusObject(
+      ["permissionStatus", "permissionsStatus", "getPermissionStatus",
+       "getPermissions"]) || {};
+    var batt = bridgeStatusObject(
+      ["batteryState", "batteryStatus", "getBatteryStatus",
+       "getBattery"]) || {};
+    var overlay = bridgeStatusObject(["overlayState"]) || {};
+    var toggles = bridgeStatusObject(["toggleState"]) || {};
+    var d = deviceInfo();
+    function pick(obj, keys) {
+      for (var i = 0; i < keys.length; i++)
+        if (obj && obj[keys[i]] != null) return obj[keys[i]];
+      return null;
+    }
+    function permEntry(name) {
+      if (permAll && permAll.permissions && permAll.permissions[name])
+        return permAll.permissions[name];
+      return null;
+    }
+    function permGranted(name, fallbackKeys, fallbackObj) {
+      var entry = permEntry(name);
+      if (entry) {
+        if (entry.status === "not_applicable") return "not_applicable";
+        if (typeof entry.granted === "boolean") return entry.granted;
+      }
+      if (permAll && permAll.granted &&
+          typeof permAll.granted[name] === "boolean")
+        return permAll.granted[name];
+      var v = pick(extra, fallbackKeys || [name]);
+      if (v != null) return v;
+      return pick(fallbackObj || state, fallbackKeys || [name]);
+    }
+    function item(key, label, value, grantedText, deniedText) {
+      if (value === "not_applicable")
+        return {key: key, label: label, granted: null,
+                status: "not_applicable",
+                detail: "Not applicable on this Android version."};
+      var granted = boolOrNull(value);
+      var entry = permEntry(key === "dnd_access" ? "dnd_policy" : key);
+      return {key: key, label: label, granted: granted,
+              status: entry ? entry.status : null,
+              detail: granted === true ? grantedText
+                : granted === false ? deniedText
+                : "Not reported by this build — check Android Settings."};
+    }
+    var items = [
+      item("accessibility", "Accessibility (phone control)",
+           permGranted("accessibility",
+             ["accessibility", "accessibility_enabled"]),
+           "Enabled", "Not enabled — open Accessibility settings."),
+      item("write_settings", "Modify system settings (brightness)",
+           permGranted("write_settings",
+             ["write_settings", "writeSettings"]),
+           "Allowed", "Not allowed — brightness may need approval."),
+      item("dnd_access", "Do Not Disturb access",
+           permGranted("dnd_policy",
+             ["dnd_access", "dndAccess", "notification_policy"]),
+           "Allowed", "Not allowed — DND toggle will ask for access."),
+      item("microphone", "Microphone",
+           permGranted("microphone",
+             ["microphone", "mic", "record_audio"]),
+           "Granted", "Denied — voice input needs the microphone."),
+      item("camera", "Camera (flashlight / vision)",
+           permGranted("camera", ["camera"]),
+           "Granted", "Denied — flashlight and vision need the camera."),
+      item("notifications", "Notifications (reminders)",
+           permGranted("notifications",
+             ["notifications", "post_notifications"]),
+           "Granted", "Denied — reminder alerts may not show."),
+      item("overlay", "Display over other apps (mini eye)",
+           permGranted("overlay",
+             ["overlay", "overlay_granted", "draw_overlay", "system_alert_window"],
+             overlay.overlay_granted != null ? overlay : state),
+           "Allowed", "Not allowed — the floating mini eye cannot show."),
+      item("exact_alarm", "Alarms & reminders (exact timing)",
+           permGranted("exact_alarm",
+             ["exact_alarm", "schedule_exact_alarm", "alarms"]),
+           "Allowed", "Not allowed — reminders may arrive late."),
+      item("bluetooth_connect", "Bluetooth connect",
+           permGranted("bluetooth_connect", ["bluetooth_connect"]),
+           "Granted",
+           "Denied — Bluetooth state/toggle needs this permission."),
+      item("battery_optimization", "Battery optimization exemption",
+           permGranted("battery_optimization",
+             ["battery_optimization", "ignore_battery_optimization",
+              "battery_exempt", "ignoring_battery_optimizations"],
+             batt.ignoring_battery_optimizations != null ? batt : state),
+           "Exempt (background work is safe)",
+           "Not exempt — Android may delay background reminders.")
+    ];
+    var percent = pick(batt, ["battery_percent", "percent", "level"]);
+    if (percent == null || percent < 0) percent = state.battery_percent;
+    if (percent == null || percent < 0) percent = d.battery_percent;
+    if (typeof percent !== "number" || percent < 0) percent = null;
+    var charging = boolOrNull(pick(batt, ["charging", "is_charging"]) != null
+      ? pick(batt, ["charging", "is_charging"])
+      : pick(extra, ["charging"]));
+    function toggleOn(name, stateKeys) {
+      var nested = toggles[name];
+      if (nested && typeof nested === "object" &&
+          typeof nested.on === "boolean") return nested.on;
+      return boolOrNull(pick(state, stateKeys));
+    }
+    return {
+      available: !!bridge,
+      phone_state_available: st.available,
+      detail: bridge
+        ? (st.available
+            ? "Live values from the Android bridge where reported."
+            : "Android bridge present, but phone state is not reported " +
+              "by this build.")
+        : "Demo/browser mode — permission and battery values are only " +
+          "available inside the Android app. Nothing is guessed here.",
+      model: d.model || "", android_version: d.android_version || "",
+      battery: {
+        percent: percent,
+        charging: charging,
+        power_save_mode: boolOrNull(
+          pick(batt, ["power_save_mode"]) != null
+            ? pick(batt, ["power_save_mode"])
+            : state.power_save_mode),
+        detail: percent != null
+          ? "Battery " + percent + "%" +
+            (charging === true ? ", charging"
+             : charging === false ? ", not charging"
+             : " (charging state not reported)")
+          : "Battery level not reported by this build."
+      },
+      permissions: items,
+      capabilities: {
+        phone_control: !!bridgeFn("phoneControl"),
+        phone_state: !!bridgeFn("phoneState"),
+        permission_state: !!permFn,
+        battery_state: !!bridgeFn("batteryState"),
+        toggle_state: !!bridgeFn("toggleState"),
+        sqlite_memory: dbMemoryAvailable(),
+        notes_backend: notesBackend(),
+        reminders: !!(bridge && bridge.scheduleReminder),
+        voice_speak: !!(bridge && bridge.speak),
+        voice_listen: !!(bridge && bridge.startListening),
+        overlay_eye: !!(bridge && bridge.setOverlayEye)
+      },
+      toggles: {
+        flashlight: toggleOn("flashlight", ["flashlight", "torch"]),
+        dnd: toggleOn("dnd", ["dnd"]),
+        wifi: toggleOn("wifi", ["wifi", "wifi_enabled"]),
+        bluetooth: toggleOn("bluetooth",
+                            ["bluetooth", "bluetooth_enabled"]),
+        wifi_toggle_restricted: boolOrNull(
+          (toggles.wifi && toggles.wifi.toggle_restricted) != null
+            ? toggles.wifi.toggle_restricted
+            : state.wifi_toggle_restricted),
+        bluetooth_toggle_restricted: boolOrNull(
+          (toggles.bluetooth &&
+           toggles.bluetooth.toggle_restricted) != null
+            ? toggles.bluetooth.toggle_restricted
+            : state.bluetooth_toggle_restricted),
+        wifi_bluetooth_note: "Android restricts direct Wi-Fi/Bluetooth " +
+          "switching on newer versions — ITACHI tries the toggle and " +
+          "opens the system panel/settings when Android requires it, " +
+          "instead of faking success."
+      }
+    };
+  }
+
+  // Shared voice/text handler for the offline utilities. Returns
+  // {command, reply, spoken, result, settings?} or null (not ours).
+  function utilityCommand(rawText) {
+    var text = String(rawText || "").trim()
+      .replace(/^(hey\s+)?itachi[, ]*/i, "").trim();
+    var low = text.toLowerCase().replace(/\s+/g, " ");
+    var m;
+    // Theme presets: "theme blood red", "set theme oled black"
+    if ((m = low.match(/^(?:set\s+)?theme\s+(.+?)[?.!]?$/))) {
+      var applied = applyThemePreset(m[1]);
+      if (applied)
+        return {command: "theme_preset",
+                reply: "Theme applied: " + applied.preset.label + ".",
+                spoken: applied.preset.label + " theme applied.",
+                result: {theme: applied.preset.id},
+                settings: applied.settings};
+      return null;  // gold/cyan etc. fall through to the older handler
+    }
+    // Calculator: explicit verb, or a bare maths expression.
+    var expr = null;
+    if ((m = low.match(/^(?:calculate|calc|compute|solve|evaluate|what is|what's|how much is)\s+(.+?)[?.!]?$/)) &&
+        /\d/.test(m[1]) &&
+        /[+\-*/%^()]|\b(plus|minus|times|divided|percent|sqrt)\b/.test(m[1]))
+      expr = m[1];
+    else if (/^[0-9\s+\-*/().%^x×÷]+$/.test(low) && /\d/.test(low) &&
+             /[+\-*/%^]/.test(low.replace(/^-/, "")))
+      expr = low;
+    if (expr != null) {
+      try {
+        var calc = calcReply(expr);
+        return {command: "calculate", reply: calc.reply,
+                spoken: calc.reply, result: calc};
+      } catch (e) {
+        return {command: "calculate", reply: "Calculator: " + e.message,
+                spoken: e.message, result: {error: e.message}};
+      }
+    }
+    // Unit converter.
+    var conv = parseConvertCommand(text);
+    if (conv) {
+      if (conv.invalid)
+        return {command: "convert_unit", reply: conv.detail,
+                spoken: conv.detail, result: {error: conv.detail}};
+      try {
+        var converted = convertUnit(conv.value, conv.from, conv.to);
+        return {command: "convert_unit", reply: converted.reply,
+                spoken: converted.reply, result: converted};
+      } catch (e) {
+        return {command: "convert_unit", reply: "Converter: " + e.message,
+                spoken: e.message, result: {error: e.message}};
+      }
+    }
+    // Notes: add / list / search / delete.
+    if ((m = text.match(/^(?:add note|new note|save note|take a note|note karo|note banao|note)[:\s]+(.+)$/i))) {
+      try {
+        var added = addNote(m[1], "voice");
+        return {command: "note_create",
+                reply: "Note saved: " + added.note.title +
+                  " (" + added.backend + ")",
+                spoken: "Note saved.",
+                result: {note: added.note, backend: added.backend}};
+      } catch (e) {
+        return {command: "note_create", reply: e.message,
+                spoken: e.message, result: {error: e.message}};
+      }
+    }
+    if (/^(?:list notes|show notes|show my notes|my notes|notes)$/.test(low)) {
+      var all = notesList("");
+      return {command: "note_list", reply: notesReply(all, "Your notes"),
+              spoken: all.length ? "You have " + all.length + " notes."
+                                 : "You have no notes yet.",
+              result: {notes: all, backend: notesBackend()}};
+    }
+    if ((m = low.match(/^(?:search notes|find notes|notes about|search my notes)(?:\s+for)?\s+(.+?)[?.!]?$/))) {
+      var found = notesList(m[1]);
+      return {command: "note_search",
+              reply: notesReply(found, "Notes matching \"" + m[1] + "\""),
+              spoken: found.length
+                ? found.length + " matching notes found."
+                : "No matching notes found.",
+              result: {notes: found, query: m[1],
+                       backend: notesBackend()}};
+    }
+    if ((m = low.match(/^(?:delete|remove)\s+(?:the\s+)?note\s+(.+?)[?.!]?$/))) {
+      var notes = notesList("");
+      var target = null;
+      if (/^\d+$/.test(m[1])) target = notes[+m[1] - 1] || null;
+      else {
+        var hits = notes.filter(function (n) {
+          return (n.title + " " + n.content).toLowerCase()
+            .indexOf(m[1]) >= 0; });
+        if (hits.length > 1)
+          return {command: "note_delete",
+                  reply: "More than one note matches \"" + m[1] +
+                    "\" — nothing deleted. Say the note number:\n" +
+                    notesReply(hits, "Matching notes"),
+                  spoken: "More than one note matches. Nothing deleted.",
+                  result: {notes: hits, deleted: null}};
+        target = hits[0] || null;
+      }
+      if (!target)
+        return {command: "note_delete",
+                reply: "No note matches \"" + m[1] + "\".",
+                spoken: "No matching note found.",
+                result: {deleted: null}};
+      var removed = deleteNote(target.id);
+      return {command: "note_delete",
+              reply: "Note deleted: " + removed.title,
+              spoken: "Note deleted.",
+              result: {deleted: removed.id, note: removed}};
+    }
+    // Reminders/tasks: list / cancel / complete (existing task system).
+    if (/^(?:list|show|my)\s+(?:reminders|tasks)$/.test(low) ||
+        /^(?:reminders|pending reminders)$/.test(low)) {
+      var pend = tasks().filter(function (t) {
+        return t.status === "pending"; });
+      return {command: "list_reminders",
+              reply: pend.length
+                ? "Pending reminders (" + pend.length + "):\n" +
+                  pend.slice(0, 20).map(function (t, i) {
+                    return (i + 1) + ". " + t.title +
+                      (t.due_at ? " — due " +
+                        new Date(t.due_at * 1000).toLocaleString() : "");
+                  }).join("\n")
+                : "No pending reminders.",
+              spoken: pend.length
+                ? "You have " + pend.length + " pending reminders."
+                : "No pending reminders.",
+              result: {tasks: pend}};
+    }
+    if ((m = low.match(/^(cancel|delete|remove|complete|finish)\s+(?:the\s+)?(?:reminder|task)\s+(.+?)[?.!]?$/)) ||
+        (m = low.match(/^mark\s+(?:the\s+)?(?:reminder|task)\s+(.+?)\s+(?:done|complete)[?.!]?$/))) {
+      var verb = m.length > 2 ? m[1] : "complete";
+      var needle = (m.length > 2 ? m[2] : m[1]).toLowerCase();
+      var pending = tasks().filter(function (t) {
+        return t.status === "pending"; });
+      var taskHits = /^\d+$/.test(needle)
+        ? (pending[+needle - 1] ? [pending[+needle - 1]] : [])
+        : pending.filter(function (t) {
+            return t.title.toLowerCase().indexOf(needle) >= 0; });
+      var done = verb === "complete" || verb === "finish";
+      if (taskHits.length > 1)
+        return {command: done ? "complete_reminder" : "cancel_reminder",
+                reply: "More than one reminder matches \"" + needle +
+                  "\" — nothing changed. Say the reminder number.",
+                spoken: "More than one reminder matches. Nothing changed.",
+                result: {tasks: taskHits}};
+      if (!taskHits.length)
+        return {command: done ? "complete_reminder" : "cancel_reminder",
+                reply: "No pending reminder matches \"" + needle + "\".",
+                spoken: "No matching reminder found.", result: {}};
+      var task = taskHits[0];
+      var allTasks = tasks();
+      allTasks.forEach(function (t) {
+        if (t.id === task.id) {
+          t.status = done ? "done" : "cancelled";
+          if (done) t.completed_at = nowS();
+          t.updated_at = nowS();
+        }
+      });
+      save("tasks", allTasks);
+      cancelReminder(task.id);
+      return {command: done ? "complete_reminder" : "cancel_reminder",
+              reply: (done ? "Reminder completed: "
+                           : "Reminder cancelled: ") + task.title,
+              spoken: done ? "Reminder completed."
+                           : "Reminder cancelled.",
+              result: {task: task}};
+    }
+    return null;
+  }
+
   function toolRoute(message) {
     var text = String(message || "").trim();
     var low = text.toLowerCase();
     var m;
+    var util = utilityCommand(text);
+    if (util)
+      return {route: "tool", agent: "automation",
+              action: util.command, result: util.result,
+              reply: util.reply, settings: util.settings};
     if (/^(system status|status batao|phone status|system info)\b/.test(low)) {
       var s = systemInfo();
       return {route: "tool", agent: "system", action: "system_info",
@@ -1354,6 +2207,11 @@
         {action: phone.parsed.action, value: phone.parsed.value},
         {permission_tier: "CONTROL", result: phone.result});
     }
+    var utilCmd = utilityCommand(raw);
+    if (utilCmd)
+      return cmd(utilCmd.command, utilCmd.reply,
+        utilCmd.spoken || utilCmd.reply, {},
+        {result: utilCmd.result, settings: utilCmd.settings});
     if (/\b(purani baat|old conversations?|previous conversations?|humne kya baat|kya baat hui thi|search old|recall)\b/.test(low)) {
       var rq = low.replace(/\b(purani baat|old conversations?|previous conversations?|humne kya baat|kya baat hui thi|search old|recall|batao|yaad hai)\b/g, " ")
         .replace(/\s+/g, " ").trim();
@@ -2218,6 +3076,54 @@
       var pResult = executePhone(pAction, pValue == null ? "" : pValue);
       return json(pResult);
     }
+    if (rest === "phone/permissions" || rest === "utilities/status")
+      return json(Object.assign({ok: true}, permissionStatus()));
+    if (rest === "utilities/calculate" && method === "POST") {
+      try {
+        var calcOut = calcReply(body.expression || body.text || "");
+        return json(Object.assign({ok: true}, calcOut));
+      } catch (e) { return errJson(e.message, 400); }
+    }
+    if (rest === "utilities/convert" && method === "POST") {
+      try {
+        var convOut = convertUnit(body.value, body.from, body.to);
+        return json(Object.assign({ok: true}, convOut));
+      } catch (e) { return errJson(e.message, 400); }
+    }
+    if (rest === "utilities/themes")
+      return json({themes: THEME_PRESETS,
+                   current: uiSettings().theme});
+    if (rest === "utilities/themes/apply" && method === "POST") {
+      var themeApplied = applyThemePreset(body.theme || body.id || "");
+      if (!themeApplied) return errJson("Unknown theme preset", 400);
+      return json({ok: true, preset: themeApplied.preset,
+                   settings: themeApplied.settings});
+    }
+    if (rest === "notes" && method === "GET")
+      return json({notes: notesList(q.q || ""),
+                   backend: notesBackend()});
+    if (rest === "notes/search")
+      return json({notes: notesList(q.q || body.q || ""),
+                   query: q.q || body.q || "",
+                   backend: notesBackend()});
+    if (rest === "notes" && method === "POST") {
+      try {
+        var noteAdded = addNote(body.text || body.content ||
+                                body.title || "", body.source || "panel");
+        return json(Object.assign({ok: true}, noteAdded));
+      } catch (e) { return errJson(e.message, 400); }
+    }
+    var noteDel = rest.match(/^notes\/([^/]+)$/);
+    if (noteDel && method === "DELETE") {
+      var noteRemoved = deleteNote(decodeURIComponent(noteDel[1]));
+      if (!noteRemoved) return errJson("Note not found", 404);
+      return json({ok: true, deleted: noteRemoved.id,
+                   note: noteRemoved, backend: notesBackend()});
+    }
+    if (rest === "reminders" && method === "GET")
+      return json({reminders: tasks().filter(function (t) {
+                     return !q.status || t.status === q.status; }),
+                   tasks: tasks()});
 
     // ---- agents
     if (rest === "agents" && method === "GET") return json(agents());
@@ -3249,7 +4155,53 @@
       ".android-camera-btn{display:inline-block;margin:8px 0;padding:11px 18px;",
       " border:1px solid var(--it-crimson);border-radius:999px;cursor:pointer;",
       " letter-spacing:.05em;background:rgba(224,30,55,.16);color:#fff;}",
+      "body[data-theme='blood-red']{--it-crimson:#ff1f3d;",
+      " --it-line:rgba(255,31,61,.5);--brand:#ff1f3d;--brand2:#ff5c73;",
+      " --brand-dim:rgba(255,31,61,.16);--line:rgba(255,31,61,.4);",
+      " --focus-ring:#ff8b96}",
+      "body[data-theme='midnight-red']{--it-crimson:#b3122e;",
+      " --it-line:rgba(179,18,46,.42);--brand:#b3122e;--brand2:#e01e37;",
+      " --brand-dim:rgba(179,18,46,.14);--ink:#050203;--charcoal:#080304;",
+      " --charcoal2:#0d0507;--focus-ring:#ff8b96}",
+      "body[data-theme='oled']{--it-crimson:#e01e37;",
+      " --it-line:rgba(224,30,55,.3)}",
+      ".utilities-panel .util-head{display:flex;align-items:center;gap:10px}",
+      ".util-spinner{width:16px;height:16px;border-radius:50%;flex:none;",
+      " border:2px solid rgba(224,30,55,.25);border-top-color:var(--it-crimson);",
+      " animation:itachiSpin .8s linear infinite}",
+      "@keyframes itachiSpin{to{transform:rotate(360deg)}}",
+      "@keyframes itachiGlowPulse{0%,100%{box-shadow:0 0 0 1px rgba(224,30,55,.35),",
+      " 0 0 14px rgba(224,30,55,.18)}50%{box-shadow:0 0 0 1px rgba(255,31,61,.75),",
+      " 0 0 30px rgba(224,30,55,.45)}}",
+      ".itachi-loading-glow{animation:itachiGlowPulse 1.1s ease-in-out infinite;",
+      " border-color:var(--it-crimson)!important}",
+      "body.motion-off .itachi-loading-glow,body.motion-off .util-spinner{",
+      " animation:none}",
+      "@media (prefers-reduced-motion:reduce){.itachi-loading-glow,",
+      " .util-spinner{animation:none}}",
+      ".util-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}",
+      ".util-section{border:1px solid var(--it-line);border-radius:14px;",
+      " padding:12px;background:rgba(5,5,9,.35);min-width:0}",
+      ".util-section h4{margin:0 0 4px;font-size:12px;letter-spacing:.14em;",
+      " text-transform:uppercase}",
+      ".util-row{display:flex;gap:8px;margin:8px 0;flex-wrap:wrap}",
+      ".util-row input,.util-row select{flex:1 1 110px;min-width:0;",
+      " padding:9px 10px;box-sizing:border-box}",
+      ".util-row button{flex:0 0 auto;padding:9px 14px}",
+      ".util-result{min-height:20px;font-size:15px;margin-top:6px;",
+      " overflow-wrap:anywhere}",
+      ".util-list{margin-top:8px;display:flex;flex-direction:column;gap:8px}",
+      ".util-list-row{display:flex;gap:8px;align-items:flex-start;",
+      " border-top:1px solid var(--it-line);padding-top:8px}",
+      ".util-list-text{flex:1;min-width:0;overflow-wrap:anywhere}",
+      ".util-list-row button{flex:none;padding:7px 12px}",
+      ".util-theme-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}",
+      ".util-theme-row button{padding:9px 13px}",
+      ".util-perm-row{display:flex;justify-content:space-between;gap:12px;",
+      " font-size:13px;padding:4px 0;border-top:1px solid var(--it-line)}",
+      ".util-perm-row b{text-align:right}",
       "@media (max-width:640px){.phone-grid{grid-template-columns:1fr 1fr;}",
+      " .util-grid{grid-template-columns:1fr;}",
       " .card,.hud-panel{border-radius:14px!important;}}"
     ].join("\n");
     (document.head || document.documentElement).appendChild(style);
@@ -3267,6 +4219,8 @@
   }
   async function phonePanelControl(action, value, label) {
     phonePanelStatus(label + "…");
+    var pp = document.getElementById("phonePanel");
+    if (pp) pp.classList.add("itachi-loading-glow");
     try {
       var r = await window.fetch("/api/phone/control", {
         method: "POST", headers: {"Content-Type": "application/json"},
@@ -3277,6 +4231,9 @@
     } catch (e) {
       phonePanelStatus(label + " nahi ho paya: " + e.message);
       return {ok: false, detail: e.message};
+    } finally {
+      var pp2 = document.getElementById("phonePanel");
+      if (pp2) pp2.classList.remove("itachi-loading-glow");
     }
   }
   function normLevel(v) {
@@ -3298,6 +4255,14 @@
       setToggle("phoneFlashlightBtn",
         typeof st.flashlight === "boolean" ? st.flashlight : st.torch);
       setToggle("phoneDndBtn", st.dnd);
+      setToggle("utilFlashlightBtn",
+        typeof st.flashlight === "boolean" ? st.flashlight : st.torch);
+      setToggle("utilDndBtn", st.dnd);
+      setToggle("utilWifiBtn",
+        typeof st.wifi === "boolean" ? st.wifi : st.wifi_enabled);
+      setToggle("utilBluetoothBtn",
+        typeof st.bluetooth === "boolean" ? st.bluetooth
+                                          : st.bluetooth_enabled);
       var bright = normLevel(st.brightness);
       var vol = normLevel(st.volume);
       var bs = document.getElementById("phoneBrightness");
@@ -3382,7 +4347,7 @@
     var alarmBtn = el("button", null, "Set Alarm"); alarmBtn.type = "button";
     alarmBtn.addEventListener("click", function () {
       if (!time.value) {
-        phonePanelStatus("Pehle alarm ka time chuno.");
+        phonePanelStatus("Choose an alarm time first.");
         return;
       }
       phonePanelControl("alarm", time.value, "Alarm " + time.value);
@@ -3393,6 +4358,9 @@
     grid.appendChild(actionBtn("Vibrate", "vibrate", "500"));
     grid.appendChild(actionBtn("Accessibility settings",
                                "accessibility_settings", ""));
+    grid.appendChild(actionBtn("Wi-Fi Settings", "wifi_settings", ""));
+    grid.appendChild(actionBtn("Bluetooth Settings",
+                               "bluetooth_settings", ""));
     var camWrap = el("div");
     camWrap.appendChild(el("label", null, "Vision"));
     var camBtn = el("button", null, "Vision camera"); camBtn.type = "button";
@@ -3406,7 +4374,11 @@
     camWrap.appendChild(camBtn);
     grid.appendChild(camWrap);
     panel.appendChild(grid);
-    var status = el("div", "phone-status", "Phone state check ho raha hai…");
+    panel.appendChild(el("div", "phone-sub",
+      "System toggles: flashlight and Do Not Disturb switch directly. " +
+      "Wi-Fi and Bluetooth open system settings — Android does not " +
+      "allow apps to switch them directly."));
+    var status = el("div", "phone-status", "Checking phone state…");
     status.id = "phonePanelStatus";
     status.setAttribute("aria-live", "polite");
     panel.appendChild(status);
@@ -3414,6 +4386,519 @@
     if (anchor && anchor.parentNode === dash) dash.insertBefore(panel, anchor);
     else dash.appendChild(panel);
     refreshPhonePanel();
+    return true;
+  }
+  // ---- offline utilities panel (calculator / converter / notes /
+  // reminders / themes / permissions+battery / system toggles) ----
+  function utilStatus(msg) {
+    var node = document.getElementById("utilitiesStatus");
+    if (node) node.textContent = msg;
+  }
+  function setUtilLoading(on) {
+    var panel = document.getElementById("utilitiesPanel");
+    if (panel) panel.classList.toggle("itachi-loading-glow", !!on);
+    var spin = document.getElementById("utilitiesSpinner");
+    if (spin) spin.style.display = on ? "inline-block" : "none";
+  }
+  async function utilFetch(path, opts) {
+    setUtilLoading(true);
+    try {
+      var r = await window.fetch(path, opts || {});
+      var data = await r.json().catch(function () { return {}; });
+      if (!r.ok) throw new Error(data.error || data.detail ||
+                                 ("Request failed (" + r.status + ")"));
+      return data;
+    } finally { setUtilLoading(false); }
+  }
+  function utilPost(path, body) {
+    return utilFetch(path, {method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(body || {})});
+  }
+  function utilSection(title, hint) {
+    var sec = el("div", "util-section");
+    sec.appendChild(el("h4", null, title));
+    if (hint) sec.appendChild(el("div", "phone-sub", hint));
+    return sec;
+  }
+  function utilRow() {
+    var row = el("div", "util-row");
+    return row;
+  }
+  function renderNotes(list) {
+    var box = document.getElementById("utilNotesList");
+    if (!box) return;
+    box.textContent = "";
+    if (!list.length) {
+      box.appendChild(el("div", "phone-sub", "No notes yet."));
+      return;
+    }
+    list.forEach(function (note) {
+      var row = el("div", "util-list-row");
+      var text = el("div", "util-list-text");
+      text.appendChild(el("b", null, note.title));
+      if (note.content && note.content !== note.title)
+        text.appendChild(el("div", "phone-sub",
+                            String(note.content).slice(0, 300)));
+      row.appendChild(text);
+      var del = el("button", null, "Delete");
+      del.type = "button";
+      del.setAttribute("aria-label", "Delete note " + note.title);
+      del.addEventListener("click", async function () {
+        try {
+          await utilFetch("/api/notes/" +
+                          encodeURIComponent(note.id),
+                          {method: "DELETE"});
+          utilStatus("Note deleted: " + note.title);
+          refreshNotes();
+        } catch (e) { utilStatus("Delete failed: " + e.message); }
+      });
+      row.appendChild(del);
+      box.appendChild(row);
+    });
+  }
+  async function refreshNotes() {
+    var search = document.getElementById("utilNoteSearch");
+    var q = search ? search.value.trim() : "";
+    try {
+      var data = await utilFetch("/api/notes" +
+        (q ? "?q=" + encodeURIComponent(q) : ""));
+      renderNotes(data.notes || []);
+      var meta = document.getElementById("utilNotesMeta");
+      if (meta) meta.textContent = (data.notes || []).length +
+        " note(s) · stored in " +
+        (data.backend === "sqlite" ? "SQLite on this phone"
+                                   : "local storage (demo fallback)");
+    } catch (e) { utilStatus("Notes failed: " + e.message); }
+  }
+  function renderReminders(list) {
+    var box = document.getElementById("utilRemindersList");
+    if (!box) return;
+    box.textContent = "";
+    if (!list.length) {
+      box.appendChild(el("div", "phone-sub", "No pending reminders."));
+      return;
+    }
+    list.forEach(function (task) {
+      var row = el("div", "util-list-row");
+      var text = el("div", "util-list-text");
+      text.appendChild(el("b", null, task.title));
+      text.appendChild(el("div", "phone-sub", task.due_at
+        ? "Due " + new Date(task.due_at * 1000).toLocaleString()
+        : "No due time set"));
+      row.appendChild(text);
+      [["Done", "complete"], ["Cancel", "cancel"]].forEach(function (pair) {
+        var btn = el("button", null, pair[0]);
+        btn.type = "button";
+        btn.setAttribute("aria-label",
+                         pair[0] + " reminder " + task.title);
+        btn.addEventListener("click", async function () {
+          try {
+            await utilPost("/api/tasks/" +
+                           encodeURIComponent(task.id) + "/" + pair[1],
+                           {});
+            utilStatus("Reminder " +
+              (pair[1] === "complete" ? "completed: " : "cancelled: ") +
+              task.title);
+            refreshReminders();
+          } catch (e) { utilStatus("Reminder update failed: " +
+                                    e.message); }
+        });
+        row.appendChild(btn);
+      });
+      box.appendChild(row);
+    });
+  }
+  async function refreshReminders() {
+    try {
+      var data = await utilFetch("/api/reminders?status=pending");
+      renderReminders(data.reminders || []);
+    } catch (e) { utilStatus("Reminders failed: " + e.message); }
+  }
+  function renderPermissions(data) {
+    var box = document.getElementById("utilPermissionsList");
+    if (!box) return;
+    box.textContent = "";
+    var batt = el("div", "util-perm-row");
+    batt.appendChild(el("span", null, "Battery"));
+    var battVal = el("b", null, data.battery && data.battery.percent != null
+      ? data.battery.percent + "%" +
+        (data.battery.charging === true ? " · charging"
+         : data.battery.charging === false ? " · not charging" : "")
+      : "Not reported");
+    battVal.id = "utilBatteryValue";
+    batt.appendChild(battVal);
+    box.appendChild(batt);
+    if (data.battery && data.battery.detail)
+      box.appendChild(el("div", "phone-sub", data.battery.detail));
+    // Browser Battery API as a labelled fallback when the bridge does
+    // not report a level (demo mode); never presented as bridge data.
+    if ((!data.battery || data.battery.percent == null) &&
+        typeof navigator !== "undefined" && navigator.getBattery) {
+      navigator.getBattery().then(function (b) {
+        var node = document.getElementById("utilBatteryValue");
+        if (node) node.textContent = Math.round(b.level * 100) +
+          "% (browser battery API)" + (b.charging ? " · charging" : "");
+      }).catch(function () { /* keep honest "Not reported" */ });
+    }
+    (data.permissions || []).forEach(function (item) {
+      var row = el("div", "util-perm-row");
+      row.appendChild(el("span", null, item.label));
+      row.appendChild(el("b", null, item.granted === true ? "Granted"
+        : item.granted === false ? "Not granted" : "Not reported"));
+      box.appendChild(row);
+      if (item.detail)
+        box.appendChild(el("div", "phone-sub", item.detail));
+    });
+    var caps = data.capabilities || {};
+    box.appendChild(el("div", "phone-sub",
+      "Bridge: phone control " + (caps.phone_control ? "yes" : "no") +
+      " · SQLite memory " + (caps.sqlite_memory ? "yes" : "no") +
+      " · reminders " + (caps.reminders ? "yes" : "no") +
+      " · voice speak " + (caps.voice_speak ? "yes" : "no") +
+      " · voice listen " + (caps.voice_listen ? "yes" : "no") +
+      " · mini eye " + (caps.overlay_eye ? "yes" : "no") + "."));
+    if (data.detail)
+      box.appendChild(el("div", "phone-sub", data.detail));
+    var tg = data.toggles || {};
+    var setT = function (id, v) {
+      var b = document.getElementById(id);
+      if (b && typeof v === "boolean")
+        b.setAttribute("aria-pressed", v ? "true" : "false");
+    };
+    setT("utilFlashlightBtn", tg.flashlight);
+    setT("utilDndBtn", tg.dnd);
+    setT("utilWifiBtn", tg.wifi);
+    setT("utilBluetoothBtn", tg.bluetooth);
+  }
+  async function refreshPermissions() {
+    try {
+      renderPermissions(await utilFetch("/api/phone/permissions"));
+    } catch (e) { utilStatus("Permission check failed: " + e.message); }
+  }
+  function markThemeButtons(current) {
+    THEME_PRESETS.forEach(function (preset) {
+      var btn = document.getElementById("utilTheme-" + preset.id);
+      if (btn) btn.setAttribute("aria-pressed",
+                                preset.id === current ? "true" : "false");
+    });
+  }
+  async function utilToggle(action, label, btn) {
+    var isSettings = /_settings$/.test(action);
+    var next = btn && btn.getAttribute("aria-pressed") !== "true";
+    var value = isSettings ? "" : (next ? "on" : "off");
+    setUtilLoading(true);
+    try {
+      var data = await phonePanelControl(action, value,
+        label + (isSettings ? " settings" : (next ? " ON" : " OFF")));
+      utilStatus(phoneResultReply(
+        label + (isSettings ? " settings" : (next ? " ON" : " OFF")),
+        data));
+      if (data && data.ok && btn && !isSettings)
+        btn.setAttribute("aria-pressed", next ? "true" : "false");
+      refreshPhonePanel();
+    } finally { setUtilLoading(false); }
+  }
+  function injectUtilitiesPanel() {
+    var dash = document.getElementById("page-dashboard");
+    if (!dash || document.getElementById("utilitiesPanel")) return false;
+    var panel = el("section", "phone-panel utilities-panel");
+    panel.id = "utilitiesPanel";
+    var head = el("div", "util-head");
+    head.appendChild(el("h3", null, "Offline Utilities"));
+    var spin = el("span", "util-spinner");
+    spin.id = "utilitiesSpinner";
+    spin.style.display = "none";
+    spin.setAttribute("aria-label", "Loading");
+    head.appendChild(spin);
+    panel.appendChild(head);
+    panel.appendChild(el("div", "phone-sub",
+      "Calculator, converter, notes, reminders, themes and system " +
+      "status — all on this phone, no internet or API key needed. " +
+      "Try voice: \"calculate 12*8\", \"convert 5 km to miles\", " +
+      "\"add note buy milk\", \"list reminders\"."));
+    var grid = el("div", "util-grid");
+
+    // Calculator
+    var calcSec = utilSection("Calculator",
+      "Safe offline parser. Supports + - * / % ^, brackets, pi, e, " +
+      "sqrt(16). Example: 12*8");
+    var calcRow = utilRow();
+    var calcInput = el("input");
+    calcInput.id = "utilCalcInput"; calcInput.type = "text";
+    calcInput.placeholder = "12*8";
+    calcInput.setAttribute("aria-label", "Calculator expression");
+    calcInput.setAttribute("inputmode", "decimal");
+    var calcBtn = el("button", null, "Calculate");
+    calcBtn.type = "button";
+    var calcResult = el("div", "util-result", "");
+    calcResult.id = "utilCalcResult";
+    calcResult.setAttribute("aria-live", "polite");
+    var runCalc = async function () {
+      if (!calcInput.value.trim()) {
+        calcResult.textContent = "Type an expression first, e.g. 12*8.";
+        return;
+      }
+      try {
+        var data = await utilPost("/api/utilities/calculate",
+                                  {expression: calcInput.value});
+        calcResult.textContent = data.reply;
+        utilStatus(data.reply);
+      } catch (e) {
+        calcResult.textContent = "Calculator: " + e.message;
+      }
+    };
+    calcBtn.addEventListener("click", runCalc);
+    calcInput.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter") runCalc();
+    });
+    calcRow.appendChild(calcInput); calcRow.appendChild(calcBtn);
+    calcSec.appendChild(calcRow); calcSec.appendChild(calcResult);
+    grid.appendChild(calcSec);
+
+    // Unit converter
+    var convSec = utilSection("Unit Converter",
+      "Length, weight, temperature, volume, time, speed, area, data.");
+    var convRow = utilRow();
+    var convValue = el("input");
+    convValue.id = "utilConvValue"; convValue.type = "number";
+    convValue.value = "5"; convValue.step = "any";
+    convValue.setAttribute("aria-label", "Value to convert");
+    var convCat = el("select");
+    convCat.id = "utilConvCategory";
+    convCat.setAttribute("aria-label", "Unit category");
+    Object.keys(UNIT_CATEGORIES).forEach(function (cat) {
+      var opt = el("option", null, UNIT_CATEGORIES[cat].label);
+      opt.value = cat;
+      convCat.appendChild(opt);
+    });
+    convCat.value = "length";
+    convRow.appendChild(convValue); convRow.appendChild(convCat);
+    var convRow2 = utilRow();
+    var convFrom = el("select"); convFrom.id = "utilConvFrom";
+    convFrom.setAttribute("aria-label", "From unit");
+    var convTo = el("select"); convTo.id = "utilConvTo";
+    convTo.setAttribute("aria-label", "To unit");
+    var convBtn = el("button", null, "Convert");
+    convBtn.type = "button";
+    var convResult = el("div", "util-result", "");
+    convResult.id = "utilConvResult";
+    convResult.setAttribute("aria-live", "polite");
+    var fillUnits = function () {
+      var units = UNIT_CATEGORIES[convCat.value].units;
+      [convFrom, convTo].forEach(function (sel) {
+        sel.textContent = "";
+        Object.keys(units).forEach(function (key) {
+          var opt = el("option", null, units[key].label);
+          opt.value = key;
+          sel.appendChild(opt);
+        });
+      });
+      var keys = Object.keys(units);
+      convFrom.value = keys[0];
+      convTo.value = keys[Math.min(1, keys.length - 1)];
+      if (convCat.value === "length") {
+        convFrom.value = "km"; convTo.value = "mile";
+      }
+      if (convCat.value === "temperature") {
+        convFrom.value = "fahrenheit"; convTo.value = "celsius";
+      }
+    };
+    convCat.addEventListener("change", fillUnits);
+    fillUnits();
+    convBtn.addEventListener("click", async function () {
+      try {
+        var data = await utilPost("/api/utilities/convert",
+          {value: +convValue.value, from: convFrom.value,
+           to: convTo.value});
+        convResult.textContent = data.reply;
+        utilStatus(data.reply);
+      } catch (e) {
+        convResult.textContent = "Converter: " + e.message;
+      }
+    });
+    convRow2.appendChild(convFrom); convRow2.appendChild(convTo);
+    convRow2.appendChild(convBtn);
+    convSec.appendChild(convRow); convSec.appendChild(convRow2);
+    convSec.appendChild(convResult);
+    grid.appendChild(convSec);
+
+    // Notes
+    var notesSec = utilSection("Notes",
+      "Saved in the on-phone SQLite memory (local storage fallback " +
+      "in demo mode).");
+    var noteRow = utilRow();
+    var noteInput = el("input");
+    noteInput.id = "utilNoteInput"; noteInput.type = "text";
+    noteInput.placeholder = "Write a note…";
+    noteInput.setAttribute("aria-label", "New note text");
+    var noteAdd = el("button", null, "Add Note");
+    noteAdd.type = "button";
+    var addNoteFromUi = async function () {
+      if (!noteInput.value.trim()) {
+        utilStatus("Write the note first.");
+        return;
+      }
+      try {
+        var data = await utilPost("/api/notes",
+                                  {text: noteInput.value});
+        noteInput.value = "";
+        utilStatus("Note saved: " + data.note.title);
+        refreshNotes();
+      } catch (e) { utilStatus("Note save failed: " + e.message); }
+    };
+    noteAdd.addEventListener("click", addNoteFromUi);
+    noteInput.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter") addNoteFromUi();
+    });
+    noteRow.appendChild(noteInput); noteRow.appendChild(noteAdd);
+    var searchRow = utilRow();
+    var noteSearch = el("input");
+    noteSearch.id = "utilNoteSearch"; noteSearch.type = "search";
+    noteSearch.placeholder = "Search notes…";
+    noteSearch.setAttribute("aria-label", "Search notes");
+    var noteSearchBtn = el("button", null, "Search");
+    noteSearchBtn.type = "button";
+    noteSearchBtn.addEventListener("click", refreshNotes);
+    noteSearch.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter") refreshNotes();
+    });
+    searchRow.appendChild(noteSearch);
+    searchRow.appendChild(noteSearchBtn);
+    var notesMeta = el("div", "phone-sub", "");
+    notesMeta.id = "utilNotesMeta";
+    var notesListBox = el("div", "util-list");
+    notesListBox.id = "utilNotesList";
+    notesSec.appendChild(noteRow); notesSec.appendChild(searchRow);
+    notesSec.appendChild(notesMeta); notesSec.appendChild(notesListBox);
+    grid.appendChild(notesSec);
+
+    // Reminders / tasks
+    var remSec = utilSection("Reminders & Tasks",
+      "Uses the existing reminder system. Cancel stops the phone " +
+      "alarm for that reminder.");
+    var remRow = utilRow();
+    var remTitle = el("input");
+    remTitle.id = "utilReminderTitle"; remTitle.type = "text";
+    remTitle.placeholder = "Reminder title…";
+    remTitle.setAttribute("aria-label", "Reminder title");
+    var remMins = el("input");
+    remMins.id = "utilReminderMinutes"; remMins.type = "number";
+    remMins.min = "1"; remMins.value = "30";
+    remMins.setAttribute("aria-label", "Remind in minutes");
+    var remAdd = el("button", null, "Add Reminder");
+    remAdd.type = "button";
+    remAdd.addEventListener("click", async function () {
+      if (!remTitle.value.trim()) {
+        utilStatus("Write the reminder first.");
+        return;
+      }
+      var mins = Math.max(1, +remMins.value || 30);
+      try {
+        await utilPost("/api/tasks",
+          {title: remTitle.value.trim(), action: "reminder",
+           due_at: Date.now() / 1000 + mins * 60});
+        utilStatus("Reminder set in " + mins + " minutes: " +
+                   remTitle.value.trim());
+        remTitle.value = "";
+        refreshReminders();
+      } catch (e) { utilStatus("Reminder failed: " + e.message); }
+    });
+    remRow.appendChild(remTitle); remRow.appendChild(remMins);
+    remRow.appendChild(remAdd);
+    var remRefresh = el("button", null, "Refresh Reminders");
+    remRefresh.type = "button";
+    remRefresh.addEventListener("click", refreshReminders);
+    var remListBox = el("div", "util-list");
+    remListBox.id = "utilRemindersList";
+    remSec.appendChild(remRow); remSec.appendChild(remRefresh);
+    remSec.appendChild(remListBox);
+    grid.appendChild(remSec);
+
+    // Themes
+    var themeSec = utilSection("Themes",
+      "Red/black dark presets. The approved Sharingan eye does not " +
+      "change with the theme.");
+    var themeRow = el("div", "util-theme-row");
+    THEME_PRESETS.forEach(function (preset) {
+      var btn = el("button", null, preset.label);
+      btn.type = "button";
+      btn.id = "utilTheme-" + preset.id;
+      btn.setAttribute("aria-pressed", "false");
+      btn.addEventListener("click", async function () {
+        try {
+          var data = await utilPost("/api/utilities/themes/apply",
+                                    {theme: preset.id});
+          document.body.dataset.theme = data.preset.id;
+          document.body.style.setProperty("--it-crimson",
+                                          data.preset.accent_color);
+          markThemeButtons(data.preset.id);
+          utilStatus("Theme applied: " + data.preset.label + ".");
+        } catch (e) { utilStatus("Theme failed: " + e.message); }
+      });
+      themeRow.appendChild(btn);
+    });
+    themeSec.appendChild(themeRow);
+    grid.appendChild(themeSec);
+
+    // System toggles
+    var togSec = utilSection("System Toggles",
+      "Flashlight, Do Not Disturb, Wi-Fi and Bluetooth. Android " +
+      "restricts direct Wi-Fi/Bluetooth switching on newer versions, " +
+      "so ITACHI may open the system panel/settings instead — the " +
+      "result below says honestly what happened.");
+    var togRow = el("div", "util-theme-row");
+    [["utilFlashlightBtn", "Flashlight", "flashlight"],
+     ["utilDndBtn", "Do Not Disturb", "dnd"],
+     ["utilWifiBtn", "Wi-Fi", "wifi"],
+     ["utilBluetoothBtn", "Bluetooth", "bluetooth"]
+    ].forEach(function (spec) {
+      var btn = el("button", null, spec[1]);
+      btn.type = "button";
+      btn.id = spec[0];
+      btn.setAttribute("aria-pressed", "false");
+      btn.addEventListener("click", function () {
+        utilToggle(spec[2], spec[1], btn);
+      });
+      togRow.appendChild(btn);
+    });
+    togSec.appendChild(togRow);
+    grid.appendChild(togSec);
+
+    // Permissions & battery
+    var permSec = utilSection("Permissions & Battery",
+      "Live bridge values where Android reports them; anything this " +
+      "build cannot read is shown as \"Not reported\", never guessed.");
+    var permRefresh = el("button", null, "Refresh Status");
+    permRefresh.type = "button";
+    permRefresh.addEventListener("click", refreshPermissions);
+    var permList = el("div", "util-list");
+    permList.id = "utilPermissionsList";
+    permSec.appendChild(permRefresh);
+    permSec.appendChild(permList);
+    grid.appendChild(permSec);
+
+    panel.appendChild(grid);
+    var status = el("div", "phone-status", "Utilities ready.");
+    status.id = "utilitiesStatus";
+    status.setAttribute("aria-live", "polite");
+    panel.appendChild(status);
+    var phonePanel = document.getElementById("phonePanel");
+    if (phonePanel && phonePanel.parentNode === dash &&
+        phonePanel.nextSibling)
+      dash.insertBefore(panel, phonePanel.nextSibling);
+    else if (phonePanel && phonePanel.parentNode === dash)
+      dash.appendChild(panel);
+    else {
+      var anchor = document.getElementById("dashCards");
+      if (anchor && anchor.parentNode === dash)
+        dash.insertBefore(panel, anchor);
+      else dash.appendChild(panel);
+    }
+    markThemeButtons(uiSettings().theme);
+    refreshNotes();
+    refreshReminders();
+    refreshPermissions();
     return true;
   }
   function injectVisionCamera() {
@@ -3478,8 +4963,12 @@
     var orig = window.looksLikeVoiceCommand;
     window.looksLikeVoiceCommand = function (text) {
       return orig(text) ||
-        /\b(flashlight|torch|dnd|do not disturb|alarm|vibrate|vibration|purani baat|recents|recent apps|accessibility|brightness|volume)\b/i
+        /\b(flashlight|torch|dnd|do not disturb|alarm|vibrate|vibration|purani baat|recents|recent apps|accessibility|brightness|volume|calculate|calc|compute|convert|calculator)\b/i
           .test(String(text || "")) ||
+        /^(list|show|my|search|delete|remove|add|new|save|cancel|complete)\s+(notes?|reminders?|tasks?)\b/i
+          .test(String(text || "").trim()) ||
+        /^how many\s+.+\s+in\s+[0-9]/i
+          .test(String(text || "").trim()) ||
         /^(back|home|go back|go home|notifications? (kholo|dikhao))\b/i
           .test(String(text || "").trim());
     };
@@ -3490,6 +4979,7 @@
     try {
       injectAndroidCss();
       injectPhonePanel();
+      injectUtilitiesPanel();
       injectVisionCamera();
       wrapVoiceHint();
     } catch (e) { /* UI injection must never break the core */ }
@@ -3504,11 +4994,25 @@
       injectAndroidUi();
       if (++uiTries >= 10 ||
           (document.getElementById("phonePanel") &&
+           document.getElementById("utilitiesPanel") &&
            document.getElementById("androidVisionCamera")))
         clearInterval(uiTimer);
     }, 600);
     if (uiTimer && uiTimer.unref) uiTimer.unref();  // Node tests only
   }
+
+  // Native callbacks: FAB long-press voice intent + permission results.
+  window.__itachiVoiceIntent = function () {
+    try {
+      if (typeof showPage === "function") showPage("chat");
+      setTimeout(function () {
+        if (typeof toggleMic === "function") toggleMic();
+      }, 350);
+    } catch (e) { /* never crash on intent */ }
+  };
+  window.__itachiPermission = function () {
+    try { refreshPermissions(); } catch (e) { /* panel may not exist */ }
+  };
 
   // One-time localStorage -> SQLite migration (no-op without DB bridge).
   var migration = migrateDbOnce();
@@ -3523,6 +5027,13 @@
     saveMemoryItem: saveMemoryItem, conversations: conversations,
     recordConversation: recordConversation,
     prefGet: prefGet, prefSet: prefSet,
-    visionStatus: visionStatus, route: route
+    visionStatus: visionStatus, route: route,
+    calculate: calculate, calcReply: calcReply,
+    convertUnit: convertUnit, parseConvertCommand: parseConvertCommand,
+    unitCategories: UNIT_CATEGORIES,
+    notesList: notesList, addNote: addNote, deleteNote: deleteNote,
+    notesBackend: notesBackend, utilityCommand: utilityCommand,
+    themePresets: THEME_PRESETS, applyThemePreset: applyThemePreset,
+    permissionStatus: permissionStatus
   };
 })();

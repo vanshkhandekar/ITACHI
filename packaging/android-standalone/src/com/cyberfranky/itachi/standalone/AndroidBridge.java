@@ -1,19 +1,25 @@
 package com.cyberfranky.itachi.standalone;
 
+import android.Manifest;
 import android.app.ActivityManager;
 import android.app.NotificationManager;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.media.AudioManager;
 import android.net.Uri;
+import android.net.wifi.WifiManager;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.StatFs;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
@@ -130,50 +136,190 @@ public class AndroidBridge {
         activity.runOnUiThread(activity::stopListeningNative);
     }
 
+    // ---- permissions ----
+    // permissionState(name): name null/""/"all" -> every permission
+    //   {"ok":true,"sdk":34,"android":"14",
+    //    "permissions":{notifications:{name,granted,applicable,kind,
+    //      status,can_request,should_show_rationale,rationale},...},
+    //    "granted":{notifications:bool,...}}
+    //   Single name -> {"ok":true,"sdk":..,"permission":{...}}.
+    //   Names: notifications, microphone, camera, bluetooth_connect,
+    //   overlay, exact_alarm, dnd_policy, write_settings,
+    //   battery_optimization, accessibility (aliases accepted).
+    //   status: granted|denied|not_requested|permanently_denied|
+    //   not_applicable. kind: runtime|special_access.
+    // requestPermission(name): launches the graceful flow (rationale
+    //   dialog / system dialog / exact settings screen) and returns
+    //   {"ok":bool,"name":..,"action":"already_granted"|
+    //   "not_applicable"|"runtime_dialog"|"rationale_dialog"|
+    //   "settings"|"app_settings"|"settings_unavailable",
+    //   "detail":"...","needs_permission":bool,"permission":name}.
+    //   ok means the flow launched, NOT that access was granted;
+    //   the final result arrives via window.__itachiPermission(json)
+    //   and can be re-read with permissionState.
+    // openPermissionSettings(name): explicit settings deep-link,
+    //   same result shape.
+    @JavascriptInterface
+    public String permissionState(String name) {
+        return Permissions.stateJson(activity, name);
+    }
+
+    @JavascriptInterface
+    public String requestPermission(String name) {
+        return Permissions.request(activity, name);
+    }
+
+    @JavascriptInterface
+    public String openPermissionSettings(String name) {
+        return Permissions.openSettingsJson(activity, name);
+    }
+
+    // ---- battery ----
+    // {"percent":0-100|-1,"charging":bool,"power_save_mode":bool,
+    //  "device_idle_mode":bool,"ignoring_battery_optimizations":bool}
+    // ITACHI holds no wakelock; the exemption is optional and only
+    // requested when the user/JS explicitly asks.
+    @JavascriptInterface
+    public String batteryState() {
+        try {
+            JSONObject o = new JSONObject();
+            Intent battery = activity.registerReceiver(null,
+                    new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            int percent = -1;
+            boolean charging = false;
+            if (battery != null) {
+                int level = battery.getIntExtra(
+                        BatteryManager.EXTRA_LEVEL, -1);
+                int scale = battery.getIntExtra(
+                        BatteryManager.EXTRA_SCALE, -1);
+                if (level >= 0 && scale > 0) {
+                    percent = Math.round(level * 100f / scale);
+                }
+                int status = battery.getIntExtra(
+                        BatteryManager.EXTRA_STATUS, -1);
+                charging = status == BatteryManager.BATTERY_STATUS_CHARGING
+                        || status == BatteryManager.BATTERY_STATUS_FULL;
+            }
+            o.put("percent", percent);
+            o.put("charging", charging);
+            PowerManager pm = (PowerManager) activity
+                    .getSystemService(Context.POWER_SERVICE);
+            o.put("power_save_mode", pm != null && pm.isPowerSaveMode());
+            o.put("device_idle_mode", pm != null && pm.isDeviceIdleMode());
+            o.put("ignoring_battery_optimizations", Permissions.granted(
+                    activity, "battery_optimization"));
+            return o.toString();
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
+    /** Optional battery-optimization exemption request (settings). */
+    @JavascriptInterface
+    public String requestBatteryExemption() {
+        return Permissions.request(activity, "battery_optimization");
+    }
+
     // ---- reminders / notifications ----
+    // scheduleReminder returns ReminderReceiver.arm's JSON:
+    // {"ok":bool,"id":..,"at":millis,"exact":bool,
+    //  "mode":"exact_allow_while_idle"|"inexact_allow_while_idle"|
+    //         "window"|"past"|"failed",
+    //  "exact_alarm_granted":bool,"notifications_granted":bool}
+    // Exact alarms need the Android 12+ grant; without it the
+    // reminder still fires in Doze but may drift (inexact mode).
     @JavascriptInterface
-    public void scheduleReminder(String id, String title, long atMillis) {
-        ReminderReceiver.arm(activity, id, title, atMillis);
+    public String scheduleReminder(String id, String title,
+                                   long atMillis) {
+        return ReminderReceiver.arm(activity, id, title, atMillis);
     }
 
     @JavascriptInterface
-    public void cancelReminder(String id) {
-        ReminderReceiver.cancel(activity, id);
+    public String cancelReminder(String id) {
+        return ReminderReceiver.cancel(activity, id);
     }
 
+    /** {"ok":bool,"notifications_granted":bool} */
     @JavascriptInterface
-    public void notify(String title, String text) {
-        ReminderReceiver.showNotification(activity, title, text,
-                (title + text).hashCode());
+    public String notify(String title, String text) {
+        boolean shown = ReminderReceiver.showNotification(activity,
+                title, text, ((title == null ? "" : title)
+                        + (text == null ? "" : text)).hashCode());
+        try {
+            JSONObject o = new JSONObject();
+            o.put("ok", shown);
+            o.put("notifications_granted",
+                    ReminderReceiver.notificationsGranted(activity));
+            return o.toString();
+        } catch (Exception e) {
+            return "{\"ok\":false}";
+        }
     }
 
     // ---- floating mini eye (optional overlay permission) ----
+    // Returns {"ok":bool,"running":bool,"overlay_granted":bool,
+    // "detail":"...","needs_permission":bool}. Turning it on
+    // without the overlay grant opens the exact settings screen.
     @JavascriptInterface
-    public void setOverlayEye(final boolean on) {
-        activity.runOnUiThread(() -> {
-            if (!on) {
-                activity.stopService(new Intent(activity,
-                        OverlayEyeService.class));
-                return;
-            }
-            if (Build.VERSION.SDK_INT >= 23
-                    && !Settings.canDrawOverlays(activity)) {
+    public String setOverlayEye(final boolean on) {
+        if (!on) {
+            activity.runOnUiThread(() -> activity.stopService(
+                    new Intent(activity, OverlayEyeService.class)));
+            return overlayResult(true, false,
+                    "Mini eye off.", false);
+        }
+        if (!Settings.canDrawOverlays(activity)) {
+            activity.runOnUiThread(() -> {
                 Toast.makeText(activity,
-                        "Allow \"Display over other apps\" for the mini eye, "
-                                + "then turn it on again.",
+                        "Allow \"Display over other apps\" for the "
+                                + "mini eye, then turn it on again.",
                         Toast.LENGTH_LONG).show();
-                try {
-                    Intent perm = new Intent(
-                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            Uri.parse("package:" + activity.getPackageName()));
-                    activity.startActivity(perm);
-                } catch (Exception ignored) {
-                }
-                return;
+                Permissions.openSettings(activity, "overlay");
+            });
+            return overlayResult(false, false,
+                    "Allow \"Display over other apps\" for the mini "
+                            + "eye, then turn it on again.", true);
+        }
+        activity.runOnUiThread(() -> {
+            try {
+                activity.startService(new Intent(activity,
+                        OverlayEyeService.class));
+            } catch (Exception ignored) {
             }
-            activity.startService(new Intent(activity,
-                    OverlayEyeService.class));
         });
+        return overlayResult(true, true, "Mini eye on.", false);
+    }
+
+    /** {"running":bool,"overlay_granted":bool,"animation_paused":bool} */
+    @JavascriptInterface
+    public String overlayState() {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("running", OverlayEyeService.isRunning());
+            o.put("overlay_granted", Settings.canDrawOverlays(activity));
+            o.put("animation_paused",
+                    OverlayEyeService.isAnimationPaused());
+            return o.toString();
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
+    private String overlayResult(boolean ok, boolean running,
+                                 String detail,
+                                 boolean needsPermission) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("ok", ok);
+            o.put("running", running);
+            o.put("overlay_granted", Settings.canDrawOverlays(activity));
+            o.put("detail", detail);
+            o.put("needs_permission", needsPermission);
+            if (needsPermission) o.put("permission", "overlay");
+            return o.toString();
+        } catch (Exception e) {
+            return "{\"ok\":false,\"detail\":\"error\"}";
+        }
     }
 
     @JavascriptInterface
@@ -243,11 +389,20 @@ public class AndroidBridge {
     // plus "permission":"WRITE_SETTINGS" etc. when a permission is
     // needed, and the resulting "brightness"/"volume" percent where
     // relevant. Actions:
-    //   flashlight_on | flashlight_off
+    //   flashlight_on | flashlight_off | flashlight_toggle
     //   brightness          value "0".."100"
     //   volume              value "0".."100" | "up" | "down" |
     //                       "mute" | "unmute"
-    //   dnd_on | dnd_off
+    //   dnd_on | dnd_off | dnd_toggle
+    //   wifi_on | wifi_off | wifi_toggle | wifi_panel
+    //                       (Android 10+ restricts direct wifi
+    //                       toggling: opens the wifi panel, result
+    //                       has "restricted":true, ok:false)
+    //   bluetooth_on | bluetooth_off | bluetooth_toggle
+    //                       (Android 12+ needs BLUETOOTH_CONNECT;
+    //                       Android 13+ restricts direct toggling:
+    //                       opens Bluetooth settings, result has
+    //                       "restricted":true, ok:false)
     //   alarm               value "7:30" | "7,30" |
     //                       {"hour":7,"minute":30,"label":"..."}
     //   vibrate             value optional milliseconds
@@ -288,10 +443,30 @@ public class AndroidBridge {
                     return setVolume("down");
                 case "volume_mute":
                     return setVolume("mute");
+                case "flashlight_toggle":
+                    return setFlashlight(!flashlightOn);
                 case "dnd_on":
                     return setDnd(true);
                 case "dnd_off":
                     return setDnd(false);
+                case "dnd_toggle":
+                    return setDnd(!dndOn());
+                case "wifi_on":
+                    return setWifi(true);
+                case "wifi_off":
+                    return setWifi(false);
+                case "wifi_toggle":
+                    return setWifi(!wifiOn());
+                case "wifi_panel":
+                    return openWifiPanel();
+                case "bluetooth_on":
+                    return setBluetooth(true);
+                case "bluetooth_off":
+                    return setBluetooth(false);
+                case "bluetooth_toggle": {
+                    Boolean on = bluetoothOn();
+                    return setBluetooth(on == null || !on);
+                }
                 case "alarm":
                     return setAlarm(v);
                 case "vibrate":
@@ -331,21 +506,23 @@ public class AndroidBridge {
      * Current phone state as JSON:
      * {"dnd":bool,"brightness":0-100,"volume":0-100,
      *  "flashlight":bool,"accessibility_enabled":bool,
-     *  "write_settings":bool,"dnd_access":bool}
-     * brightness is -1 if Android does not report it.
+     *  "write_settings":bool,"dnd_access":bool,
+     *  "wifi":bool,"bluetooth":bool|null,
+     *  "wifi_toggle_restricted":bool,
+     *  "bluetooth_toggle_restricted":bool,
+     *  "overlay":bool,"overlay_running":bool,
+     *  "exact_alarm":bool,"notifications":bool,
+     *  "ignoring_battery_optimizations":bool,"power_save_mode":bool}
+     * brightness is -1 if Android does not report it. bluetooth is
+     * null when Android will not report it without the
+     * BLUETOOTH_CONNECT permission (Android 12+).
      */
     @JavascriptInterface
     public String phoneState() {
         try {
             JSONObject o = new JSONObject();
             NotificationManager nm = notificationManager();
-            int filter = nm == null
-                    ? NotificationManager.INTERRUPTION_FILTER_UNKNOWN
-                    : nm.getCurrentInterruptionFilter();
-            o.put("dnd", filter != NotificationManager
-                    .INTERRUPTION_FILTER_ALL
-                    && filter != NotificationManager
-                    .INTERRUPTION_FILTER_UNKNOWN);
+            o.put("dnd", dndOn());
             o.put("brightness", brightnessPercent());
             o.put("volume", volumePercent());
             o.put("flashlight", flashlightOn);
@@ -354,6 +531,75 @@ public class AndroidBridge {
             o.put("write_settings", Settings.System.canWrite(activity));
             o.put("dnd_access", nm != null
                     && nm.isNotificationPolicyAccessGranted());
+            o.put("wifi", wifiOn());
+            Boolean bt = bluetoothOn();
+            o.put("bluetooth", bt == null ? JSONObject.NULL : bt);
+            o.put("wifi_toggle_restricted",
+                    Build.VERSION.SDK_INT >= 29);
+            o.put("bluetooth_toggle_restricted",
+                    Build.VERSION.SDK_INT >= 33);
+            o.put("overlay", Settings.canDrawOverlays(activity));
+            o.put("overlay_running", OverlayEyeService.isRunning());
+            o.put("exact_alarm",
+                    Permissions.granted(activity, "exact_alarm"));
+            o.put("notifications",
+                    Permissions.granted(activity, "notifications"));
+            o.put("ignoring_battery_optimizations", Permissions
+                    .granted(activity, "battery_optimization"));
+            PowerManager pm = (PowerManager) activity
+                    .getSystemService(Context.POWER_SERVICE);
+            o.put("power_save_mode", pm != null && pm.isPowerSaveMode());
+            return o.toString();
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
+    /**
+     * System toggles state, nested with honest restriction flags:
+     * {"flashlight":{"on":bool,"available":bool},
+     *  "bluetooth":{"on":bool|null,"available":bool,
+     *    "toggle_restricted":bool,"needs_permission":bool},
+     *  "wifi":{"on":bool,"available":bool,"toggle_restricted":bool},
+     *  "dnd":{"on":bool,"access_granted":bool}}
+     * wifi toggle is restricted on Android 10+ (panel instead),
+     * bluetooth toggle on Android 13+ (settings instead).
+     */
+    @JavascriptInterface
+    public String toggleState() {
+        try {
+            JSONObject o = new JSONObject();
+            JSONObject flash = new JSONObject();
+            flash.put("on", flashlightOn);
+            CameraManager cm = (CameraManager) activity
+                    .getSystemService(Context.CAMERA_SERVICE);
+            flash.put("available",
+                    cm != null && findTorchCameraId(cm) != null);
+            o.put("flashlight", flash);
+
+            JSONObject bt = new JSONObject();
+            Boolean btOn = bluetoothOn();
+            bt.put("on", btOn == null ? JSONObject.NULL : btOn);
+            bt.put("available", bluetoothAdapter() != null);
+            bt.put("toggle_restricted", Build.VERSION.SDK_INT >= 33);
+            bt.put("needs_permission", Build.VERSION.SDK_INT >= 31
+                    && activity.checkSelfPermission(
+                            Manifest.permission.BLUETOOTH_CONNECT)
+                            != PackageManager.PERMISSION_GRANTED);
+            o.put("bluetooth", bt);
+
+            JSONObject wifi = new JSONObject();
+            wifi.put("on", wifiOn());
+            wifi.put("available", wifiManager() != null);
+            wifi.put("toggle_restricted", Build.VERSION.SDK_INT >= 29);
+            o.put("wifi", wifi);
+
+            JSONObject dnd = new JSONObject();
+            NotificationManager nm = notificationManager();
+            dnd.put("on", dndOn());
+            dnd.put("access_granted", nm != null
+                    && nm.isNotificationPolicyAccessGranted());
+            o.put("dnd", dnd);
             return o.toString();
         } catch (Exception e) {
             return "{}";
@@ -378,12 +624,21 @@ public class AndroidBridge {
         try {
             cm.setTorchMode(cameraId, on);
             flashlightOn = on;
+            JSONObject extra = new JSONObject();
+            try {
+                extra.put("flashlight", on);
+            } catch (Exception ignored) {
+            }
             return result(true,
                     on ? "Flashlight on." : "Flashlight off.",
-                    false, null);
+                    false, null, extra);
         } catch (CameraAccessException e) {
+            String why = e.getReason()
+                    == CameraAccessException.CAMERA_IN_USE
+                    ? "the camera is in use by another app"
+                    : e.getMessage();
             return result(false, "Could not switch the flashlight: "
-                    + e.getMessage(), false, null);
+                    + why, false, null);
         } catch (SecurityException e) {
             return result(false,
                     "Camera permission is needed for the flashlight.",
@@ -591,12 +846,233 @@ public class AndroidBridge {
         }
         // Priority mode for on: alarms and priority contacts still
         // come through, unlike total silence.
-        nm.setInterruptionFilter(on
-                ? NotificationManager.INTERRUPTION_FILTER_PRIORITY
-                : NotificationManager.INTERRUPTION_FILTER_ALL);
+        try {
+            nm.setInterruptionFilter(on
+                    ? NotificationManager.INTERRUPTION_FILTER_PRIORITY
+                    : NotificationManager.INTERRUPTION_FILTER_ALL);
+        } catch (SecurityException e) {
+            return result(false,
+                    "Allow ITACHI Do Not Disturb access, then ask "
+                            + "again.", true,
+                    "ACCESS_NOTIFICATION_POLICY");
+        }
+        JSONObject extra = new JSONObject();
+        try {
+            extra.put("dnd", dndOn());
+        } catch (Exception ignored) {
+        }
         return result(true, on
                 ? "Do Not Disturb on (priority mode)."
-                : "Do Not Disturb off.", false, null);
+                : "Do Not Disturb off.", false, null, extra);
+    }
+
+    private boolean dndOn() {
+        try {
+            NotificationManager nm = notificationManager();
+            if (nm == null) return false;
+            int filter = nm.getCurrentInterruptionFilter();
+            return filter != NotificationManager.INTERRUPTION_FILTER_ALL
+                    && filter != NotificationManager
+                            .INTERRUPTION_FILTER_UNKNOWN;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    // ---- wifi (direct toggle restricted on Android 10+) ----
+
+    private WifiManager wifiManager() {
+        try {
+            return (WifiManager) activity.getApplicationContext()
+                    .getSystemService(Context.WIFI_SERVICE);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private boolean wifiOn() {
+        try {
+            WifiManager wm = wifiManager();
+            return wm != null && wm.isWifiEnabled();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private String setWifi(boolean on) {
+        WifiManager wm = wifiManager();
+        if (wm == null) {
+            return result(false, "No Wi-Fi service on this phone.",
+                    false, null);
+        }
+        if (wifiOn() == on) {
+            JSONObject extra = new JSONObject();
+            try {
+                extra.put("wifi", on);
+            } catch (Exception ignored) {
+            }
+            return result(true, on ? "Wi-Fi is already on."
+                    : "Wi-Fi is already off.", false, null, extra);
+        }
+        if (Build.VERSION.SDK_INT < 29) {
+            // Pre-Android 10 apps could toggle wifi directly.
+            try {
+                boolean ok = wm.setWifiEnabled(on);
+                JSONObject extra = new JSONObject();
+                extra.put("wifi", wifiOn());
+                return result(ok, ok
+                        ? (on ? "Wi-Fi on." : "Wi-Fi off.")
+                        : "Android refused the Wi-Fi change.",
+                        false, null, extra);
+            } catch (Exception e) {
+                return result(false, "Could not switch Wi-Fi: "
+                        + e.getMessage(), false, null);
+            }
+        }
+        // Android 10+: setWifiEnabled is a no-op for normal apps.
+        // Honest path: open the system wifi panel and say so.
+        String panel = openWifiPanel();
+        try {
+            JSONObject o = new JSONObject(panel);
+            o.put("ok", false);
+            o.put("restricted", true);
+            o.put("wifi", wifiOn());
+            o.put("detail", "Android does not let apps switch Wi-Fi "
+                    + "directly, so I opened the Wi-Fi panel — tap "
+                    + (on ? "on" : "off") + " there.");
+            return o.toString();
+        } catch (Exception e) {
+            return result(false,
+                    "Android does not let apps switch Wi-Fi directly. "
+                            + "Open Wi-Fi settings to change it.",
+                    false, null);
+        }
+    }
+
+    private String openWifiPanel() {
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                Intent panel = new Intent(Settings.Panel.ACTION_WIFI);
+                panel.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                activity.startActivity(panel);
+                JSONObject extra = new JSONObject();
+                extra.put("opened", "wifi_panel");
+                extra.put("wifi", wifiOn());
+                return result(true, "Opened the Wi-Fi panel.",
+                        false, null, extra);
+            } catch (Exception ignored) {
+                // Fall through to full wifi settings.
+            }
+        }
+        return openSettings(Settings.ACTION_WIFI_SETTINGS,
+                "Opened Wi-Fi settings.");
+    }
+
+    // ---- bluetooth (connect permission Android 12+, direct
+    //      toggle restricted on Android 13+) ----
+
+    private BluetoothAdapter bluetoothAdapter() {
+        try {
+            BluetoothManager bm = (BluetoothManager) activity
+                    .getSystemService(Context.BLUETOOTH_SERVICE);
+            return bm == null ? null : bm.getAdapter();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Null when Android will not report state (no permission). */
+    private Boolean bluetoothOn() {
+        try {
+            BluetoothAdapter adapter = bluetoothAdapter();
+            if (adapter == null) return null;
+            if (Build.VERSION.SDK_INT >= 31
+                    && activity.checkSelfPermission(
+                            Manifest.permission.BLUETOOTH_CONNECT)
+                            != PackageManager.PERMISSION_GRANTED) {
+                return null;
+            }
+            return adapter.isEnabled();
+        } catch (SecurityException e) {
+            return null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private String setBluetooth(boolean on) {
+        BluetoothAdapter adapter = bluetoothAdapter();
+        if (adapter == null) {
+            return result(false,
+                    "This phone has no Bluetooth adapter.",
+                    false, null);
+        }
+        if (Build.VERSION.SDK_INT >= 31
+                && activity.checkSelfPermission(
+                        Manifest.permission.BLUETOOTH_CONNECT)
+                        != PackageManager.PERMISSION_GRANTED) {
+            // Ask through the graceful permission flow; the user
+            // repeats the command after allowing.
+            Permissions.request(activity, "bluetooth_connect");
+            return result(false,
+                    "Bluetooth permission is needed first — allow it, "
+                            + "then ask again.", true,
+                    "BLUETOOTH_CONNECT");
+        }
+        Boolean current = bluetoothOn();
+        if (current != null && current == on) {
+            JSONObject extra = new JSONObject();
+            try {
+                extra.put("bluetooth", on);
+            } catch (Exception ignored) {
+            }
+            return result(true, on ? "Bluetooth is already on."
+                    : "Bluetooth is already off.", false, null, extra);
+        }
+        boolean accepted = false;
+        try {
+            // Deprecated and refused for apps on Android 13+, but
+            // still works on older versions; try, then be honest.
+            accepted = on ? adapter.enable() : adapter.disable();
+        } catch (SecurityException e) {
+            return result(false,
+                    "Bluetooth permission is needed first — allow it, "
+                            + "then ask again.", true,
+                    "BLUETOOTH_CONNECT");
+        } catch (Exception ignored) {
+            accepted = false;
+        }
+        if (accepted) {
+            JSONObject extra = new JSONObject();
+            try {
+                extra.put("bluetooth", on);
+            } catch (Exception ignored) {
+            }
+            return result(true, on ? "Bluetooth turning on."
+                    : "Bluetooth turning off.", false, null, extra);
+        }
+        // Restricted: open Bluetooth settings and say so plainly.
+        boolean opened = openSettingsIntent(
+                new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
+        JSONObject extra = new JSONObject();
+        try {
+            extra.put("restricted", true);
+            extra.put("opened", opened ? "bluetooth_settings" : "none");
+            Boolean now = bluetoothOn();
+            extra.put("bluetooth",
+                    now == null ? JSONObject.NULL : now);
+        } catch (Exception ignored) {
+        }
+        return result(false,
+                "Android does not let apps switch Bluetooth directly"
+                        + (opened
+                                ? ", so I opened Bluetooth settings — "
+                                        + "tap " + (on ? "on" : "off")
+                                        + " there."
+                                : ". Open Bluetooth settings to "
+                                        + "change it."),
+                false, null, extra);
     }
 
     private NotificationManager notificationManager() {

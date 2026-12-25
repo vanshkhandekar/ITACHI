@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.cyberfranky.itachi.standalone"
-    android:versionCode="503"
-    android:versionName="0.5.3">
+    android:versionCode="504"
+    android:versionName="0.5.4">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
 
@@ -28,14 +28,41 @@
         android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <uses-permission android:name="android.permission.SET_ALARM" />
+    <!-- System toggles state (wifi/bluetooth). Toggling itself is
+         restricted on modern Android: wifi opens the system panel
+         (Android 10+), bluetooth opens settings when the direct
+         toggle is refused (Android 13+). Legacy bluetooth
+         permissions only apply up to Android 11; Android 12+ uses
+         the BLUETOOTH_CONNECT runtime permission instead. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Optional: user may exempt ITACHI from battery optimization
+         so reminders/the floating eye are not delayed by Doze.
+         ITACHI never holds a wakelock; reminders use RTC_WAKEUP
+         alarms (exact when allowed, inexact fallback otherwise). -->
+    <uses-permission
+        android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-    <!-- Camera/flash are optional: ITACHI still installs and runs
-         on phones without them -->
+    <!-- Camera/flash/bluetooth/wifi are optional: ITACHI still
+         installs and runs on phones without them -->
     <uses-feature
         android:name="android.hardware.camera"
         android:required="false" />
     <uses-feature
         android:name="android.hardware.camera.flash"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.bluetooth"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.wifi"
         android:required="false" />
 
     <application
@@ -46,9 +73,13 @@
         android:usesCleartextTraffic="true"
         android:allowBackup="false"
         android:supportsRtl="true">
+        <!-- singleTop: tapping/long-pressing the floating eye
+             reuses the running activity and delivers the voice
+             extra through onNewIntent instead of stacking copies. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -56,9 +87,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Floating eye: plain started service (no foreground
+             service, no wakelock). Animation pauses when the
+             screen is off or battery saver is on. -->
         <service
             android:name=".OverlayEyeService"
-            android:exported="false" />
+            android:exported="false"
+            android:stopWithTask="false" />
         <!-- Optional phone control (Back/Home/Recents/Notifications).
              Only Android can bind it; the user enables it in
              Accessibility settings. -->
@@ -78,11 +113,15 @@
         <receiver
             android:name=".ReminderReceiver"
             android:exported="false" />
+        <!-- Re-arm persisted reminders after reboot and after an
+             app update (alarms are cleared in both cases). -->
         <receiver
             android:name=".BootReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action
+                    android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
     </application>

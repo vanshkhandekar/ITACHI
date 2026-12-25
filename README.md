@@ -4,10 +4,10 @@
 <h3 align="center">Created by Cyber Franky</h3>
 <p align="center"><b>Your Intelligence. Your Control. No Limits.</b></p>
 <p align="center">A voice-first personal AI operating system for your PC and Android phone — talk to it, and it does the work.</p>
-<p align="center"><b>New in 0.5.3: ITACHI Android Standalone</b> — the full ITACHI on your phone, no PC needed. <a href="docs/ANDROID.md">Android guide</a></p>
+<p align="center"><b>New in 0.5.4: ITACHI Android Standalone</b> — the full ITACHI on your phone, no PC needed. <a href="docs/ANDROID.md">Android guide</a></p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.5.3-crimson">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.5.4-crimson">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Android-black">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-purple">
   <img alt="Tests" src="https://img.shields.io/badge/tests-~400%20passing-brightgreen">
@@ -24,7 +24,7 @@ black-and-crimson HUD interface, a rotating Sharingan / Rinnegan eye core, and
 full voice control. Say **"Itachi activate"** and it listens. Say **"Itachi
 deactivate"** and it sleeps. On desktop, everything — apps, files, browser,
 system settings, security audits, reminders, code — can be driven by voice,
-hands-free. On Android, the **0.5.3 Standalone** app runs the full ITACHI on
+hands-free. On Android, the **0.5.4 Standalone** app runs the full ITACHI on
 the phone itself: voice chat, photo vision, deep phone controls, and
 long-term memory, with no PC or server needed.
 
@@ -39,8 +39,8 @@ long-term memory, with no PC or server needed.
 
 > **Honest status:** ITACHI is a personal project by Cyber Franky, actively
 > developed and tested in automated environments. Physical validation on real
-> hardware (microphone, wake word, Windows runtime, and the 0.5.3 Android
-> Standalone app on a real phone) is ongoing — Android 0.5.3 is **NOT TESTED
+> hardware (microphone, wake word, Windows runtime, and the 0.5.4 Android
+> Standalone app on a real phone) is ongoing — Android 0.5.4 is **NOT TESTED
 > on a physical phone yet**; see [docs/ANDROID.md](docs/ANDROID.md) and
 > [Roadmap](#roadmap). Itachi / Sharingan / Rinnegan are third-party IP; this
 > is a fan-made personal project, not affiliated with the rights holders.
@@ -60,8 +60,14 @@ long-term memory, with no PC or server needed.
 | ![Pentest](docs/assets/pentest.png) | ![Android Standalone](docs/assets/android-standalone.png) |
 
 | Android Phone Control | Android Vision |
-|---|---|
+|---|---|---|
 | ![Phone Control](docs/assets/android-phone-control.png) | ![Vision](docs/assets/android-vision.png) |
+
+| Android Offline Utilities & Themes | Android Dashboard 0.5.4 |
+|---|---|
+| ![Utilities](docs/assets/android-utilities.png) | ![Dashboard](docs/assets/android-054-dashboard.png) |
+
+
 
 ## Features
 
@@ -85,7 +91,7 @@ with your approval), shopping comparison, code writing and running,
 course help, expense tracking, health reminders — and multi-command
 sentences ("open VS Code and play music").
 
-### Android Standalone (0.5.3) — full ITACHI on the phone
+### Android Standalone (0.5.4) — full ITACHI on the phone
 - **No PC, no server, no local LLM:** chat via your Groq/Gemini keys,
   vision via Gemini, voice via Fish Audio (Android voice fallback) —
   cloud by design, keys added once and stored encrypted on the phone
@@ -101,6 +107,24 @@ sentences ("open VS Code and play music").
 - **Futuristic minimalist UI:** black-and-crimson HUD, rotating
   Sharingan / Rinnegan eye, separate main/popup animation toggles,
   customization and presets, real phone telemetry — never fake numbers
+- **Permissions done right (Android 13+):** notifications, mic, camera,
+  Bluetooth, overlay, exact alarm, DND and battery access each get a clear
+  rationale first, then the system dialog or the exact settings screen —
+  denied permissions fail honestly, never crash the app
+- **Battery-friendly:** no wake-lock, no foreground service; the floating
+  eye pauses on screen-off / battery saver / Doze, reminders use exact
+  alarms when allowed and honest inexact fallback otherwise
+- **System toggles:** flashlight, DND, Wi-Fi and Bluetooth by voice or tap
+  (Android restricts direct Wi-Fi/Bluetooth switching on newer versions —
+  ITACHI opens the system panel and says so, never fakes success)
+- **Floating eye button:** draggable over every app, snaps to the edge,
+  tap to open ITACHI, long-press to talk, drag to the bottom to hide
+- **Offline utilities (no internet, no key):** calculator
+  ("calculate 20 percent of 150"), unit converter ("convert 5 km to
+  miles"), notes and reminders/tasks in SQLite on the phone
+- **Red/black themes:** Crimson Dark, OLED Black, Blood Red, Midnight Red,
+  Dim Dark, High Contrast Dark + crimson loading glow — the approved
+  Sharingan eye never changes with the theme
 - Full setup, permissions table, Hinglish voice examples, privacy and
   troubleshooting: **[docs/ANDROID.md](docs/ANDROID.md)**.
   Physical-phone validation is **NOT TESTED** yet — no fake claims
@@ -139,7 +163,7 @@ One-click downloads (latest release):
 
 | Platform | Download | Install |
 |---|---|---|
-| **Android (Standalone) 0.5.3** | [**APK**](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.3/ITACHI-0.5.3-Android-Standalone.apk) | Tap to install — full ITACHI on the phone, no PC needed ([guide](docs/ANDROID.md)) |
+| **Android (Standalone) 0.5.4** | [**APK**](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.4/ITACHI-0.5.4-Android-Standalone.apk) | Tap to install — full ITACHI on the phone, no PC needed ([guide](docs/ANDROID.md)) |
 | Linux | [AppImage](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-x86_64.AppImage) | `chmod +x` once, double-click |
 | Windows | [Setup.exe](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-Setup.exe) | Double-click, desktop icon appears |
 | macOS | [ITACHI.app zip](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-macOS.zip) | Unzip, drag to Applications, right-click → Open |
@@ -150,13 +174,10 @@ Portable/alternate builds: [Windows zip](https://github.com/vanshkhandekar/ITACH
 [Android PWA guide](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-Android-PWA.zip) ·
 [SHA-256 checksums (desktop)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-SHA256SUMS.txt) ·
 [SHA-256 checksums (Android 0.5.2)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.2/ITACHI-0.5.2-SHA256SUMS.txt) ·
-SHA-256 checksums (Android 0.5.3): *placeholder — added to the v0.5.3 release assets when published*
+[SHA-256 checksums (Android 0.5.4)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.4/ITACHI-0.5.4-SHA256SUMS.txt)
 
-> The v0.5.3 Android Standalone APK link above is the release-asset
-> placeholder for this version. If it returns "Not Found", the v0.5.3
-> release has not been published yet — check
-> [Releases](https://github.com/vanshkhandekar/ITACHI/releases) and never
-> install ITACHI APKs from third-party sites.
+> Never install ITACHI APKs from third-party sites — only from
+> [Releases](https://github.com/vanshkhandekar/ITACHI/releases) here.
 
 > Windows/macOS/Android builds are unsigned (SmartScreen: *More info → Run
 > anyway*; Gatekeeper: right-click → *Open*) and their runtime on real
@@ -194,7 +215,7 @@ Gatekeeper). Intel and Apple Silicon companion binaries are included.
 Two APKs, both installable side by side. Full Standalone guide:
 **[docs/ANDROID.md](docs/ANDROID.md)**.
 
-- **ITACHI Standalone 0.5.3** (`ITACHI-0.5.3-Android-Standalone.apk`) —
+- **ITACHI Standalone 0.5.4** (`ITACHI-0.5.4-Android-Standalone.apk`) —
   the full ITACHI on your phone, no PC needed, **no local LLM** (cloud
   Groq/Gemini chat, Gemini vision, Fish Audio voice by design):
   futuristic minimalist HUD, Sharingan/Rinnegan eye, photo vision
@@ -211,7 +232,7 @@ Two APKs, both installable side by side. Full Standalone guide:
 
 **Standalone setup, step by step:**
 
-1. Download `ITACHI-0.5.3-Android-Standalone.apk` from the table above
+1. Download `ITACHI-0.5.4-Android-Standalone.apk` from the table above
    (on the phone, or copy it over by USB/Drive/message).
 2. Tap the APK. If Android blocks it, tap **Settings** on the prompt and
    allow **Install unknown apps** for that browser/file manager, then
@@ -310,7 +331,8 @@ Details: [ARCHITECTURE.md](ARCHITECTURE.md) ·
 - [x] In-tool updates from GitHub Releases, data preserved
 - [ ] Physical validation: Arch/KDE laptop mic, wake word, tray, popup
 - [x] Android Standalone 0.5.3: vision, deep phone integration, SQLite memory (documented/built)
-- [ ] Physical validation: Android Standalone 0.5.3 on a real phone (NOT TESTED yet)
+- [x] Android Standalone 0.5.4: Android 13+ permissions, battery optimization, system toggles, floating eye FAB, offline calculator/converter/notes, red/black themes, SQLite reminders (documented/built)
+- [ ] Physical validation: Android Standalone 0.5.4 on a real phone (NOT TESTED yet)
 - [x] Windows / macOS / Android one-click packages (runtime validation on real devices pending)
 - [ ] Android PWA notifications
 - [ ] Go companion hardening items

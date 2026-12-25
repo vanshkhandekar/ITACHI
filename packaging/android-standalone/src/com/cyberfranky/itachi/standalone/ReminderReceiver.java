@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.os.Build;
 
 import org.json.JSONArray;
@@ -16,10 +17,17 @@ import org.json.JSONObject;
 
 /**
  * Reminder alarms + notifications. Schedules are also persisted so a
- * reboot can re-arm them (BootReceiver); the JS core re-arms on every
- * app open as a second safety net. Exact alarms are used when Android
- * allows them, otherwise inexact (still fires, may drift a few
- * minutes in Doze).
+ * reboot or app update can re-arm them (BootReceiver); the JS core
+ * re-arms on every app open as a second safety net.
+ *
+ * Battery/Doze behaviour: no wakelock is ever held. Alarms are
+ * RTC_WAKEUP so the system wakes the phone briefly to deliver.
+ * Exact alarms (setExactAndAllowWhileIdle) are used when Android
+ * allows them (always before Android 12; SCHEDULE_EXACT_ALARM
+ * grant on Android 12+). Without that grant we fall back to
+ * setAndAllowWhileIdle, which still fires in Doze but may be
+ * batched/delayed by the system — the returned mode string tells
+ * the JS core honestly which path was taken.
  */
 public class ReminderReceiver extends BroadcastReceiver {
     static final String CHANNEL = "itachi_reminders";
@@ -36,11 +44,42 @@ public class ReminderReceiver extends BroadcastReceiver {
         forget(ctx, id);
     }
 
-    public static void showNotification(Context ctx, String title,
-                                        String text, int notifId) {
+    /** True when a notification would actually be shown. */
+    public static boolean notificationsGranted(Context ctx) {
+        if (Build.VERSION.SDK_INT < 33) return true;
+        try {
+            return ctx.checkSelfPermission(
+                    "android.permission.POST_NOTIFICATIONS")
+                    == PackageManager.PERMISSION_GRANTED;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** True when exact alarms are allowed on this Android version. */
+    public static boolean exactAlarmsAllowed(Context ctx) {
+        if (Build.VERSION.SDK_INT < 31) return true;
+        try {
+            AlarmManager am = (AlarmManager)
+                    ctx.getSystemService(Context.ALARM_SERVICE);
+            return am != null && am.canScheduleExactAlarms();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Returns false when Android would silently drop it. */
+    public static boolean showNotification(Context ctx, String title,
+                                           String text, int notifId) {
         NotificationManager nm = (NotificationManager)
                 ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm == null) return;
+        if (nm == null) return false;
+        if (!notificationsGranted(ctx)) {
+            // Android 13+ without POST_NOTIFICATIONS: stay silent,
+            // the reminder still shows inside the app. Reported to
+            // JS via the notify() bridge result, never a crash.
+            return false;
+        }
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel ch = new NotificationChannel(CHANNEL,
                     "ITACHI reminders", NotificationManager.IMPORTANCE_HIGH);
@@ -61,12 +100,17 @@ public class ReminderReceiver extends BroadcastReceiver {
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setContentIntent(tap)
+                .setCategory(Notification.CATEGORY_REMINDER)
+                .setPriority(Notification.PRIORITY_HIGH)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setAutoCancel(true);
         try {
             nm.notify(notifId, b.build());
+            return true;
         } catch (SecurityException ignored) {
-            // POST_NOTIFICATIONS not granted (Android 13+): stay silent,
-            // the reminder still shows inside the app.
+            return false;
+        } catch (Exception ignored) {
+            return false;
         }
     }
 
@@ -80,34 +124,96 @@ public class ReminderReceiver extends BroadcastReceiver {
                         | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    public static void arm(Context ctx, String id, String title,
-                           long atMillis) {
-        if (atMillis <= System.currentTimeMillis()) return;
+    /**
+     * Arm one reminder. Returns a JSON string describing honestly
+     * what Android accepted:
+     * {"ok":bool,"id":..,"at":millis,"exact":bool,
+     *  "mode":"exact_allow_while_idle"|"inexact_allow_while_idle"|
+     *         "window"|"past"|"no_alarm_service"|"failed",
+     *  "exact_alarm_granted":bool,"notifications_granted":bool}
+     * Past times are not armed (the JS core shows overdue tasks
+     * in-app); the boot path handles recently-missed reminders.
+     */
+    public static String arm(Context ctx, String id, String title,
+                             long atMillis) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("id", id);
+            o.put("at", atMillis);
+            o.put("exact_alarm_granted", exactAlarmsAllowed(ctx));
+            o.put("notifications_granted", notificationsGranted(ctx));
+        } catch (Exception ignored) {
+        }
+        if (id == null || atMillis <= System.currentTimeMillis()) {
+            return finishArm(o, false, false, "past");
+        }
         AlarmManager am = (AlarmManager)
                 ctx.getSystemService(Context.ALARM_SERVICE);
-        if (am == null) return;
+        if (am == null) {
+            return finishArm(o, false, false, "no_alarm_service");
+        }
         PendingIntent pi = pending(ctx, id, title);
-        boolean exact = Build.VERSION.SDK_INT < 31
-                || am.canScheduleExactAlarms();
+        boolean exact = exactAlarmsAllowed(ctx);
         try {
             if (exact) {
                 am.setExactAndAllowWhileIdle(
                         AlarmManager.RTC_WAKEUP, atMillis, pi);
-            } else {
+                remember(ctx, id, title, atMillis);
+                return finishArm(o, true, true,
+                        "exact_allow_while_idle");
+            }
+            // No exact-alarm grant (Android 12+): inexact but still
+            // allowed to fire while idle/Doze, possibly batched.
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pi);
+            remember(ctx, id, title, atMillis);
+            return finishArm(o, true, false, "inexact_allow_while_idle");
+        } catch (SecurityException e) {
+            // Grant revoked between check and call: fall back once.
+            try {
                 am.setAndAllowWhileIdle(
                         AlarmManager.RTC_WAKEUP, atMillis, pi);
+                remember(ctx, id, title, atMillis);
+                return finishArm(o, true, false,
+                        "inexact_allow_while_idle");
+            } catch (Exception ignored) {
+                return finishArm(o, false, false, "failed");
             }
-        } catch (SecurityException e) {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pi);
+        } catch (Exception e) {
+            // Last resort: a 10-minute window alarm. Still no
+            // wakelock; Doze may defer it to a maintenance window.
+            try {
+                am.setWindow(AlarmManager.RTC_WAKEUP, atMillis,
+                        10 * 60 * 1000L, pi);
+                remember(ctx, id, title, atMillis);
+                return finishArm(o, true, false, "window");
+            } catch (Exception ignored) {
+                return finishArm(o, false, false, "failed");
+            }
         }
-        remember(ctx, id, title, atMillis);
     }
 
-    public static void cancel(Context ctx, String id) {
-        AlarmManager am = (AlarmManager)
-                ctx.getSystemService(Context.ALARM_SERVICE);
-        if (am != null) am.cancel(pending(ctx, id, ""));
+    private static String finishArm(JSONObject o, boolean ok,
+                                    boolean exact, String mode) {
+        try {
+            o.put("ok", ok);
+            o.put("exact", exact);
+            o.put("mode", mode);
+        } catch (Exception ignored) {
+        }
+        return o.toString();
+    }
+
+    public static String cancel(Context ctx, String id) {
+        try {
+            AlarmManager am = (AlarmManager)
+                    ctx.getSystemService(Context.ALARM_SERVICE);
+            if (am != null && id != null) {
+                am.cancel(pending(ctx, id, ""));
+            }
+        } catch (Exception ignored) {
+        }
         forget(ctx, id);
+        return "{\"ok\":true}";
     }
 
     private static synchronized void remember(Context ctx, String id,
@@ -147,18 +253,35 @@ public class ReminderReceiver extends BroadcastReceiver {
         }
     }
 
-    /** Re-arm every persisted future reminder (after reboot). */
+    /**
+     * Re-arm every persisted reminder (after reboot/app update).
+     * Future ones are re-armed; one that came due while the phone
+     * was off (within the last 12 hours) is shown once as a missed
+     * reminder instead of vanishing silently; older ones are
+     * dropped so a long-off phone does not spam stale alerts.
+     */
     public static void rearmAll(Context ctx) {
         try {
             SharedPreferences p = ctx.getSharedPreferences(PREFS,
                     Context.MODE_PRIVATE);
             JSONArray list = new JSONArray(p.getString(KEY_LIST, "[]"));
             long now = System.currentTimeMillis();
+            long missedWindowMs = 12L * 60 * 60 * 1000;
             for (int i = 0; i < list.length(); i++) {
                 JSONObject o = list.getJSONObject(i);
                 long at = o.optLong("at");
+                String id = o.optString("id");
+                String title = o.optString("title");
                 if (at > now) {
-                    arm(ctx, o.optString("id"), o.optString("title"), at);
+                    arm(ctx, id, title, at);
+                } else if (at > now - missedWindowMs) {
+                    showNotification(ctx, "ITACHI reminder (missed)",
+                            title == null || title.isEmpty()
+                                    ? "Reminder" : title,
+                            id == null ? 1 : id.hashCode());
+                    forget(ctx, id);
+                } else {
+                    forget(ctx, id);
                 }
             }
         } catch (Exception ignored) {

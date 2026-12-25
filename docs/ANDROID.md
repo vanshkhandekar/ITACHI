@@ -1,15 +1,15 @@
-# ITACHI Android Standalone — Guide (0.5.3)
+# ITACHI Android Standalone — Guide (0.5.4)
 
 **ITACHI — Created by Cyber Franky**
 *Your Intelligence. Your Control. No Limits.*
 
-ITACHI 0.5.3 Android Standalone is the full ITACHI experience on the phone
+ITACHI 0.5.4 Android Standalone is the full ITACHI experience on the phone
 itself: futuristic minimalist black-and-crimson UI, rotating
 Sharingan / Rinnegan eye, voice-first chat, photo vision, deep phone
 controls, and long-term memory — **with no PC, no server, and no
 same-Wi-Fi connection needed**.
 
-> **Honest status — NOT TESTED on a physical phone yet.** Version 0.5.3
+> **Honest status — NOT TESTED on a physical phone yet.** Version 0.5.4
 > is documented and built for automated / emulator-style checks.
 > Real-device behaviour (microphone, wake/activation flow, overlay eye,
 > accessibility actions, DND, brightness, alarms, camera vision, battery
@@ -50,7 +50,7 @@ handled on-device.
 
 | Item | Link |
 |---|---|
-| **ITACHI 0.5.3 Android Standalone APK** | [ITACHI-0.5.3-Android-Standalone.apk](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.3/ITACHI-0.5.3-Android-Standalone.apk) |
+| **ITACHI 0.5.4 Android Standalone APK** | [ITACHI-0.5.3-Android-Standalone.apk](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.4/ITACHI-0.5.4-Android-Standalone.apk) |
 | All releases | https://github.com/vanshkhandekar/ITACHI/releases |
 | SHA-256 checksums (0.5.3) | *Placeholder — added to the v0.5.3 release assets when published; verify the APK against it before installing if available.* |
 
@@ -536,3 +536,32 @@ Releases page. Never install ITACHI APKs from third-party sites.
 
 <p align="center"><b>ITACHI — Created by Cyber Franky</b><br>
 Your Intelligence. Your Control. No Limits.</p>
+
+
+## What's new in 0.5.4
+
+- **Android 13+ permission handling:** notifications, microphone, camera,
+  Bluetooth (Android 12+), overlay, exact alarm, DND policy, write-settings
+  and battery-optimization access each show a plain-English rationale first,
+  then the system dialog or the exact settings screen. Denied or revoked
+  permissions fail honestly with a settings deep-link — the app never
+  crashes on a denial.
+- **Battery optimization:** no wake-lock and no foreground service. The
+  floating eye pauses animation on screen-off, battery saver and Doze.
+  Reminders use exact alarms when allowed, with inexact/window fallback and
+  honest reporting of which mode was used; they re-arm after reboot and
+  after app updates. Battery-exemption is optional and only via settings.
+- **System toggles:** flashlight and DND toggle directly; Wi-Fi/Bluetooth
+  direct switching is restricted by Android 10+/13+, so ITACHI opens the
+  system panel/settings and reports that honestly. Voice or tap, both work.
+- **Floating eye button (FAB):** draggable over other apps, snaps to the
+  nearest edge, tap opens ITACHI, long-press opens voice, drag to the
+  bottom zone to hide.
+- **Offline utilities:** calculator (safe parser, no eval), unit converter
+  (length/weight/temperature/volume/time/speed/area/data), notes and
+  reminders/tasks stored in SQLite — all work with no internet and no key.
+- **Themes:** Crimson Dark, OLED Black, Blood Red, Midnight Red, Dim Dark,
+  High Contrast Dark, plus a crimson loading glow. The approved Sharingan
+  eye is unchanged by themes.
+- **NOT TESTED on a physical phone:** permission dialogs, panels, Doze
+  timing, FAB gestures and toggles need on-device validation.
