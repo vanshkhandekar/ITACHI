@@ -235,8 +235,49 @@ async function sendChat(streaming) {
 
 // ---------- voice (browser STT/TTS + wake word + barge-in) ----------
 let recognition = null, wakeOn = false, listening = false;
-function speak(text) {
-  if (!("speechSynthesis" in window)) { toast("Browser TTS not supported here"); return; }
+let speakSeq = 0, ttsObjectUrl = null;
+async function speak(text) {
+  // Fish voice first (0.4.4 fix: replies never used the server TTS, so a
+  // configured Fish profile was silent). Default profile -> POST
+  // /api/voice/tts and play the returned audio; no profile -> browser TTS;
+  // Fish failure -> honest toast + browser fallback (never silent).
+  if (!text || !text.trim()) return;
+  stopSpeaking();  // barge-in any current speech; cancels pending Fish fetch
+  const seq = ++speakSeq;
+  try {
+    if (!voicesCache.length) {
+      try { voicesCache = await api("/api/voice/profiles"); }
+      catch (e) { voicesCache = []; }
+    }
+    if (seq !== speakSeq) return;  // interrupted / newer reply took over
+    const def = voicesCache.find((v) => v.is_default);
+    if (!def) { speakBrowser(text); return; }
+    setOrb("thinking", "Fish voice bana raha hai…");
+    const r = await fetch("/api/voice/tts", {method: "POST",
+      headers: {"Content-Type": "application/json",
+                ...(authToken ? {Authorization: "Bearer " + authToken} : {})},
+      body: JSON.stringify({text: text.slice(0, 2000)})});
+    if (!r.ok) { const d = await r.json().catch(() => ({}));
+      throw new Error(d.error || d.detail || ("HTTP " + r.status)); }
+    const blob = await r.blob();
+    if (seq !== speakSeq) return;
+    const a = $("ttsAudio");
+    if (!a) throw new Error("audio player missing");
+    if (ttsObjectUrl) URL.revokeObjectURL(ttsObjectUrl);
+    ttsObjectUrl = URL.createObjectURL(blob);
+    a.src = ttsObjectUrl;
+    attachTtsAnalyser(a);  // real Fish amplitude drives speaking waves
+    a.onended = () => { if (seq === speakSeq) setOrb("idle"); };
+    setOrb("speaking", "Speaking… (Fish voice, tap Interrupt to barge in)");
+    await a.play();
+  } catch (e) {
+    if (seq !== speakSeq) return;
+    toast("Fish voice failed: " + e.message + " — browser voice use kar raha hoon");
+    speakBrowser(text);
+  }
+}
+function speakBrowser(text) {
+  if (!("speechSynthesis" in window)) { toast("Browser TTS not supported here"); setOrb("idle"); return; }
   stopSpeaking();
   const u = new SpeechSynthesisUtterance(text.slice(0, 600));
   const def = voicesCache.find((v) => v.is_default);
@@ -252,6 +293,7 @@ function speak(text) {
   speechSynthesis.speak(u);
 }
 function stopSpeaking() {
+  speakSeq++;  // cancel any in-flight Fish TTS fetch/playback
   if ("speechSynthesis" in window) speechSynthesis.cancel();
   const a = $("ttsAudio"); if (a) a.pause();
   const b = $("studioAudio"); if (b) b.pause();
@@ -328,7 +370,7 @@ async function loadVoicePage() {
       dot(def.has_key ? "grey" : "yellow", def.has_key ? "Key saved (masked) — preview to verify" : "No key — local/browser fallback")
     : `<b>Browser voice</b> (fallback)<br>` + dot("yellow", "No default profile — add Fish Audio in Voice Studio");
 }
-function previewBrowser() { speak(val("previewText") || "Hello, I am ITACHI."); }
+function previewBrowser() { speakBrowser(val("previewText") || "Hello, I am ITACHI."); }
 async function previewServer(profileId) {
   setOrb("thinking", "Synthesising…");
   try {
@@ -355,6 +397,19 @@ async function previewServer(profileId) {
   } catch (e) { setOrb("idle"); toast("Server TTS: " + e.message); }
 }
 const previewProfile = (id) => previewServer(id);
+
+// Speak-replies toggle: default ON (0.4.4), persisted per browser.
+(function initSpeakReplies() {
+  const cb = $("speakReplies"); if (!cb) return;
+  try {
+    const saved = localStorage.getItem("itachi_speak_replies");
+    cb.checked = saved === null ? true : saved === "1";
+  } catch (e) { cb.checked = true; }
+  cb.addEventListener("change", () => {
+    try { localStorage.setItem("itachi_speak_replies", cb.checked ? "1" : "0"); }
+    catch (e) {}
+  });
+})();
 
 // ---------- agents ----------
 async function loadAgents() {
@@ -882,11 +937,17 @@ async function loadSettings() {
 // Expanding ripple rings + circular waveform bars + iris pulse all share
 // one amplitude source (orbState.amp / orbState.bins) across dashboard orb,
 // voice-panel dotted waveform and Deep Focus orb. rAF pauses when hidden;
-// static eye + state label under prefers-reduced-motion.
+// static eye only when the user turns eye animation off in Settings.
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+// 0.4.4: eye animation is ON by default. OS prefers-reduced-motion (KDE
+// may report it) must NOT freeze the Sharingan — static only when the
+// user explicitly turns the Settings toggle off (itachi_eye_anim="off").
+let eyeAnimOn = true;
+try { eyeAnimOn = localStorage.getItem("itachi_eye_anim") !== "off"; }
+catch (e) { eyeAnimOn = true; }
 const ORB_BINS = 56;
 const orbState = {t: 0, speed: 1, targetSpeed: 1, glow: .55, particles: [],
-  eyeAngle: 0, eyeSpeed: .22, ringA: 0, ringB: 0, ringC: 0,
+  eyeAngle: 0, eyeSpeed: .55, ringA: 0, ringB: 0, ringC: 0,
   amp: 0, bins: new Array(ORB_BINS).fill(0), ripples: [], lastRipple: 0,
   wordPulse: 0, morph: 0, morphRaw: 0, ampSource: "idle", flash: 0,
   pupil: .36, pupilVel: 0, prevState: "idle"};
@@ -1187,8 +1248,43 @@ function drawWave() {
     }
   }
 }
-let orbRaf = null, orbLast = 0;
+let orbRaf = null, orbLast = 0, orbLastFrameAt = 0;
+function drawStaticEye() {
+  drawOrb($("orbCanvas"), false); drawOrb($("focusCanvas"), true);
+  drawOrb($("voiceCanvas"), false); drawWave();
+  drawLiveBg(0, true);
+}
+function startOrbLoop() {
+  if (!eyeAnimOn || orbRaf) return;
+  orbLast = 0; orbLastFrameAt = performance.now();
+  orbRaf = requestAnimationFrame(orbLoop);
+}
+function restartOrbLoop() {
+  if (orbRaf) cancelAnimationFrame(orbRaf);
+  orbRaf = null; startOrbLoop();
+}
+function setEyeAnim(on) {
+  eyeAnimOn = !!on;
+  try { localStorage.setItem("itachi_eye_anim", eyeAnimOn ? "on" : "off"); }
+  catch (e) {}
+  const cb = $("eyeAnimToggle"); if (cb) cb.checked = eyeAnimOn;
+  if (eyeAnimOn) startOrbLoop();
+  else { if (orbRaf) cancelAnimationFrame(orbRaf); orbRaf = null; drawStaticEye(); }
+}
+// Watchdog: app-mode/occlusion can stall rAF while the window is visible;
+// if no frame ran for >2.5s, restart the loop. Resume on visibility too.
+setInterval(() => {
+  if (eyeAnimOn && !document.hidden
+      && performance.now() - orbLastFrameAt > 2500) restartOrbLoop();
+}, 2000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && eyeAnimOn
+      && (!orbRaf || performance.now() - orbLastFrameAt > 2500))
+    restartOrbLoop();
+});
 function orbLoop(ts) {
+  if (!eyeAnimOn) { orbRaf = null; return; }
+  orbLastFrameAt = performance.now();
   orbRaf = requestAnimationFrame(orbLoop);
   if (document.hidden) { orbLast = ts; return; }  // pause work, no time jump
   const dt = Math.min(.05, (ts - orbLast) / 1000 || .016); orbLast = ts;
@@ -1216,8 +1312,8 @@ function orbLoop(ts) {
   orbState.pupil += orbState.pupilVel * dt;
   const focusActive = ORB_PREVIEW === "focus"
     || ($("page-focus") && $("page-focus").classList.contains("active"));
-  let targetEye = state === "thinking" ? 2.6 : state === "speaking" ? .8
-    : state === "listening" ? .34 : .22;
+  let targetEye = state === "thinking" ? 2.6 : state === "speaking" ? 1.0
+    : state === "listening" ? .40 : .55;  // idle .55: visibly rotating
   if (focusActive) targetEye = Math.max(targetEye, 1.15);  // focus spin-up
   orbState.eyeSpeed += (targetEye - orbState.eyeSpeed) * Math.min(1, dt * 3.2);
   orbState.eyeAngle += orbState.eyeSpeed * dt;
@@ -1235,15 +1331,25 @@ function orbLoop(ts) {
   drawWave();
   drawLiveBg(dt);
 }
-if (reducedMotion) {
-  // static eye + state label only; preview state still honoured for shots
+function setMiniAnim(on) {
+  try { localStorage.setItem("itachi_mini_anim", on ? "on" : "off"); }
+  catch (e) {}
+  const cb = $("miniAnimToggle"); if (cb) cb.checked = !!on;
+}
+if ($("eyeAnimToggle")) $("eyeAnimToggle").checked = eyeAnimOn;
+if ($("miniAnimToggle")) {
+  try { $("miniAnimToggle").checked =
+    localStorage.getItem("itachi_mini_anim") !== "off"; }  // default ON
+  catch (e) { $("miniAnimToggle").checked = true; }
+}
+if (!eyeAnimOn) {
+  // user turned eye animation off: static eye + state label only;
+  // preview state still honoured for shots
   orbState.t = 1.2; orbState.eyeAngle = .5;
   if (orbPreviewState) { setOrb(orbPreviewState);
     sampleAmplitude(orbPreviewState, .016); orbState.amp = .55; }
-  drawOrb($("orbCanvas"), false); drawOrb($("focusCanvas"), true);
-  drawOrb($("voiceCanvas"), false); drawWave();
-  drawLiveBg(0, true);  // static scene under reduced motion
-} else orbRaf = requestAnimationFrame(orbLoop);
+  drawStaticEye();
+} else startOrbLoop();
 
 
 // ===== Live background: original animated scene (canvas, no external art) =
@@ -1311,7 +1417,7 @@ function sizeLiveBg() {
     x: rnd(), y: rnd(), s: .25 + rnd() * .8, ph: rnd() * 7}));
   if (!bgState.moonSprite) bgState.moonSprite = makeMoonSprite();
   if (!bgState.cloudSprite) bgState.cloudSprite = makeCloudSprite();
-  if (reducedMotion) drawLiveBg(0, true);
+  if (!eyeAnimOn) drawLiveBg(0, true);
 }
 function drawBgTomoe(x, cx, cy, orbit, head, angle) {
   // Same researched tomoe geometry as the eye (shared tomoePath): heads
@@ -1371,7 +1477,7 @@ function drawLiveBg(dt, force) {
   x.fillStyle = sky; x.fillRect(0, 0, w, h);
   // stars (upper sky, twinkling)
   for (const st of bgState.stars) {
-    const tw = reducedMotion ? .7 : .45 + .55 * Math.abs(Math.sin(t * .9 + st.ph));
+    const tw = !eyeAnimOn ? .7 : .45 + .55 * Math.abs(Math.sin(t * .9 + st.ph));
     x.beginPath(); x.arc(st.x * w, st.y * h, st.r, 0, 7);
     x.fillStyle = `rgba(210,222,255,${.55 * tw * A})`; x.fill();
   }
@@ -1585,7 +1691,7 @@ async function loadFocus() {
     setPills(true, laptopOnline, listening || wakeOn);
     renderIntegrations($("focusStates"), await integrationRows());
   } catch (e) { setPills(false, false, false); }
-  if (reducedMotion) drawOrb($("focusCanvas"), true);
+  if (!eyeAnimOn) drawOrb($("focusCanvas"), true);
 }
 async function focusSend() {
   const text = val("focusInput"); if (!text) return;
@@ -2383,3 +2489,28 @@ async function loadPentestHistoryOnly() {
       <td><button onclick="viewPentest('${x.id}')">View</button></td></tr>`).join("") + "</table>"
     : "Koi scan history nahi hai.";
 }
+
+// Mini popup 🎤: reopen ke baad seedha listening (reference-video jaisa
+// voice-first overlay flow, ideas only).
+window.addEventListener("load", () => {
+  try {
+    if (localStorage.getItem("itachi_mini_voice") === "1") {
+      localStorage.removeItem("itachi_mini_voice");
+      setTimeout(() => { showPage("chat"); toggleMic(); }, 900);
+    }
+  } catch (e) { /* storage unavailable */ }
+});
+
+// Hotkeys (reference repos se idea: Ctrl+Alt+V voice, Ctrl+Alt+End stop).
+// App window focused ho tab kaam karte hain; global ke liye KDE Settings >
+// Shortcuts me "itachi" command par apna shortcut laga sakte ho.
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey && e.altKey && (e.key === "v" || e.key === "V")) {
+    e.preventDefault(); showPage("chat"); toggleMic();
+  }
+  if (e.ctrlKey && e.altKey && e.key === "End") {
+    e.preventDefault(); stopSpeaking();
+    if (typeof emergencyStopAll === "function") emergencyStopAll();
+    toast("Emergency stop");
+  }
+});

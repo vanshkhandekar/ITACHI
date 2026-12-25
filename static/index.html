@@ -19,7 +19,7 @@
   <button id="sidebarToggle" class="tb-btn" aria-expanded="true" aria-controls="sidebar" title="Collapse sidebar (Ctrl+B)">&#9776; <span class="nav-label">Collapse</span></button>
   <div id="brand">
     <svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><circle cx="24.0" cy="24.0" r="19.200000000000003" fill="#050103"/><circle cx="24.0" cy="24.0" r="18.14" fill="#d9041d"/><circle cx="24.0" cy="24.0" r="10.94" fill="none" stroke="#050103" stroke-width="1.00"/><g fill="#050103"><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(-90 24.0 24.0)"/><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(30 24.0 24.0)"/><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(150 24.0 24.0)"/></g><circle cx="24.0" cy="24.0" r="3.55" fill="#050103"/></svg>
-    <div><h1>ITACHI <span class="ver-tag" title="Signature UI refinement">0.4.3</span></h1><div class="tag">Your Intelligence. Your Control.<br>No Limits.</div></div>
+    <div><h1>ITACHI <span class="ver-tag" title="Signature UI refinement">0.4.4</span></h1><div class="tag">Your Intelligence. Your Control.<br>No Limits.</div></div>
   </div>
   <nav id="tabs" aria-label="Primary">
       <button data-page="dashboard" class="active" onclick="showPage('dashboard')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span class="nav-label">Main Dashboard</span></button>
@@ -212,7 +212,7 @@
         <button type="button" id="wakeBtn" onclick="toggleWake()" title="Wake word">Hey Itachi: OFF</button>
         <label class="sr-only" for="chatAgent">Agent</label>
         <select id="chatAgent" title="Specialist agent for this tab"></select>
-        <label class="checkline" style="margin:0"><input type="checkbox" id="speakReplies"> Speak replies</label>
+        <label class="checkline" style="margin:0"><input type="checkbox" id="speakReplies" checked> 🔊 Speak replies (Fish voice)</label>
         <div class="spacer"></div>
         <button type="button" id="stopGenBtn" class="danger" style="display:none" title="Stop generation (Esc)">&#9632; Stop</button>
         <button type="button" class="act" id="sendBtn" onclick="sendChat()">Send</button>
@@ -813,6 +813,8 @@
         <option value="dim">Dim</option><option value="normal">Normal</option>
         <option value="strong">Strong</option></select></div>
     </div>
+    <label class="checkline"><input type="checkbox" id="eyeAnimToggle" checked onchange="setEyeAnim(this.checked)"> Sharingan eye animation</label>
+    <label class="checkline"><input type="checkbox" id="miniAnimToggle" checked onchange="setMiniAnim(this.checked)"> Popup (mini) Sharingan eye animation</label>
   </div>
   <div class="card"><h3>Status legend</h3>
     <div class="legend">

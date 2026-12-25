@@ -11,6 +11,7 @@ LOG_FILE="$APP_HOME/itachi.log"
 mkdir -p "$APP_HOME"
 if [ "${1:-}" = "--quit" ]; then
   [ -f "$PID_FILE" ] && kill "$(cat "$PID_FILE")" 2>/dev/null; rm -f "$PID_FILE"
+  pkill -f "browser-profile-mini" 2>/dev/null
   pkill -f "itachi-companion" 2>/dev/null; echo "ITACHI band ho gaya."; exit 0
 fi
 if [ "${1:-}" = "--status" ]; then
@@ -18,6 +19,12 @@ if [ "${1:-}" = "--status" ]; then
   pgrep -af itachi-companion || echo "companion offline"; exit 0
 fi
 cd "$APP_DIR" || { echo "ITACHI app files missing at $APP_DIR — run install.sh again."; exit 1; }
+if [ "${ITACHI_DRY_RUN:-0}" = "1" ]; then
+  B=""; for b in brave brave-browser chromium chromium-browser google-chrome google-chrome-stable; do
+    command -v "$b" >/dev/null && { B="$b"; break; }; done
+  echo "DRY_RUN browser=${B:-xdg-open} url=$URL app_mode=$([ -n "$B" ] && echo yes || echo fallback) mini=$([ "${ITACHI_NO_MINI:-0}" = "1" ] && echo off || echo on) mini_url=$URL/mini desktop_icon=$HOME/Desktop/ITACHI.desktop"
+  exit 0
+fi
 
 notify() { command -v notify-send >/dev/null && notify-send -i itachi "ITACHI" "$1" || echo "ITACHI: $1"; }
 health() { curl -fs -m 2 "$URL/api/health" >/dev/null 2>&1 || curl -fs -m 2 "$URL/" >/dev/null 2>&1; }
@@ -62,28 +69,49 @@ if [ ! -f "$APP_HOME/companion-disabled" ] && [ -x "$APP_HOME/itachi-companion" 
   pgrep -f "itachi-companion" >/dev/null || nohup "$APP_HOME/itachi-companion" >>"$LOG_FILE" 2>&1 &
 fi
 
-# Standalone app window — dedicated profile so process waits until close
+# Standalone app window — dedicated profile so process waits until close.
+# Main window band -> chota floating Sharingan mini popup (/mini); mini eye
+# click = main dobara, ✕ = tray me chhupo, ⏻ = pura band. KDE Wayland par
+# always-on-top/position browser force nahi kar sakta (window rule se hoga).
 BROWSER=""
 for b in brave brave-browser chromium chromium-browser google-chrome google-chrome-stable; do
   command -v "$b" >/dev/null && { BROWSER="$b"; break; }
 done
+DATA_DIR="${VENOM_DATA_DIR:-$APP_DIR/data}"
 if [ "${ITACHI_DRY_RUN:-0}" = "1" ]; then
-  echo "DRY_RUN browser=${BROWSER:-xdg-open} url=$URL app_mode=$([ -n "$BROWSER" ] && echo yes || echo fallback)"
+  echo "DRY_RUN browser=${BROWSER:-xdg-open} url=$URL app_mode=$([ -n "$BROWSER" ] && echo yes || echo fallback) mini=$([ "${ITACHI_NO_MINI:-0}" = "1" ] && echo off || echo on) mini_url=$URL/mini desktop_icon=~/Desktop/ITACHI.desktop"
   exit 0
 fi
-if [ -n "$BROWSER" ]; then
-  "$BROWSER" --app="$URL" --class=ITACHI --user-data-dir="$APP_HOME/browser-profile" \
-    --no-first-run --disable-extensions >/dev/null 2>&1
-else
+if [ -z "$BROWSER" ]; then
   xdg-open "$URL" >/dev/null 2>&1
   notify "Brave/Chromium nahi mila, browser me khola. App window ke liye Brave install karo."
   exit 0
 fi
-
-# Window closed -> close-to-tray default: backend+companion chalte rehte hain,
-# icon click se turant wapas khulta hai. Pura band: itachi --quit
-# (purana behaviour chahiye to ITACHI_STOP_ON_CLOSE=1)
-if [ "$STARTED" = "1" ] && [ "${ITACHI_STOP_ON_CLOSE:-0}" = "1" ]; then
-  [ -f "$PID_FILE" ] && kill "$(cat "$PID_FILE")" 2>/dev/null
-  rm -f "$PID_FILE"
-fi
+while true; do
+  "$BROWSER" --app="$URL" --class=ITACHI --user-data-dir="$APP_HOME/browser-profile" \
+    --no-first-run --disable-extensions >/dev/null 2>&1
+  # Window closed -> close-to-tray: backend+companion chalte rehte hain.
+  if [ "${ITACHI_STOP_ON_CLOSE:-0}" = "1" ]; then
+    [ "$STARTED" = "1" ] && [ -f "$PID_FILE" ] && kill "$(cat "$PID_FILE")" 2>/dev/null
+    rm -f "$PID_FILE"; break
+  fi
+  [ "${ITACHI_NO_MINI:-0}" = "1" ] && break
+  rm -f "$DATA_DIR/mini_reopen.flag" "$DATA_DIR/mini_quitall.flag"
+  "$BROWSER" --app="$URL/mini" --class=ITACHI-mini \
+    --user-data-dir="$APP_HOME/browser-profile-mini" \
+    --window-size=200,250 --window-position=1700,740 \
+    --no-first-run --disable-extensions >/dev/null 2>&1
+  if [ -f "$DATA_DIR/mini_quitall.flag" ]; then
+    rm -f "$DATA_DIR/mini_quitall.flag"
+    [ -f "$PID_FILE" ] && kill "$(cat "$PID_FILE")" 2>/dev/null; rm -f "$PID_FILE"
+    pkill -f "itachi-companion" 2>/dev/null
+    break
+  fi
+  if [ -f "$DATA_DIR/mini_reopen.flag" ]; then
+    rm -f "$DATA_DIR/mini_reopen.flag"
+    health || { VENOM_PORT="$PORT" nohup .venv/bin/python -m app.main >>"$LOG_FILE" 2>&1 & echo $! > "$PID_FILE";
+      for i in $(seq 1 60); do health && break; sleep 0.5; done; }
+    continue
+  fi
+  break
+done

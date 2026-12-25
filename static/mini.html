@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ITACHI</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #07030a; color: #f3e9ec; font-family: system-ui, sans-serif;
+         min-height: 100vh; display: flex; flex-direction: column;
+         align-items: center; justify-content: center; gap: 6px;
+         overflow: hidden; user-select: none; }
+  #closeBtn { position: fixed; top: 6px; right: 8px; background: none;
+              border: none; color: #b9a3ab; font-size: 18px; cursor: pointer;
+              padding: 4px 8px; }
+  #closeBtn:hover { color: #ff2a3c; }
+  #eye { cursor: pointer; display: block; }
+  h1 { font-size: 20px; letter-spacing: .35em; text-indent: .35em; }
+  p { font-size: 12px; color: #b9a3ab; }
+  #micBtn { margin-top: 10px; background: #2c0d16; color: #ffd7db;
+             border: 1px solid #8a1a2b; border-radius: 8px;
+             padding: 7px 16px; font-size: 13px; cursor: pointer; }
+  #quitBtn { margin-top: 10px; background: #1c0a10; color: #ff8b96;
+             border: 1px solid #5c1220; border-radius: 8px;
+             padding: 7px 16px; font-size: 13px; cursor: pointer; }
+  #quitBtn:hover { background: #2c0d16; color: #ffb3ba; }
+</style>
+</head>
+<body>
+<button id="closeBtn" type="button" title="Mini band karo (ITACHI background me rahega)" aria-label="Close mini">✕</button>
+<canvas id="eye" width="220" height="220" title="ITACHI wapas kholo" aria-label="Reopen ITACHI"></canvas>
+<h1>ITACHI</h1>
+<p>Eye dabao — ITACHI wapas khulega</p>
+<button id="micBtn" type="button" title="Bolke command do">🎤 Bolke command do</button>
+<button id="quitBtn" type="button" title="ITACHI pura band karo">⏻ Pura band</button>
+<script>
+"use strict";
+// Standalone mini popup: rotating 3-tomoe Sharingan (same geometry as the
+// main orb in app.js — crimson iris, black ring through tomoe heads at
+// .57R, head radius .205R), drawn fresh here so this page needs no app.js.
+const cv = document.getElementById("eye"), ctx = cv.getContext("2d");
+const C = cv.width / 2, R = cv.width * .40, irisR = R * .66;
+function tomoePath(orbit, head) {
+  const P = (t, r) => [orbit + r * head, t * head];
+  ctx.beginPath();
+  let p = P(-2.0, .48); ctx.moveTo(p[0], p[1]);            // tail tip
+  let c1 = P(-1.35, .78), c2 = P(-.65, .98), e = P(-.1, 1.0);
+  ctx.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], e[0], e[1]);
+  ctx.arc(orbit, 0, head, Math.atan2(e[1], e[0] - orbit), Math.PI * 1.30, false);
+  c1 = P(-1.30, .32); c2 = P(-1.80, .40); e = P(-2.0, .48);
+  ctx.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], e[0], e[1]);
+  ctx.closePath();
+}
+function draw(angle, t) {
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  // glow bloom
+  const pulse = 1 + Math.sin(t * 1.6) * .035;
+  const g = ctx.createRadialGradient(C, C, R * .1, C, C, R * 1.25 * pulse);
+  g.addColorStop(0, "rgba(255,42,60,.40)");
+  g.addColorStop(.55, "rgba(224,30,55,.13)");
+  g.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(C, C, R * 1.25 * pulse, 0, 7); ctx.fill();
+  // HUD tick ring, counter-rotating
+  ctx.save(); ctx.translate(C, C); ctx.rotate(-angle * .35);
+  ctx.strokeStyle = "rgba(255,42,60,.55)"; ctx.lineWidth = 2;
+  for (let i = 0; i < 72; i++) {
+    const a = i / 72 * Math.PI * 2, big = i % 6 === 0;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * R * 1.02, Math.sin(a) * R * 1.02);
+    ctx.lineTo(Math.cos(a) * R * (1.02 + (big ? .07 : .035)),
+               Math.sin(a) * R * (1.02 + (big ? .07 : .035)));
+    ctx.stroke();
+  }
+  ctx.restore();
+  ctx.beginPath(); ctx.arc(C, C, R * .94, 0, 7);
+  ctx.lineWidth = 2.2; ctx.strokeStyle = "rgba(224,30,55,.65)";
+  ctx.setLineDash([R * .5, R * .14]); ctx.lineDashOffset = angle * R * .3;
+  ctx.stroke(); ctx.setLineDash([]);
+  // iris: black rim + flat crimson disc
+  ctx.beginPath(); ctx.arc(C, C, irisR, 0, 7);
+  ctx.fillStyle = "#050103"; ctx.fill();
+  const ig = ctx.createRadialGradient(C, C, irisR * .1, C, C, irisR * .945);
+  ig.addColorStop(0, "#e81424"); ig.addColorStop(.78, "#d9041d");
+  ig.addColorStop(.95, "#a80316"); ig.addColorStop(1, "#7a0211");
+  ctx.beginPath(); ctx.arc(C, C, irisR * .945, 0, 7);
+  ctx.fillStyle = ig; ctx.fill();
+  // 3 tomoe on their ring, rotating together (~0.8 rad/s, clearly visible)
+  ctx.save(); ctx.translate(C, C); ctx.rotate(angle);
+  ctx.beginPath(); ctx.arc(0, 0, irisR * .945, 0, 7); ctx.clip();
+  ctx.strokeStyle = "#050103"; ctx.fillStyle = "#050103";
+  ctx.lineWidth = Math.max(1.4, irisR * .205 * .14);
+  ctx.beginPath(); ctx.arc(0, 0, irisR * .57, 0, 7); ctx.stroke();
+  for (let k = 0; k < 3; k++) {
+    ctx.save(); ctx.rotate(k * Math.PI * 2 / 3 - Math.PI / 2);
+    tomoePath(irisR * .57, irisR * .205); ctx.fill(); ctx.restore();
+  }
+  ctx.restore();
+  // pupil + highlight
+  ctx.beginPath(); ctx.arc(C, C, irisR * .185, 0, 7);
+  ctx.fillStyle = "#050103"; ctx.fill();
+  ctx.beginPath(); ctx.arc(C - irisR * .055, C - irisR * .07, irisR * .018, 0, 7);
+  ctx.fillStyle = "rgba(255,255,255,.5)"; ctx.fill();
+}
+// Popup eye animation: separate toggle (Settings), default ON,
+// persisted as itachi_mini_anim. Off = static mini eye.
+let miniAnimOn = true;
+try { miniAnimOn = localStorage.getItem("itachi_mini_anim") !== "off"; }
+catch (e) { miniAnimOn = true; }
+addEventListener("storage", (e) => {
+  if (e.key === "itachi_mini_anim") miniAnimOn = e.newValue !== "off";
+});
+let angle = 0, animT = 0, last = performance.now();
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(.05, (now - last) / 1000 || .016); last = now;
+  if (miniAnimOn) { angle += .8 * dt; animT += dt; }  // ~0.8 rad/s
+  draw(angle, animT);
+}
+requestAnimationFrame(loop);
+
+async function act(path) {
+  const token = sessionStorage.getItem("venom_token") || "";
+  try {
+    await fetch(path, {method: "POST",
+      headers: {"Content-Type": "application/json",
+                ...(token ? {Authorization: "Bearer " + token} : {})},
+      body: "{}"});
+  } catch (e) { /* backend may already be stopping; close anyway */ }
+  window.close();
+}
+cv.addEventListener("click", () => act("/api/mini/reopen"));
+document.getElementById("closeBtn").addEventListener("click",
+  () => act("/api/mini/close"));
+document.getElementById("micBtn").addEventListener("click", () => {
+  try { localStorage.setItem("itachi_mini_voice", "1"); } catch (e) {}
+  act("/api/mini/reopen");
+});
+document.getElementById("quitBtn").addEventListener("click",
+  () => act("/api/mini/quit-all"));
+</script>
+</body>
+</html>

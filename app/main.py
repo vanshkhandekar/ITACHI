@@ -2182,6 +2182,39 @@ def skills_from_run(body: dict):
 
 app.include_router(backend040.router)
 
+# ---------------------------------------------------------------- mini popup
+# Small always-on-top helper window (packaging/launcher opens /mini when
+# the main window closes). Buttons drop flag files in the data dir; the
+# launcher watches them: reopen -> relaunch main window, quit-all -> stop
+# everything, close -> just dismiss the mini (clears any reopen flag).
+def _mini_flag_path(name: str) -> Path:
+    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    return config.DATA_DIR / name
+
+
+@app.get("/mini")
+def mini_page():
+    return FileResponse(STATIC_DIR / "mini.html")
+
+
+@app.post("/api/mini/reopen")
+def mini_reopen():
+    _mini_flag_path("mini_reopen.flag").write_text(str(time.time()))
+    return {"ok": True, "action": "reopen"}
+
+
+@app.post("/api/mini/close")
+def mini_close():
+    _mini_flag_path("mini_reopen.flag").unlink(missing_ok=True)
+    return {"ok": True, "action": "close"}
+
+
+@app.post("/api/mini/quit-all")
+def mini_quit_all():
+    _mini_flag_path("mini_quitall.flag").write_text(str(time.time()))
+    return {"ok": True, "action": "quit-all"}
+
+
 # ---------------------------------------------------------------- PWA static
 @app.get("/")
 def index():

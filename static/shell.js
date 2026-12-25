@@ -361,6 +361,8 @@ function messageEl(t, m, idx) {
   if (m.role === "user") mk("Edit & resend", "Edit this message and resend (later messages in this tab are replaced)",
     () => editMessage(t, idx, div));
   if (m.role === "assistant" && !m.streaming) {
+    mk("🔊 Speak", "Speak this reply (Fish voice, browser fallback)",
+      () => speak(m.text));
     mk("Regenerate", "Regenerate this reply", () => regenerate(t, idx));
     mk("👍", "Good reply (saved locally — no feedback endpoint on backend yet)",
       (b) => setFeedback(t, idx, "up", b), m.feedback === "up");

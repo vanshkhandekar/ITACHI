@@ -206,3 +206,16 @@ Recommendation for the user: get **Groq + Gemini** free keys first (no card),
 add OpenRouter `:free` as fallback; assign per agent in Agents page
 (e.g. main = Gemini Flash, coding/research = Groq gpt-oss-120b,
 fast replies = gpt-oss-20b), fallback order Groq → Gemini → OpenRouter.
+
+## 0.4.4 repo research (ideas only, no code/assets copied)
+- techgptoffical/ITACHI (MIT, Windows C#): voice/text, Ctrl+Alt+V talk,
+  Ctrl+Alt+End stop, mini eye overlay, label-based UI control, Hinglish.
+  Ours already: companion UI control, Hinglish, mini popup (0.4.4).
+  Added idea: Ctrl+Alt+V / Ctrl+Alt+End hotkeys in app window.
+- OpenUltron (MIT/Apache): floating orb, offline wake word, speaker lock.
+  Ours: browser wake phrase; offline wake/speaker-lock NOT added (heavy,
+  freeze) — future candidate.
+- GLaSSIST / linux-jarvis / softfall: tray + overlay + wake/hotkey,
+  follow-up without wake word, instant local commands. Ours: tray
+  companion + tool routing instant commands already; follow-up window
+  future candidate.
