@@ -586,6 +586,59 @@ def _chat_messages(body: ChatIn, agent: dict) -> list[dict]:
     return msgs
 
 
+def _tool_reply(routed: dict) -> str:
+    """Human reply text for a tool-routed chat message (0.4.6)."""
+    if routed.get("reply"):
+        return routed["reply"]
+    r = routed.get("result") or {}
+    if not isinstance(r, dict):
+        return str(r)[:1000]
+    if r.get("error"):
+        return str(r["error"])
+    if r.get("cpu_count") is not None and "ram_available_mb" in r:
+        return (f"System status: CPU {r['cpu_count']} cores, "
+                f"load {r.get('load_avg_1m')}, RAM available "
+                f"{r.get('ram_available_mb')} MB of "
+                f"{r.get('ram_total_mb')} MB, disk free "
+                f"{r.get('disk_free_gb')} GB of {r.get('disk_total_gb')} GB "
+                f"({r.get('platform', '')}).")
+    if r.get("entries") is not None:
+        names = ", ".join(e.get("name", "?") for e in r["entries"][:50])
+        return f"Files ({r.get('count', len(r['entries']))}): {names or '(empty)'}"
+    if r.get("tasks") is not None:
+        if not r["tasks"]:
+            return "No tasks."
+        return "\n".join(f"{t.get('title')} ({t.get('status')})"
+                          for t in r["tasks"][:20])
+    if r.get("title") and routed.get("action") == "memory_save":
+        return f"Yaad rakh liya: {r['title']}"
+    if r.get("matches") is not None:
+        return f"{r.get('count', len(r['matches']))} memory match(es) mile."
+    if r.get("snippet") or r.get("title"):
+        return (f"{r.get('title', '')}\n{r.get('snippet', '')}").strip()[:1000]
+    if r.get("note"):
+        return str(r["note"])
+    return json.dumps(r, default=str)[:1000]
+
+
+async def _try_tool_route(message: str) -> dict | None:
+    """Route tool intents exactly like /api/orchestrate (0.4.6).
+
+    Returns a chat-shaped response dict for tool commands, or None when
+    no tool intent matched (caller proceeds to the AI provider). Tool
+    commands work with no provider configured and do not consume the
+    daily AI cap — the setup guidance has always promised this, but
+    /api/chat never actually intercepted them.
+    """
+    routed = await agent_mod.orchestrate(message or "")
+    if routed.get("route") != "tool":
+        return None
+    return {"ok": True, "reply": _tool_reply(routed), "route": "tool",
+            "agent": routed.get("agent"), "action": routed.get("action"),
+            "result": routed.get("result"), "provider": "tool",
+            "model": routed.get("action"), "latency_ms": 0}
+
+
 SETUP_GUIDANCE = (
     "No AI provider is configured yet, so ITACHI cannot reply. "
     "Open Providers & Models, add Groq or Gemini (free keys available), "
@@ -600,6 +653,16 @@ async def chat(body: ChatIn):
         return {"ok": True, "reply": "Emergency stop ON — sab actions ruk "
                 "gaye. Dashboard se OFF karo jab ready ho.",
                 "emergency_stop": result}
+    try:
+        tool = await _try_tool_route(body.message)
+    except agent_mod.PermissionDenied as e:
+        return JSONResponse({"ok": False, "route": "tool",
+                             "error": str(e)}, status_code=403)
+    except ValueError as e:
+        return JSONResponse({"ok": False, "route": "tool",
+                             "error": str(e)}, status_code=400)
+    if tool is not None:
+        return tool
     agent = db.row("SELECT * FROM agents WHERE id=?", (body.agent_id,)) \
         or db.row("SELECT * FROM agents WHERE id='main'")
     cap = features045.check_daily_cap()  # 0.4.5: enforced daily AI cap
@@ -642,6 +705,24 @@ async def chat(body: ChatIn):
 
 @app.post("/api/chat/stream")
 async def chat_stream(body: ChatIn):
+    try:
+        tool = await _try_tool_route(body.message)
+    except agent_mod.PermissionDenied as e:
+        return JSONResponse({"ok": False, "route": "tool",
+                             "error": str(e)}, status_code=403)
+    except ValueError as e:
+        return JSONResponse({"ok": False, "route": "tool",
+                             "error": str(e)}, status_code=400)
+    if tool is not None:
+        async def tool_gen():
+            yield ("data: " + json.dumps(
+                {"provider": "tool", "model": tool["action"],
+                 "route": "tool", "agent": tool["agent"]}) + "\n\n")
+            yield ("data: " + json.dumps({"chunk": tool["reply"]})
+                   + "\n\n")
+            yield "data: [DONE]\n\n"
+        return StreamingResponse(tool_gen(),
+                                 media_type="text/event-stream")
     cap = features045.check_daily_cap()
     if cap["capped"]:
         return JSONResponse(
@@ -1093,18 +1174,22 @@ def inspect_memory(mid: str):
 
 @app.post("/api/memory")
 def create_memory(body: MemoryIn):
-    return personal.save_memory(body.title, body.content, body.kind,
+    if not (body.title or "").strip():
+        raise HTTPException(400, "Memory title must not be empty")
+    return personal.save_memory(body.title.strip(), body.content, body.kind,
                                 body.tags, body.source, body.expires_at,
                                 body.pinned)
 
 
 @app.put("/api/memory/{mid}")
 def update_memory(mid: str, body: MemoryIn):
+    if not (body.title or "").strip():
+        raise HTTPException(400, "Memory title must not be empty")
     if not db.row("SELECT id FROM memory WHERE id=?", (mid,)):
         raise HTTPException(404, "Memory not found")
     db.execute("UPDATE memory SET title=?,content=?,kind=?,tags=?,updated_at=?,"
                "source=?,expires_at=?,pinned=? WHERE id=?",
-               (body.title, body.content, body.kind, body.tags, db.now(),
+               (body.title.strip(), body.content, body.kind, body.tags, db.now(),
                 body.source, body.expires_at, int(body.pinned), mid))
     return db.row("SELECT * FROM memory WHERE id=?", (mid,))
 
@@ -2039,7 +2124,7 @@ def pentest_authorizations():
     return {"authorizations": pentest.list_authorizations()}
 
 
-@app.delete("/api/pentest/authorizations/{domain}")
+@app.delete("/api/pentest/authorizations/{domain:path}")
 def pentest_revoke(domain: str):
     return pentest.revoke_authorization(domain)
 
@@ -2215,6 +2300,12 @@ def put_ui_settings(body: dict):
         return features045.put_ui_settings(body)
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+@app.post("/api/settings/ui/reset")
+def reset_ui_settings():
+    """Reset all UI settings to defaults; returns the full settings."""
+    return features045.reset_ui_settings()
 
 
 @app.get("/api/usage/daily")

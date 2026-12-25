@@ -314,3 +314,28 @@ code/assets) + our audit (`AUDIT_OURS_045.md`) → gap matrix
   gradient cache, draw only visible canvas, mini stops rAF when animation
   off, adaptive FPS (idle 30 / active 60), backdrop-filter rationed via
   panel-blur/Lite mode. Mic/speaker test, clipboard paste/copy actions.
+
+## 0.4.6 Hardcore self-test bugfix (2026-12-25)
+Approved black/crimson Sharingan UI/eye unchanged. Fixes:
+- **Pentest authorization = exact origin** `scheme://host:port`: a
+  confirmed `https://host:443` no longer authorizes `http://host:80` or
+  `https://host:8443`; different port/scheme needs fresh ownership
+  confirmation, legacy host-only rows authorize nothing, and active
+  scans no longer widen scope to common ports on the host. Cyber scope
+  gate also refuses scheme downgrade/redirect across origins.
+- **`/api/chat` + `/api/chat/stream` intercept tool commands** exactly
+  like `/api/orchestrate` (`system status`, `remember: …`, URL fetch,
+  `list files`, tasks): they work with no AI provider configured and do
+  not consume the daily AI cap, as the setup guidance always promised.
+- **TTS preview / mic errors are never silent**: preview has a 60s
+  abort, empty-audio and `play()`-rejection handling with error toast +
+  label reset (no stuck "Synthesising…"); mic start/error/end always
+  reset "Listening…", fatal mic errors toast and stop wake mode instead
+  of restart-looping.
+- **Malformed `NO_PROXY` no longer breaks providers/Fish**: bracketed
+  IPv6 entries (`[::1]`) are sanitized for httpx (`app/http_client.py`,
+  used by provider/Fish/voice/tools/Supabase clients); garbage proxy
+  env falls back to a direct connection instead of crashing.
+- **`POST /api/settings/ui/reset`** resets all UI settings to defaults
+  (Settings → Reset uses it).
+- Empty/whitespace memory title is rejected `400` (create + update).

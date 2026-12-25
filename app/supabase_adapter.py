@@ -5,7 +5,7 @@ the `venom_memory` table (see supabase/schema.sql). Nothing connects anywhere
 unless the user configures it."""
 import httpx
 
-from . import config, db
+from . import config, db, http_client
 
 
 def configured() -> bool:
@@ -27,7 +27,7 @@ async def sync_memory() -> dict:
                "Authorization": f"Bearer {config.SUPABASE_KEY}",
                "Content-Type": "application/json",
                "Prefer": "resolution=merge-duplicates"}
-    async with httpx.AsyncClient(timeout=30) as client:
+    async with http_client.async_client(timeout=30) as client:
         r = await client.post(
             f"{config.SUPABASE_URL.rstrip('/')}/rest/v1/venom_memory",
             headers=headers, json=rows)

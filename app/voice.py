@@ -14,7 +14,7 @@ import io
 
 import httpx
 
-from . import crypto, db, presets, voice_cloud
+from . import crypto, db, http_client, presets, voice_cloud
 from .providers import provider_keys
 
 
@@ -81,7 +81,7 @@ async def _transcribe_deepgram(audio_bytes: bytes, filename: str,
     base = (profile.get("endpoint") or "https://api.deepgram.com").rstrip("/")
     ctype = "audio/webm" if filename.endswith(".webm") else "application/octet-stream"
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(120),
+        async with http_client.async_client(timeout=httpx.Timeout(120),
                                      transport=TRANSPORT or voice_cloud.TRANSPORT) as client:
             r = await client.post(
                 f"{base}/v1/listen",
@@ -132,7 +132,7 @@ async def transcribe(audio_bytes: bytes, filename: str,
             "whisper-1")
         for key in keys:  # key rotation
             try:
-                async with httpx.AsyncClient(timeout=httpx.Timeout(120), transport=TRANSPORT) as client:
+                async with http_client.async_client(timeout=httpx.Timeout(120), transport=TRANSPORT) as client:
                     r = await client.post(
                         f"{prov['base_url'].rstrip('/')}/audio/transcriptions",
                         headers={"Authorization": f"Bearer {key}"},

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import httpx
 
-from . import config, resources
+from . import config, http_client, resources
 
 # Device/companion action -> permission category. The companion re-checks
 # this allowlist locally; anything not listed is refused on both sides.
@@ -335,7 +335,7 @@ async def fetch_url(url: str, max_chars: int = 8000) -> dict:
     blocked = _ssrf_blocked(url)
     if blocked:
         return {"error": blocked}
-    async with httpx.AsyncClient(timeout=20, follow_redirects=True,
+    async with http_client.async_client(timeout=20, follow_redirects=True,
                                  headers={"User-Agent": "ITACHI/1.1"}) as client:
         r = await client.get(url)
     text = r.text

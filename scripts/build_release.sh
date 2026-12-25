@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ITACHI release builder: tar.gz + .deb + AppImage + Windows Setup.exe
-# Usage: scripts/build_release.sh [VERSION]   (default 0.4.5)
+# Usage: scripts/build_release.sh [VERSION]   (default 0.4.6)
 set -u
-V="${1:-0.4.5}"
+V="${1:-0.4.6}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STAGE="/tmp/itachi-stage/ITACHI-$V-Linux-App"
 REL="$ROOT/release"

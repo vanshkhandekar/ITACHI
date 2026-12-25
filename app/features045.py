@@ -123,6 +123,14 @@ def get_ui_settings() -> dict:
     return merged
 
 
+def reset_ui_settings() -> dict:
+    """Reset every UI setting to UI_DEFAULTS (0.4.6 endpoint backing)."""
+    merged = dict(UI_DEFAULTS)
+    db.set_setting("ui_settings", json.dumps(merged))
+    append_audit("ui_settings_reset", "all UI settings reset to defaults")
+    return merged
+
+
 def put_ui_settings(patch: dict) -> dict:
     clean = _validate_ui(patch)
     merged = {**get_ui_settings(), **clean}

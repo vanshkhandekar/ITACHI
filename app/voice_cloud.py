@@ -19,7 +19,7 @@ from xml.sax.saxutils import escape as xml_escape
 
 import httpx
 
-from . import crypto
+from . import crypto, http_client
 
 # Test hook: tests set this to httpx.MockTransport to verify request
 # construction + error mapping. Production leaves it None (real network).
@@ -63,7 +63,7 @@ def _key(profile: dict, engine: str) -> str:
 
 
 def _client(timeout: float = 60) -> httpx.AsyncClient:
-    return httpx.AsyncClient(timeout=httpx.Timeout(timeout), transport=TRANSPORT)
+    return http_client.async_client(timeout=httpx.Timeout(timeout), transport=TRANSPORT)
 
 
 def _map_error(engine: str, r: httpx.Response) -> VoiceError:

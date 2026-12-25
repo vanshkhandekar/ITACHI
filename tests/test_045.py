@@ -30,12 +30,12 @@ def setup_db():
     client.put("/api/settings/ui", json=dict(features045.UI_DEFAULTS))
 
 
-def test_version_045_everywhere():
-    assert __version__ == "0.4.5"
-    assert client.get("/api/health").json()["version"] == "0.4.5"
-    assert client.get("/api/settings").json()["version"] == "0.4.5"
+def test_version_046_everywhere():
+    assert __version__ == "0.4.6"
+    assert client.get("/api/health").json()["version"] == "0.4.6"
+    assert client.get("/api/settings").json()["version"] == "0.4.6"
     index = client.get("/").text
-    assert ">0.4.5</span>" in index
+    assert ">0.4.6</span>" in index
 
 
 def test_ui_settings_defaults_and_roundtrip():

@@ -175,7 +175,7 @@ async function resetUiSettings() {
   uiSettings = {...UI_DEFAULTS}; applyUiSettings();
   try {
     uiSettings = {...UI_DEFAULTS,
-      ...(await put("/api/settings/ui", UI_DEFAULTS))};
+      ...(await post("/api/settings/ui/reset"))};
     applyUiSettings(); toast("Default settings wapas aa gayi");
   } catch (e) { toast("Reset failed: " + e.message); }
 }
@@ -539,7 +539,8 @@ async function speak(text) {
     a.src = ttsObjectUrl;
     attachTtsAnalyser(a);  // real Fish amplitude drives speaking waves
     a.onended = () => { if (seq === speakSeq) onSpeechEnd(); };
-    a.onerror = () => { if (seq === speakSeq) { playCue("error"); setOrb("idle"); } };
+    a.onerror = () => { if (seq === speakSeq) { playCue("error"); setOrb("idle");
+      toast("Voice playback failed — browser voice try karo / Preview check karo"); } };
     setOrb("speaking", "Speaking… (Fish voice, tap Interrupt to barge in)");
     await a.play();
   } catch (e) {
@@ -561,7 +562,9 @@ function speakBrowser(text) {
   u.onstart = () => setOrb("speaking", "Speaking… (tap Interrupt to barge in)");
   u.onboundary = () => { orbState.wordPulse = 1; };
   u.onend = () => onSpeechEnd();
-  u.onerror = () => setOrb("idle");
+  u.onerror = (e) => { setOrb("idle");
+    if (e.error && e.error !== "canceled" && e.error !== "interrupted")
+      toast("Browser voice failed: " + e.error); };
   speechSynthesis.speak(u);
 }
 function stopSpeaking() {
@@ -584,7 +587,9 @@ function startFollowupListen(secs) {
   if (!rec) return;
   recognition = rec; playCue("listen");
   setOrb("listening", `Follow-up — ${secs}s me boliye…`);
-  try { rec.start(); listening = true; } catch (e) { setOrb("idle"); return; }
+  try { rec.start(); listening = true; }
+  catch (e) { listening = false; setOrb("idle");
+    toast("Mic start failed: " + e.message); return; }
   setTimeout(() => {
     if (recognition === rec && listening) {
       try { rec.stop(); } catch (e) {}
@@ -592,7 +597,11 @@ function startFollowupListen(secs) {
     }
   }, secs * 1000);
 }
-function makeRecognition(continuous, onText) {
+function setWakeButtons() {
+  for (const id of ["wakeBtn", "wakeBtn2", "wakeBtnHud"])
+    if ($(id)) $(id).textContent = "Hey Itachi: " + (wakeOn ? "ON" : "OFF");
+}
+function makeRecognition(continuous, onText, onEnd) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { toast("Speech recognition not supported in this browser — type instead"); return null; }
   const rec = new SR();
@@ -602,12 +611,54 @@ function makeRecognition(continuous, onText) {
       .map((r) => r[0].transcript).join(" ").trim();
     if (text) onText(text);
   };
-  rec.onerror = (e) => { $("voiceStatus").textContent = "Mic: " + e.error; setOrb("idle"); };
-  rec.onend = () => { listening = false; if (wakeOn) { try { rec.start(); listening = true; } catch (e) {} } };
+  // 0.4.6: a recognition error must never leave the label stuck on
+  // "Listening…" — reset state, surface a toast (no-speech/aborted are
+  // routine, label-only), and stop wake mode on fatal mic errors
+  // instead of restart-looping into the same denial.
+  rec.onerror = (e) => {
+    listening = false;
+    const err = e.error || "unknown";
+    if ($("voiceStatus")) $("voiceStatus").textContent = "Mic: " + err;
+    if (["not-allowed", "service-not-allowed", "audio-capture"].includes(err)) {
+      rec._fatal = true;
+      if (wakeOn) { wakeOn = false; setWakeButtons(); }
+    }
+    if (err !== "aborted" && err !== "no-speech")
+      toast("Mic error: " + err + " — mic permission / browser check karo, ya type karo");
+    if (document.body.dataset.orb === "listening") setOrb("idle");
+  };
+  rec.onend = () => {
+    listening = false;
+    if (wakeOn && continuous && !rec._fatal) {
+      try { rec.start(); listening = true; return; } catch (e) {}
+    }
+    if (document.body.dataset.orb === "listening") setOrb("idle");
+    if (onEnd) onEnd();
+  };
   return rec;
 }
+function startRecognition(rec, label) {
+  // rec.start() throws synchronously (InvalidStateError) when already
+  // started — previously that left "Listening…" stuck with no error.
+  if (!rec) return false;
+  recognition = rec;
+  try { rec.start(); }
+  catch (e) {
+    listening = false; setOrb("idle");
+    if ($("voiceStatus")) $("voiceStatus").textContent = "Mic: " + e.message;
+    toast("Mic start failed: " + e.message);
+    return false;
+  }
+  listening = true;
+  if (label) setOrb("listening", label);
+  return true;
+}
 function toggleMic() {
-  if (listening && recognition) { recognition.stop(); setOrb("idle"); return; }
+  if (listening && recognition) {
+    listening = false;
+    try { recognition.stop(); } catch (e) {}
+    setOrb("idle"); return;
+  }
   stopSpeaking();  // barge-in: speaking stops when user starts talking
   recognition = makeRecognition(false, (text) => {
     $("voiceTranscript").textContent = "You said: " + text;
@@ -616,15 +667,16 @@ function toggleMic() {
   if (!recognition) return;
   startMicAnalyser();  // real mic amplitude for waves (synthetic if denied)
   playCue("listen");
-  setOrb("listening", "Listening… speak now");
-  recognition.start(); listening = true;
+  startRecognition(recognition, "Listening… speak now");
 }
 function toggleWake() {
   wakeOn = !wakeOn;
-  $("wakeBtn").textContent = "Hey Itachi: " + (wakeOn ? "ON" : "OFF");
-  if ($("wakeBtn2")) $("wakeBtn2").textContent = "Hey Itachi: " + (wakeOn ? "ON" : "OFF");
-  if ($("wakeBtnHud")) $("wakeBtnHud").textContent = "Hey Itachi: " + (wakeOn ? "ON" : "OFF");
-  if (!wakeOn) { if (recognition) recognition.stop(); setOrb("idle"); return; }
+  setWakeButtons();
+  if (!wakeOn) {
+    listening = false;
+    if (recognition) { try { recognition.stop(); } catch (e) {} }
+    setOrb("idle"); return;
+  }
   recognition = makeRecognition(true, (text) => {
     $("voiceTranscript").textContent = "Heard: " + text;
     const m = text.toLowerCase().match(/hey (?:itachi|venom)[,. ]*(.*)/);
@@ -635,10 +687,11 @@ function toggleWake() {
       else { setOrb("listening", "Yes? Boliye…"); speak("Yes, boliye."); }
     }
   });
-  if (!recognition) { wakeOn = false; return; }
+  if (!recognition) { wakeOn = false; setWakeButtons(); return; }
   startMicAnalyser();
-  setOrb("listening", "Wake word on — say “Hey Itachi …”");
-  recognition.start(); listening = true;
+  if (!startRecognition(recognition, "Wake word on — say “Hey Itachi …”")) {
+    wakeOn = false; setWakeButtons();
+  }
 }
 async function micTest() {
   try {
@@ -653,7 +706,9 @@ async function micTest() {
       if (++ticks > 50) { clearInterval(iv); stopMicAnalyser();
         $("micLevel").textContent = "mic test done"; setOrb("idle"); }
     }, 100);
-  } catch (e) { $("micLevel").textContent = "mic blocked: " + e.message; }
+  } catch (e) { setOrb("idle");
+    $("micLevel").textContent = "mic blocked: " + e.message;
+    toast("Mic blocked: " + e.message); }
 }
 async function loadVoicePage() {
   voicesCache = await api("/api/voice/profiles");
@@ -666,10 +721,15 @@ async function loadVoicePage() {
 }
 function previewBrowser() { speakBrowser(val("previewText") || "Hello, I am ITACHI."); }
 async function previewServer(profileId) {
+  // 0.4.6: every failure path toasts AND resets the label — a hung
+  // fetch (60s abort), empty audio, or a rejected play() previously
+  // left "Synthesising…"/"Speaking" stuck with no error shown.
   setOrb("thinking", "Synthesising…");
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 60000);
   try {
     const url = profileId ? `/api/voice/profiles/${profileId}/preview` : "/api/voice/tts";
-    const r = await fetch(url, {method: "POST",
+    const r = await fetch(url, {method: "POST", signal: ctrl.signal,
       headers: {"Content-Type": "application/json",
                 ...(authToken ? {Authorization: "Bearer " + authToken} : {})},
       body: JSON.stringify({text: val("previewText") || "Hello, I am ITACHI.",
@@ -678,17 +738,26 @@ async function previewServer(profileId) {
     if (!r.ok) { const d = await r.json().catch(() => ({}));
       throw new Error(d.error || d.detail || ("HTTP " + r.status)); }
     const engine = r.headers.get("x-itachi-tts-engine") || "server";
-    const blobUrl = URL.createObjectURL(await r.blob());
+    const blob = await r.blob();
+    if (!blob.size) throw new Error("TTS returned empty audio");
+    const blobUrl = URL.createObjectURL(blob);
     for (const id of ["ttsAudio", "studioAudio"]) {
       const a = $(id); if (a) { a.src = blobUrl; }
     }
     const target = document.querySelector("section.page.active audio") || $("studioAudio");
+    if (!target) throw new Error("audio player missing");
     attachTtsAnalyser(target);  // real TTS amplitude drives speaking waves
-    setOrb("speaking", "Speaking via " + engine);
-    target.play();
     target.onended = () => setOrb("idle");
+    target.onerror = () => { setOrb("idle");
+      toast("TTS preview playback failed — dobara try karo"); };
+    setOrb("speaking", "Speaking via " + engine);
+    await target.play();  // rejection (autoplay/codec) -> catch below
     toast("TTS engine: " + engine);
-  } catch (e) { setOrb("idle"); toast("Server TTS: " + e.message); }
+  } catch (e) {
+    setOrb("idle");
+    toast("TTS preview failed: " + (e.name === "AbortError"
+      ? "server ne 60s me jawab nahi diya (timeout)" : e.message));
+  } finally { clearTimeout(timer); }
 }
 const previewProfile = (id) => previewServer(id);
 
@@ -2059,13 +2128,11 @@ function focusMic() {
   const rec = makeRecognition(false, async (text) => {
     $("focusInput").value = text;
     await focusSend();
-  });
+  }, () => setPills(true, false, false));
   if (!rec) { toast("Speech recognition not supported in this browser — type instead"); return; }
   startMicAnalyser();
-  setOrb("listening", "Listening…");
   setPills(true, false, true);
-  rec.onend = () => { setOrb("idle"); };
-  rec.start();
+  if (!startRecognition(rec, "Listening…")) setPills(true, false, false);
 }
 
 // ----- ITACHI Vision -----

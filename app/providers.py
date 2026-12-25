@@ -10,7 +10,7 @@ import time
 
 import httpx
 
-from . import crypto, db
+from . import crypto, db, http_client
 
 # Test hook: mocked transport for construction/error-mapping tests only
 # (labelled mocked in TEST_REPORT.md). Production: None = real network.
@@ -31,7 +31,7 @@ def backoff_delay(attempt: int, retry_after: float | None = None) -> float:
 
 
 def _client(timeout_s: float) -> httpx.AsyncClient:
-    return httpx.AsyncClient(timeout=httpx.Timeout(timeout_s), transport=TRANSPORT)
+    return http_client.async_client(timeout=httpx.Timeout(timeout_s), transport=TRANSPORT)
 
 
 def _redact(text: str, key: str = "") -> str:

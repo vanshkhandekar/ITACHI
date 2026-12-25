@@ -441,6 +441,14 @@ def assert_in_scope(target: dict, url: str) -> None:
         raise ScopeError(
             f"Refused out-of-scope host {u.hostname} — allowlist is "
             f"{target['allowed_hosts']}. No network call was made.")
+    # Origin scope (0.4.6): scheme must match the target's base scheme —
+    # an https target must not be downgraded/redirected to http on the
+    # same host:port, and vice versa.
+    base_scheme = urlparse(target.get("base_url") or "").scheme
+    if base_scheme in ("http", "https") and u.scheme != base_scheme:
+        raise ScopeError(
+            f"Refused out-of-scope scheme {u.scheme} — target origin "
+            f"scheme is {base_scheme}. No network call was made.")
     if target["allowed_ports"] and port not in target["allowed_ports"]:
         raise ScopeError(
             f"Refused out-of-scope port {port} — allowlist is "

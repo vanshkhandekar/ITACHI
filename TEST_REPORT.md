@@ -421,3 +421,22 @@ Labels: AUTOMATED / VM Chromium / MOCKED / NOT TESTED — never merged.
 - NOT TESTED: physical laptop install double-click/eye/voice/mini
   always-on-top, Windows Setup.exe install, Android PWA/mic, KDE global
   hotkey binding, launcher popup geometry on real display.
+
+## 0.4.6 Hardcore self-test bugfix (2026-12-25)
+Labels: AUTOMATED / NOT TESTED — never merged.
+- AUTOMATED: full pytest **203 passed** (139s), incl. new
+  tests/test_046.py (11 tests): pentest origin scoping E2E on two local
+  servers (same host, different port + different scheme both require
+  fresh confirmation; legacy host-only row authorizes nothing; active
+  scope does not widen to common ports; revoke-by-origin API),
+  origin canonicalization + cyber scheme-scope refusal, /api/chat tool
+  command with no provider (`system status`, `remember:`), tool bypass
+  of daily AI cap while AI chat still 429s, /api/chat/stream tool SSE,
+  TTS-preview/mic error-wiring static checks (AbortController, awaited
+  play(), toast + label reset, startRecognition, fatal wake stop),
+  malformed NO_PROXY `[::1]` provider/Fish client construction +
+  garbage-proxy direct fallback, settings UI reset endpoint + UI use,
+  empty memory title 400 create/update, version 0.4.6.
+- NOT TESTED: physical Arch/KDE laptop (real mic permission denial,
+  Fish preview failure, double-click install of 0.4.6 packages),
+  Windows Setup.exe install, Android. Automated != physical.
