@@ -103,9 +103,9 @@ def sha(name):
 manifest = {
     "version": v,
     "notes": f"ITACHI {v}",
-    "package_url": f"https://github.com/CyberFranky/itachi/releases/download/v{v}/ITACHI-{v}-Linux-App.tar.gz",
+    "package_url": f"https://github.com/vanshkhandekar/ITACHI/releases/download/v{v}/ITACHI-{v}-Linux-App.tar.gz",
     "sha256": sha(f"ITACHI-{v}-Linux-App.tar.gz"),
-    "appimage_url": f"https://github.com/CyberFranky/itachi/releases/download/v{v}/ITACHI-{v}-x86_64.AppImage",
+    "appimage_url": f"https://github.com/vanshkhandekar/ITACHI/releases/download/v{v}/ITACHI-{v}-x86_64.AppImage",
     "appimage_sha256": sha(f"ITACHI-{v}-x86_64.AppImage"),
 }
 (rel / "update.json").write_text(json.dumps(manifest, indent=2))
