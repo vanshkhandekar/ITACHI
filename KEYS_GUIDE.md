@@ -104,9 +104,10 @@ Alag-alag awaazein Fish ke andar hi profiles se hongi, ek hi key se.
 5. Profile save karo, phir **Test connection** dabao — ye credit/status
    dikhayega.
 6. **Awaaz (voice) chunna:** profile ke **Voices** button se available
-   voices ki list aayegi. Live test me Hindi voice **"Narration"**
-   (`reference_id` `0de8162a9e384545a0106046b57488a7`) free
-   `s3-pro-free` par chal gayi thi — shuruaat ke liye wahi dal sakte ho.
+   voices ki list aayegi. **Default voice: "neel"**
+   (`reference_id` `6209a5682085409fa935f901f0bce950`) — user ne
+   2026-12-25 ko samples sun ke chuna, Voice Studio me pehle se bhara
+   milega. Badalna ho to Voices list se dusri voice chun lo.
    Dhyaan do: **Test connection** ka credit/balance check 403 de sakta
    hai agar key me `billing:read` scope na ho — iska matlab key galat
    nahi hai, balance bas dikh nahi raha; Preview chale to sab theek hai.

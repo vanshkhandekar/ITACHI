@@ -37,7 +37,7 @@ UI_DEFAULTS = {
     "popup_size": "medium",     # small|medium|large (launcher + page scale)
     "popup_position": "bottom-right",  # bottom-right|bottom-left|top-right|top-left|center
     "density": "comfortable",   # comfortable|compact
-    "bg_style": "moon",         # moon|grid|plain
+    "bg_style": "moon",         # moon|grid|plain|crimson-eye|rinnegan-eye|custom
     "bg_intensity": "normal",   # dim|normal|strong
     "accent_color": "#e01e37",  # hex
     "glow_intensity": 1.0,      # 0 .. 1.5
@@ -60,7 +60,7 @@ _ENUMS = {
     "popup_position": {"bottom-right", "bottom-left", "top-right",
                        "top-left", "center"},
     "density": {"comfortable", "compact"},
-    "bg_style": {"moon", "grid", "plain"},
+    "bg_style": {"moon", "grid", "plain", "crimson-eye", "rinnegan-eye", "custom"},
     "bg_intensity": {"dim", "normal", "strong"},
     "eye_style": {"sharingan", "rinnegan"},
 }

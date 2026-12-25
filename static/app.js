@@ -107,6 +107,16 @@ function applyUiSettings() {
     (uiSettings.lite_mode ? 0 : uiSettings.panel_blur) + "px");
   root.setProperty("--sidebar-w", uiSettings.sidebar_width + "px");
   document.body.dataset.bgstyle = uiSettings.bg_style;
+  // Custom wallpaper: stored locally (resized), applied as body background.
+  try {
+    const wp = uiSettings.bg_style === "custom"
+      ? localStorage.getItem("itachi_wallpaper") : "";
+    document.body.style.backgroundImage = wp
+      ? `linear-gradient(rgba(4,2,6,.72),rgba(4,2,6,.86)),url(${wp})` : "";
+    document.body.style.backgroundSize = wp ? "cover" : "";
+    document.body.style.backgroundPosition = wp ? "center" : "";
+    document.body.style.backgroundAttachment = wp ? "fixed" : "";
+  } catch (e) {}
   document.body.classList.toggle("density-compact",
     uiSettings.density === "compact");
   document.body.classList.toggle("lite", !!uiSettings.lite_mode);
@@ -132,7 +142,7 @@ async function loadUiSettings() {
   try {
     const u = await api("/api/usage/daily");
     if ($("uiDailyUsage")) $("uiDailyUsage").textContent =
-      `Aaj AI requests: ${u.used_today}` +
+      `AI requests today: ${u.used_today}` +
       (u.daily_ai_cap ? ` / ${u.daily_ai_cap} cap` : " (cap unlimited)");
   } catch (e) {}
   return uiSettings;
@@ -144,6 +154,31 @@ async function saveUiSetting(key, value) {
       ...(await put("/api/settings/ui", {[key]: value}))};
     applyUiSettings();
   } catch (e) { toast("Setting save failed: " + e.message); }
+}
+function uploadWallpaper(input) {
+  const f = input.files && input.files[0]; if (!f) return;
+  if (!f.type.startsWith("image/")) { toast("Please choose an image file"); return; }
+  const img = new Image();
+  img.onload = () => {
+    const scale = Math.min(1, 1600 / img.width);
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(img.width * scale);
+    cv.height = Math.round(img.height * scale);
+    cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+    try {
+      localStorage.setItem("itachi_wallpaper", cv.toDataURL("image/jpeg", .82));
+      saveUiSetting("bg_style", "custom");
+      toast("Wallpaper applied");
+    } catch (e) { toast("Wallpaper too large to save in this browser"); }
+    URL.revokeObjectURL(img.src);
+  };
+  img.onerror = () => toast("Could not read that image");
+  img.src = URL.createObjectURL(f);
+}
+function removeWallpaper() {
+  try { localStorage.removeItem("itachi_wallpaper"); } catch (e) {}
+  saveUiSetting("bg_style", "moon");
+  toast("Custom wallpaper removed");
 }
 function previewUiSetting(key, value) {
   // Live preview while slider moves; persist happens on change.
@@ -158,8 +193,8 @@ const UI_PRESETS = {
     glow_intensity: 1.2, panel_opacity: .92, panel_blur: 4},
   cyan: {theme: "cyan", accent_color: "#22d3ee", bg_style: "grid",
     glow_intensity: 1.1, panel_opacity: .88, panel_blur: 4},
-  rinnegan: {eye_style: "rinnegan", accent_color: "#8b5cf6",
-    glow_intensity: 1.15, bg_style: "moon"},
+  rinnegan: {eye_style: "rinnegan", accent_color: "#a855f7",
+    glow_intensity: 1.35, bg_style: "moon"},
   minimal: {theme: "dim", accent_color: "#e01e37", bg_style: "plain",
     motion_level: "less", anim_speed: .6, glow_intensity: .3,
     panel_blur: 0, density: "compact", sound_cues: false},
@@ -169,16 +204,16 @@ async function applyUiPreset(name) {
   uiSettings = {...uiSettings, ...preset}; applyUiSettings();
   try {
     uiSettings = {...uiSettings, ...(await put("/api/settings/ui", preset))};
-    applyUiSettings(); toast("Preset lag gaya: " + name);
+    applyUiSettings(); toast("Preset applied: " + name);
   } catch (e) { toast("Preset save failed: " + e.message); }
 }
 async function resetUiSettings() {
-  if (!confirm("Saari UI settings Default ITACHI par reset kar dein?")) return;
+  if (!confirm("Reset all UI settings to Default ITACHI?")) return;
   uiSettings = {...UI_DEFAULTS}; applyUiSettings();
   try {
     uiSettings = {...UI_DEFAULTS,
       ...(await post("/api/settings/ui/reset"))};
-    applyUiSettings(); toast("Default settings wapas aa gayi");
+    applyUiSettings(); toast("Default settings restored");
   } catch (e) { toast("Reset failed: " + e.message); }
 }
 async function micLevelTest() {
@@ -191,9 +226,9 @@ async function micLevelTest() {
       analyser.getByteTimeDomainData(data);
       const level = Math.max(...data.map((x) => Math.abs(x - 128)));
       if (out) out.textContent = "Mic level " +
-        "█".repeat(Math.min(24, level >> 2)) + " " + level + " — boliye…";
+        "█".repeat(Math.min(24, level >> 2)) + " " + level + " — please speak…";
       if (++ticks > 50) { clearInterval(iv); stopMicAnalyser();
-        if (out) out.textContent = "Mic test done — level upar dikha to mic OK."; }
+        if (out) out.textContent = "Mic test done — if the level showed above, the mic is OK."; }
     }, 100);
   } catch (e) { if (out) out.textContent = "Mic blocked: " + e.message; }
 }
@@ -204,16 +239,16 @@ function speakerTest() {
 async function pasteToChat() {
   try {
     const text = await navigator.clipboard.readText();
-    if (!text) { toast("Clipboard khaali hai"); return; }
+    if (!text) { toast("Clipboard is empty"); return; }
     showPage("chat"); $("chatInput").value = text; $("chatInput").focus();
-  } catch (e) { toast("Clipboard read blocked — Ctrl+V se paste karo"); }
+  } catch (e) { toast("Clipboard read blocked — paste with Ctrl+V"); }
 }
 async function copyLastReply() {
   const msgs = document.querySelectorAll("#chatLog .msg.venom");
   const last = msgs[msgs.length - 1];
-  if (!last) { toast("Abhi koi reply nahi hai"); return; }
+  if (!last) { toast("There is no reply yet"); return; }
   try { await navigator.clipboard.writeText(last.textContent.trim());
-    toast("Last reply copy ho gaya"); }
+    toast("Last reply copied"); }
   catch (e) { toast("Copy blocked: " + e.message); }
 }
 async function loadBriefing() {
@@ -223,16 +258,16 @@ async function loadBriefing() {
       api("/api/status"), api("/api/planner/today").catch(() => null)]);
     const now = new Date();
     const greet = uiSettings.user_name
-      ? `Namaste ${uiSettings.user_name}${uiSettings.address_term
+      ? `Hello ${uiSettings.user_name}${uiSettings.address_term
           ? " (" + uiSettings.address_term + ")" : ""}. ` : "";
     $("briefingOut").innerHTML =
       `${esc(greet)}${now.toLocaleDateString([], {weekday: "long",
         day: "numeric", month: "long"})} · ` +
       `${st.pending_tasks} pending tasks · ${st.memory_count} memories · ` +
       `${st.providers_enabled}/${st.providers_configured} AI providers on` +
-      (plan ? ` · aaj due ${plan.counts.due_today}, overdue ` +
+      (plan ? ` · due today ${plan.counts.due_today}, overdue ` +
               `${plan.counts.overdue}` : "") +
-      (inQuietHours() ? " · Quiet hours ON (sound cues band)" : "");
+      (inQuietHours() ? " · Quiet hours ON (sound cues off)" : "");
   } catch (e) { $("briefingOut").textContent = e.message; }
 }
 // Original WebAudio synth cues (no audio assets): listen/done/error.
@@ -270,14 +305,14 @@ function previewEyeState(state) {
 async function backupNow() {
   try { const r = await post("/api/backup/now");
     $("controlsOut").textContent =
-      `Backup ho gaya: ${r.file} (${Math.round(r.size_bytes/1024)} KB, ` +
+      `Backup complete: ${r.file} (${Math.round(r.size_bytes/1024)} KB, ` +
       `${r.kept} backups rakhe, purane ${r.removed.length} hataye)`;
   } catch (e) { $("controlsOut").textContent = "Backup fail: " + e.message; }
 }
 async function verifyHistory() {
   try { const r = await api("/api/history/verify");
     $("controlsOut").textContent = r.ok
-      ? `History chain OK — ${r.entries} entries, koi tampering nahi.`
+      ? `History chain OK — ${r.entries} entries, no tampering.`
       : `History chain BROKEN at entry ${r.broken_at_id}: ${r.reason}`;
   } catch (e) { $("controlsOut").textContent = e.message; }
 }
@@ -291,7 +326,7 @@ async function importChatFile(input) {
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.detail || ("HTTP " + r.status));
     $("controlsOut").textContent =
-      `Import ho gaya: ${d.imported} memory entries` +
+      `Import complete: ${d.imported} memory entries` +
       (d.flagged ? `, ${d.flagged} injection-flagged (data only)` : "") + ".";
   } catch (e) { $("controlsOut").textContent = "Import fail: " + e.message; }
   input.value = "";
@@ -525,7 +560,7 @@ async function speak(text) {
     if (seq !== speakSeq) return;  // interrupted / newer reply took over
     const def = voicesCache.find((v) => v.is_default);
     if (!def) { speakBrowser(text); return; }
-    setOrb("thinking", "Fish voice bana raha hai…");
+    setOrb("thinking", "Fish voice is generating…");
     const r = await fetch("/api/voice/tts", {method: "POST",
       headers: {"Content-Type": "application/json",
                 ...(authToken ? {Authorization: "Bearer " + authToken} : {})},
@@ -542,12 +577,12 @@ async function speak(text) {
     attachTtsAnalyser(a);  // real Fish amplitude drives speaking waves
     a.onended = () => { if (seq === speakSeq) onSpeechEnd(); };
     a.onerror = () => { if (seq === speakSeq) { playCue("error"); setOrb("idle");
-      toast("Voice playback failed — browser voice try karo / Preview check karo"); } };
+      toast("Voice playback failed — try the browser voice / check Preview"); } };
     setOrb("speaking", "Speaking… (Fish voice, tap Interrupt to barge in)");
     await a.play();
   } catch (e) {
     if (seq !== speakSeq) return;
-    toast("Fish voice failed: " + e.message + " — browser voice use kar raha hoon");
+    toast("Fish voice failed: " + e.message + " — using the browser voice");
     speakBrowser(text);
   }
 }
@@ -588,7 +623,7 @@ function startFollowupListen(secs) {
   });
   if (!rec) return;
   recognition = rec; playCue("listen");
-  setOrb("listening", `Follow-up — ${secs}s me boliye…`);
+  setOrb("listening", `Follow-up — speak within ${secs}s…`);
   try { rec.start(); listening = true; }
   catch (e) { listening = false; setOrb("idle");
     toast("Mic start failed: " + e.message); return; }
@@ -626,7 +661,7 @@ function makeRecognition(continuous, onText, onEnd) {
       if (wakeOn) { wakeOn = false; setWakeButtons(); }
     }
     if (err !== "aborted" && err !== "no-speech")
-      toast("Mic error: " + err + " — mic permission / browser check karo, ya type karo");
+      toast("Mic error: " + err + " — check mic permission / browser, or type instead");
     if (document.body.dataset.orb === "listening") setOrb("idle");
   };
   rec.onend = () => {
@@ -686,7 +721,7 @@ function toggleWake() {
       stopSpeaking();
       const cmd = (m[1] || "").trim();
       if (cmd) { showPage("chat"); $("chatInput").value = cmd; sendChat(); }
-      else { setOrb("listening", "Yes? Boliye…"); speak("Yes, boliye."); }
+      else { setOrb("listening", "Yes? Please speak…"); speak("Yes, boliye."); }
     }
   });
   if (!recognition) { wakeOn = false; setWakeButtons(); return; }
@@ -700,7 +735,7 @@ async function micTest() {
     const stream = await navigator.mediaDevices.getUserMedia({audio: true});
     const analyser = attachMicStream(stream);  // shared with orb waves
     const data = new Uint8Array(analyser.frequencyBinCount); let ticks = 0;
-    setOrb("listening", "Mic test — boliye");
+    setOrb("listening", "Mic test — please speak");
     const iv = setInterval(() => {
       analyser.getByteTimeDomainData(data);
       const level = Math.max(...data.map((x) => Math.abs(x - 128)));
@@ -751,14 +786,14 @@ async function previewServer(profileId) {
     attachTtsAnalyser(target);  // real TTS amplitude drives speaking waves
     target.onended = () => setOrb("idle");
     target.onerror = () => { setOrb("idle");
-      toast("TTS preview playback failed — dobara try karo"); };
+      toast("TTS preview playback failed — please try again"); };
     setOrb("speaking", "Speaking via " + engine);
     await target.play();  // rejection (autoplay/codec) -> catch below
     toast("TTS engine: " + engine);
   } catch (e) {
     setOrb("idle");
     toast("TTS preview failed: " + (e.name === "AbortError"
-      ? "server ne 60s me jawab nahi diya (timeout)" : e.message));
+      ? "server did not reply within 60s (timeout)" : e.message));
   } finally { clearTimeout(timer); }
 }
 const previewProfile = (id) => previewServer(id);
@@ -920,8 +955,8 @@ async function fetchModels(id) {
 
 // ---------- voice studio ----------
 async function addVoiceProfile() {
-  // Voice = ek hi API: Fish Audio. Profiles = alag Fish voices (reference_id)
-  // + speed/language, ek hi Fish key ke under.
+  // Voice = one API only: Fish Audio. Profiles = separate Fish voices
+  // (reference_id) + speed/language, under one Fish key.
   try {
     await post("/api/voice/profiles", {name: val("vpName") || "ITACHI Fish",
       provider: "fish_audio", voice_name: val("vpVoice"),
@@ -953,8 +988,8 @@ async function loadVoices() {
     </div>
     <pre id="voice-out-${v.id}" style="display:none"></pre></div>`).join("")
     : `<div class="empty"><b>No voice profiles yet.</b><br>
-       Upar Fish Audio profile banao: ek Fish key dalo, reference_id set karo, Default mark karo.
-       Tab tak browser voice fallback chalegi.</div>`;
+       Create a Fish Audio profile above: add a Fish key, set the reference_id, and mark it Default.
+       Until then, the browser voice fallback will be used.</div>`;
 }
 async function makeDefaultVoice(id) {
   const v = voicesCache.find((x) => x.id === id);
@@ -1470,21 +1505,63 @@ function drawSharingan(ctx, irisR, angle, alpha, scale) {
   ctx.restore();
 }
 function drawRinnegan(ctx, irisR, angle, alpha) {
-  // Original canvas Rinnegan: lavender iris (drawn by caller), dark
-  // concentric rings + six small tomoe on the middle ring rotating with
-  // eyeAngle so animation is clearly visible; rings pulse subtly.
+  // Original canvas Rinnegan (0.4.8, user reference 2026-12-25):
+  // vibrant glowing violet iris (drawn by caller), radial light streaks,
+  // pure-black concentric rings + six bold tomoe rotating with eyeAngle,
+  // glossy white-blue highlight. NOT pale/dull lavender.
   ctx.save(); ctx.globalAlpha = alpha;
-  ctx.strokeStyle = "#241a3d"; ctx.lineCap = "round";
-  for (const [r, w] of [[.84,.035],[.66,.04],[.48,.04],[.30,.035]]) {
-    ctx.lineWidth = Math.max(1.6, irisR * w);
+  // radial streaks radiating from pupil, slow counter-rotation
+  ctx.save(); ctx.rotate(-angle * .18); ctx.lineCap = "round";
+  for (let i = 0; i < 72; i++) {
+    const a = i / 72 * Math.PI * 2;
+    const wob = .5 + .5 * Math.sin(i * 12.9898) ** 2;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * irisR * .16, Math.sin(a) * irisR * .16);
+    ctx.lineTo(Math.cos(a) * irisR * .93, Math.sin(a) * irisR * .93);
+    ctx.lineWidth = Math.max(.7, irisR * .006);
+    ctx.strokeStyle = i % 3
+      ? `rgba(233,213,255,${.05 + .10 * wob})`
+      : `rgba(88,28,135,${.10 + .14 * wob})`;
+    ctx.stroke();
+  }
+  ctx.restore();
+  // inner violet core glow around pupil
+  const core = ctx.createRadialGradient(0, 0, irisR * .05, 0, 0, irisR * .52);
+  core.addColorStop(0, "rgba(216,180,254,.55)");
+  core.addColorStop(.6, "rgba(192,132,252,.28)");
+  core.addColorStop(1, "rgba(192,132,252,0)");
+  ctx.fillStyle = core;
+  ctx.beginPath(); ctx.arc(0, 0, irisR * .52, 0, 7); ctx.fill();
+  // black concentric rings
+  ctx.strokeStyle = "#0a0014"; ctx.lineCap = "round";
+  for (const [r, w] of [[.86,.028],[.66,.032],[.47,.032]]) {
+    ctx.lineWidth = Math.max(1.8, irisR * w);
     ctx.beginPath(); ctx.arc(0, 0, irisR * r, 0, 7); ctx.stroke();
   }
-  ctx.save(); ctx.rotate(angle); ctx.fillStyle = "#1a1230";
+  // six bold black tomoe on middle ring, rotating
+  ctx.save(); ctx.rotate(angle); ctx.fillStyle = "#05000a";
   for (let k = 0; k < 6; k++) {
     ctx.save(); ctx.rotate(k * Math.PI / 3 - Math.PI / 2);
-    tomoePath(ctx, irisR * .66, irisR * .105); ctx.fill(); ctx.restore();
+    tomoePath(ctx, irisR * .66, irisR * .125); ctx.fill(); ctx.restore();
   }
-  ctx.restore(); ctx.restore();
+  ctx.restore();
+  // glossy highlight: bright white-blue ellipse upper-left (reference)
+  ctx.save();
+  ctx.translate(-irisR * .38, -irisR * .52); ctx.rotate(-.55);
+  const hg = ctx.createRadialGradient(0, 0, 0, 0, 0, irisR * .20);
+  const shim = .82 + .18 * Math.sin(orbState.t * 2.1);
+  hg.addColorStop(0, `rgba(255,255,255,${.98 * shim})`);
+  hg.addColorStop(.45, "rgba(191,219,254,.85)");
+  hg.addColorStop(1, "rgba(147,197,253,0)");
+  ctx.fillStyle = hg;
+  ctx.beginPath(); ctx.ellipse(0, 0, irisR * .20, irisR * .075, 0, 0, 7);
+  ctx.fill(); ctx.restore();
+  ctx.save();
+  ctx.translate(-irisR * .58, -irisR * .30); ctx.rotate(-.55);
+  ctx.fillStyle = "rgba(219,234,254,.75)";
+  ctx.beginPath(); ctx.ellipse(0, 0, irisR * .07, irisR * .032, 0, 0, 7);
+  ctx.fill(); ctx.restore();
+  ctx.restore();
 }
 const tickSpriteCache = new Map();
 const gradientCache = new Map();
@@ -1506,8 +1583,8 @@ function drawOrb(cv, gold) {
   const voiceActive = state === "listening" || state === "speaking";
   ctx.clearRect(0, 0, W, W);
   const rinnegan = uiSettings.eye_style === "rinnegan";
-  const main = gold ? "212,160,23" : rinnegan ? "139,92,246" : "224,30,55";
-  const hot = gold ? "255,209,102" : rinnegan ? "196,181,253" : "255,42,60";
+  const main = gold ? "212,160,23" : rinnegan ? "168,85,247" : "224,30,55";
+  const hot = gold ? "255,209,102" : rinnegan ? "217,70,239" : "255,42,60";
   const accent = gold ? "224,30,55" : "139,92,246";
   // ember particles (Lite/less-motion: fewer, cheaper)
   const particleCount = uiSettings.lite_mode ? 10
@@ -1525,10 +1602,10 @@ function drawOrb(cv, gold) {
     : state === "thinking" ? 1 + Math.sin(t * 5) * .05
     : 1 + Math.sin(t * 1.6) * .035;
   const grad = cachedRadial(ctx,
-    `glow|${W}|${gold}|${Math.round(pulse * 20)}|${Math.round(orbState.glow * 10)}|${Math.round(amp * 10)}`,
+    `glow|${W}|${gold}|${rinnegan}|${Math.round(pulse * 20)}|${Math.round(orbState.glow * 10)}|${Math.round(amp * 10)}`,
     C, C, R * .1, R * 1.25 * pulse,
-    [[0, `rgba(${hot},${.34 * orbState.glow + .12 + amp * .18})`],
-     [.55, `rgba(${main},.13)`], [1, "rgba(0,0,0,0)"]]);
+    [[0, `rgba(${hot},${(.34 * orbState.glow + .12 + amp * .18) * (rinnegan ? 1.5 : 1)})`],
+     [.55, `rgba(${main},${rinnegan ? .26 : .13})`], [1, "rgba(0,0,0,0)"]]);
   ctx.fillStyle = grad;
   ctx.beginPath(); ctx.arc(C, C, R * 1.25 * pulse, 0, 7); ctx.fill();
   // expanding voice ripple rings (listening / speaking waves)
@@ -1611,8 +1688,8 @@ function drawOrb(cv, gold) {
   const ig = cachedRadial(ctx,
     `iris|${W}|${rinnegan ? "rin" : "sha"}|${Math.round(irisR / 4)}`,
     C, C, irisR * .1, irisR * .945,
-    rinnegan ? [[0, "#c9b8ec"], [.55, "#a78bda"], [.85, "#8b6fc7"],
-                [1, "#6d4fa8"]]
+    rinnegan ? [[0, "#d8b4fe"], [.38, "#c084fc"], [.68, "#a855f7"],
+                [.88, "#9333ea"], [1, "#7e22ce"]]
              : [[0, "#e81424"], [.78, "#d9041d"], [.95, "#a80316"],
                 [1, "#7a0211"]]);
   ctx.beginPath(); ctx.arc(C, C, irisR * .945, 0, 7);
@@ -1636,7 +1713,7 @@ function drawOrb(cv, gold) {
   drawEye(orbState.eyeAngle, 1);
   ctx.restore();
   // medium black pupil (~.185R, spring-driven)
-  const pupilR = irisR * ((rinnegan ? .09 : .13) + orbState.pupil * (rinnegan ? .07 : .13) + amp * .015);
+  const pupilR = irisR * ((rinnegan ? .115 : .13) + orbState.pupil * (rinnegan ? .05 : .13) + amp * .015);
   ctx.save();
   ctx.beginPath(); ctx.arc(C, C, pupilR, 0, 7);
   ctx.fillStyle = "#050103"; ctx.fill(); ctx.restore();
@@ -1693,7 +1770,7 @@ function refreshEyeAnim() {
 function setEyeAnim(on) {
   try { localStorage.setItem("itachi_eye_anim", on ? "on" : "off"); }
   catch (e) {}
-  saveUiSetting("main_anim", !!on);  // DB: mini/other windows bhi dekhenge
+  saveUiSetting("main_anim", !!on);  // DB: mini/other windows will see it too
 }
 // Watchdog: app-mode/occlusion can stall rAF while the window is visible;
 // if no frame ran for >2.5s, restart the loop. Resume on visibility too.
@@ -1715,14 +1792,19 @@ function orbLoop(ts) {
   if (document.hidden) { orbLast = ts; return; }  // pause work, no time jump
   const rawDt = (ts - orbLast) / 1000 || .016;
   const state0 = document.body.dataset.orb || "idle";
-  // Adaptive FPS: idle 30, active (listen/think/speak) 60; less/lite lower.
+  // Smooth 60fps (0.4.8 quality bar); less/lite lower. Frame accumulator
+  // keeps the remainder (no judder) and dt is EMA-smoothed (no jitter
+  // from rAF timestamp wobble), clamped so tab-switch never jumps.
   const active = state0 !== "idle";
-  const targetFps = uiSettings.lite_mode ? (active ? 30 : 20)
-    : uiSettings.motion_level === "less" ? (active ? 45 : 20)
-    : (active ? 60 : 30);
-  orbFrameAcc += rawDt;
-  if (orbFrameAcc < 1 / targetFps - .001) return;  // skip: save CPU/GPU
-  const dt = Math.min(.05, orbFrameAcc); orbFrameAcc = 0; orbLast = ts;
+  const targetFps = uiSettings.lite_mode ? (active ? 30 : 24)
+    : uiSettings.motion_level === "less" ? (active ? 45 : 30)
+    : 60;
+  orbFrameAcc += Math.min(rawDt, .1);
+  if (orbFrameAcc < 1 / targetFps - .0015) return;
+  orbFrameAcc = Math.min(orbFrameAcc - 1 / targetFps, 1 / targetFps);
+  orbState.dtSmooth = orbState.dtSmooth
+    ? orbState.dtSmooth * .82 + (1 / targetFps) * .18 : 1 / targetFps;
+  const dt = orbState.dtSmooth; orbLast = ts;
   fpsCount++;
   if (!fpsWindowStart) fpsWindowStart = ts;
   if (ts - fpsWindowStart >= 1000) {
@@ -1759,11 +1841,14 @@ function orbLoop(ts) {
   if (focusActive) targetEye = Math.max(targetEye, 1.15);  // focus spin-up
   if (uiSettings.motion_level === "less") targetEye *= .4;
   targetEye *= (uiSettings.anim_speed || 1) * (uiSettings.lite_mode ? .6 : 1);
-  orbState.eyeSpeed += (targetEye - orbState.eyeSpeed) * Math.min(1, dt * 3.2);
+  if (state === "idle") targetEye *= 1 + .16 * Math.sin(orbState.t * .8);
+  // critically-damped style easing: speed glides, never snaps
+  orbState.eyeSpeed += (targetEye - orbState.eyeSpeed)
+    * (1 - Math.exp(-dt * 2.4));
   orbState.eyeAngle += orbState.eyeSpeed * dt;
   const sp = state === "thinking" ? 3.2 : state === "listening" ? 1.7
     : state === "speaking" ? 2.1 : 1;
-  orbState.speed += (sp - orbState.speed) * Math.min(1, dt * 3.2);
+  orbState.speed += (sp - orbState.speed) * (1 - Math.exp(-dt * 2.4));
   orbState.ringA += dt * .10 * orbState.speed;
   orbState.ringB -= dt * .16 * orbState.speed;
   orbState.ringC += dt * .30 * orbState.speed;
@@ -2020,7 +2105,7 @@ function setPills(coreOk, laptopOnline, micOpen) {
     if (el) el.innerHTML = `<i class="dot ${c}"></i>${esc(t)}`;
   }
   const vs = $("hudVoiceState");
-  if (vs) vs.textContent = micOpen ? "Listening… boliye (Hindi / English / Hinglish)"
+  if (vs) vs.textContent = micOpen ? "Listening… please speak in English"
     : 'Mic closed · tap ring or say "Hey Itachi"';
 }
 
@@ -2076,7 +2161,7 @@ async function loadToday() {
         `<div class="tl-item ${i.kind}"><span class="tl-time">${esc(fmt(i.due_at))}</span>
          <b>${esc(i.title)}</b><br><span class="small">${esc(i.kind)} · ${esc(i.note || "")}</span></div>`).join("")
         : `<div class="tl-item"><span class="tl-time">—</span>No tasks today.<br>
-           <span class="small">Automation Center me reminder banao, ya "Plan my day" dabao.</span></div>`) +
+           <span class="small">Create a reminder in Automation Center, or press "Plan my day".</span></div>`) +
       `</div><div class="small" style="margin-top:8px">Rule-based plan · overdue ${plan.counts.overdue} · today ${plan.counts.due_today} · flagged memory ${plan.counts.flagged_memory}</div>`;
   } catch (e) { $("hudToday").textContent = e.message; }
 }
@@ -2090,7 +2175,7 @@ async function planMyDay() {
       <div class="small">${esc(plan.method)} · ${esc(plan.date)}</div>` +
       (plan.items.length ? "<ol style='margin:10px 0;padding-left:20px;line-height:1.7'>" +
         plan.items.map((i) => `<li><b>${esc(i.title)}</b> <span class="small">(${esc(i.kind)})</span></li>`).join("") + "</ol>"
-        : '<div class="muted" style="margin-top:8px">Aaj kuch scheduled nahi hai.</div>') +
+        : '<div class="muted" style="margin-top:8px">Nothing is scheduled today.</div>') +
       (ai.status === "ok" ? `<div class="muted">${esc(ai.plan_text)}</div>`
         : ai.status === "BLOCKED" ? `<div>${dot("yellow", "AI plan BLOCKED — no provider key; rule-based plan above")}</div>`
         : ai.status === "FAIL" ? `<div>${dot("red", "AI plan failed: " + (ai.error || ""))}</div>` : "") +
@@ -2190,10 +2275,10 @@ function renderVisionResult(r) {
 }
 async function visionAnalyzeUpload() {
   const f = $("visionFile").files[0];
-  if (!f) return toast("Pehle image choose karo");
+  if (!f) return toast("Choose an image first");
   const askFirst = $("visionAskFirst").checked;
-  if (askFirst && !confirm("ITACHI is image ko dekhe? Analysis memory me hoga, image store nahi hogi."))
-    return toast("Cancelled — ITACHI ne image nahi dekhi");
+  if (askFirst && !confirm("Let ITACHI look at this image? The analysis will be saved to memory; the image will not be stored."))
+    return toast("Cancelled — ITACHI did not view the image");
   const fd = new FormData();
   fd.append("file", f);
   fd.append("question", val("visionQuestion"));
@@ -2212,14 +2297,14 @@ async function visionAnalyzeUpload() {
 }
 async function visionCompanionScreenshot() {
   const askFirst = $("visionAskFirst").checked;
-  if (askFirst && !confirm("ITACHI laptop ka screenshot leke dekhe? Image memory-only rahegi, store nahi hogi."))
-    return toast("Cancelled — screenshot nahi liya");
+  if (askFirst && !confirm("Let ITACHI take and view a laptop screenshot? The image will stay memory-only and will not be stored."))
+    return toast("Cancelled — screenshot not taken");
   try {
     const devices = await api("/api/devices");
-    if (!devices.length) return toast("Laptop not connected — PC Control me pair karo pehle");
+    if (!devices.length) return toast("Laptop not connected — pair it in PC Control first");
     const task = await post("/api/device-tasks", {device_id: devices[0].id,
       action: "screenshot", params: {return_base64: true}, confirmed: true});
-    $("visionResult").innerHTML = '<div class="muted">Screenshot queued — companion ka wait…</div>';
+    $("visionResult").innerHTML = '<div class="muted">Screenshot queued — waiting for the companion…</div>';
     for (let i = 0; i < 20; i++) {
       await new Promise((res) => setTimeout(res, 1500));
       const tasks = await api("/api/device-tasks");
@@ -2237,7 +2322,7 @@ async function visionCompanionScreenshot() {
         return;
       }
     }
-    $("visionResult").innerHTML = `<div>${dot("yellow", "Companion ne abhi tak screenshot nahi bheja — laptop online hai?")}</div>`;
+    $("visionResult").innerHTML = `<div>${dot("yellow", "The companion has not sent a screenshot yet — is the laptop online?")}</div>`;
   } catch (e) { toast(e.message); }
 }
 
@@ -2265,12 +2350,12 @@ async function loadReplay() {
       <div class="small" style="margin-top:7px">Verification: ${esc(t.verification_method || "—")}
       ${t.verified != null ? " · Verified: " + esc(String(t.verified)) : ""}</div>
       <pre style="margin-top:8px">${esc(JSON.stringify(t.result, null, 1).slice(0, 600))}</pre></div>`).join("")
-    : '<div class="muted">No device actions yet — PC Control se action queue karo (dry-run bhi chalega).</div>') +
+    : '<div class="muted">No device actions yet — queue an action from PC Control (a dry-run works too).</div>') +
     `<h3 style="margin-top:16px">Audit logs${source ? " (filtered)" : ""}</h3>` + logsTable(r.logs.slice(0, 25));
 }
 async function researchUrl() {
   const url = val("researchUrl");
-  if (!url) return toast("Research URL dalo");
+  if (!url) return toast("Enter a research URL");
   $("researchOut").innerHTML = '<div class="muted">Researching (real fetch)…</div>';
   setOrb("thinking");
   try {
@@ -2502,7 +2587,7 @@ async function loadGateway() {
 }
 async function createProfile() {
   const name = val("newProfileName");
-  if (!name) return toast("Profile name do pehle");
+  if (!name) return toast("Enter a profile name first");
   await post("/api/gateway/profiles", {name, kind: "custom",
     selection_mode: $("newProfileSelection").value});
   $("newProfileName").value = ""; toast("Profile created"); loadGateway();
@@ -2532,7 +2617,7 @@ async function deleteProfileUi(id) {
 }
 async function addMember(profileId) {
   const providerId = $("member-prov-" + profileId).value;
-  if (!providerId) return toast("Pehle provider add karo");
+  if (!providerId) return toast("Add a provider first");
   try {
     await post(`/api/gateway/profiles/${profileId}/members`, {
       provider_id: providerId, role: $("member-role-" + profileId).value,
@@ -2565,7 +2650,7 @@ async function gatewayHealthCheck() {
 }
 async function savePricing() {
   const providerId = $("priceProvider").value, model = val("priceModel");
-  if (!providerId || !model) return toast("Provider + model ID chahiye");
+  if (!providerId || !model) return toast("Provider + model ID required");
   await put("/api/gateway/pricing", {provider_id: providerId, model_id: model,
     input_per_1m: +$("priceIn").value || 0,
     output_per_1m: +$("priceOut").value || 0});
@@ -2617,7 +2702,7 @@ async function saveCustomInstructions() {
 }
 async function searchConversations() {
   const q = val("convSearch");
-  if (!q) return toast("Search text do");
+  if (!q) return toast("Enter search text");
   const r = await api("/api/conversations/search?q=" + encodeURIComponent(q));
   $("convResults").innerHTML = r.results.length
     ? r.results.map((c) => `<div style="padding:5px 0;border-bottom:1px solid var(--border)">
@@ -2860,13 +2945,13 @@ async function loadPentest() {
   $("pentestAuth").innerHTML = auth.authorizations.length ?
     auth.authorizations.map((a) => `<div>${esc(a.domain)}
       <button onclick="revokePentestAuth('${esc(a.domain)}')">Revoke</button></div>`).join("")
-    : "Abhi koi domain authorized nahi hai — pehle scan par ownership confirm karna hoga.";
+    : "No domain is authorized yet — ownership must be confirmed on the first scan.";
   $("pentestHistory").innerHTML = scans.scans.length ?
     "<table><tr><th>URL</th><th>Status</th><th>Score</th><th>Findings</th><th></th></tr>" +
     scans.scans.map((x) => `<tr><td>${esc(x.url)}</td><td>${esc(x.status)}</td>
       <td>${x.score ?? "—"}</td><td>${x.findings_count}</td>
       <td><button onclick="viewPentest('${x.id}')">View</button></td></tr>`).join("") + "</table>"
-    : "Koi scan history nahi hai.";
+    : "No scan history yet.";
   if (pentestScanId) await pollPentest();
 }
 async function revokePentestAuth(domain) {
@@ -2875,7 +2960,7 @@ async function revokePentestAuth(domain) {
 }
 async function startPentest() {
   const url = val("pentestUrl").trim();
-  if (!url) { toast("Pehle website URL paste karo"); return; }
+  if (!url) { toast("Paste a website URL first"); return; }
   $("pentestStartBtn").disabled = true;
   try {
     const r = await post("/api/pentest/start", {url,
@@ -2884,7 +2969,7 @@ async function startPentest() {
       intrusive_approved: $("pentestIntrusive").checked,
       rate_rps: parseFloat(val("pentestRate")) || 2});
     pentestScanId = r.id;
-    toast("Security audit shuru: " + r.domain);
+    toast("Security audit started: " + r.domain);
     clearInterval(pentestTimer);
     pentestTimer = setInterval(pollPentest, 1500);
     await pollPentest();
@@ -2893,7 +2978,7 @@ async function startPentest() {
 }
 async function viewPentest(id) { pentestScanId = id; await pollPentest(); }
 async function pentestControl(action) {
-  if (!pentestScanId) { toast("Koi scan selected nahi hai"); return; }
+  if (!pentestScanId) { toast("No scan is selected"); return; }
   await post(`/api/pentest/scans/${pentestScanId}/${action}`);
   toast("Scan " + action); await pollPentest();
 }
@@ -2911,18 +2996,18 @@ async function pollPentest() {
       a.status === "failed" ? "❌" : a.status === "cancelled" ? "⛔" : "⏳"}
       <b>${esc(a.label)}</b> <span class="muted">(${esc(a.agent)} · ${esc(a.status)})</span>
       ${a.error ? `<span class="badge bad">${esc(a.error)}</span>` : ""}</div>`).join("")
-    : "Agents taiyaar ho rahe hain…";
+    : "Agents are getting ready…";
   $("pentestFindings").innerHTML = s.findings.length ?
     "<table><tr><th>Severity</th><th>Finding</th><th>Status</th><th>OWASP</th><th>Affected</th></tr>" +
     s.findings.map((f) => `<tr><td>${esc(f.severity)}</td><td>${esc(f.title)}</td>
       <td>${esc(f.status)}</td><td>${esc(f.owasp || "")}</td>
       <td class="small">${esc(f.affected)}</td></tr>`).join("") + "</table>"
-    : "Abhi tak koi finding nahi.";
+    : "No findings yet.";
   $("pentestReport").innerHTML = s.report_id ?
-    `Report taiyaar hai — <a href="/api/cyber/reports/${s.report_id}/download?fmt=pdf">PDF download</a>` +
+    `Report ready — <a href="/api/cyber/reports/${s.report_id}/download?fmt=pdf">PDF download</a>` +
     ` · <a href="/api/cyber/reports/${s.report_id}/download?fmt=html">HTML download</a>` +
     ` · score <b>${s.score}/100</b> · ${esc(s.verdict)}`
-    : "Scan complete hone par HTML + PDF report yaha milegi.";
+    : "The HTML + PDF report will appear here when the scan completes.";
   if (["done", "failed", "cancelled"].includes(s.status)) {
     clearInterval(pentestTimer); pentestTimer = null;
     if (s.status === "done") loadPentestHistoryOnly();
@@ -2935,10 +3020,10 @@ async function loadPentestHistoryOnly() {
     scans.scans.map((x) => `<tr><td>${esc(x.url)}</td><td>${esc(x.status)}</td>
       <td>${x.score ?? "—"}</td><td>${x.findings_count}</td>
       <td><button onclick="viewPentest('${x.id}')">View</button></td></tr>`).join("") + "</table>"
-    : "Koi scan history nahi hai.";
+    : "No scan history yet.";
 }
 
-// Mini popup 🎤: reopen ke baad seedha listening (reference-video jaisa
+// Mini popup 🎤: straight to listening after reopen (reference-video-style
 // voice-first overlay flow, ideas only).
 window.addEventListener("load", () => {
   try {
@@ -2949,9 +3034,9 @@ window.addEventListener("load", () => {
   } catch (e) { /* storage unavailable */ }
 });
 
-// Hotkeys (reference idea, original implementation). App window focused
-// ho tab kaam karte hain; global ke liye KDE Settings > Shortcuts me
-// "itachi" command par apna shortcut laga sakte ho.
+// Hotkeys (reference idea, original implementation). They work when the
+// app window is focused; for a global shortcut, bind your own shortcut to
+// the "itachi" command in KDE Settings > Shortcuts.
 let approvalPendingId = null;
 setInterval(async () => {
   try {

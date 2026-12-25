@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ITACHI</title>
+<title>ITACHI — Created by Cyber Franky</title>
 <style>
   * { box-sizing: border-box; margin: 0; }
   body { background: #07030a; color: #f3e9ec; font-family: system-ui, sans-serif;
@@ -30,12 +30,13 @@
 </style>
 </head>
 <body>
-<button id="closeBtn" type="button" title="Mini band karo (ITACHI background me rahega)" aria-label="Close mini">✕</button>
-<canvas id="eye" width="220" height="220" title="ITACHI wapas kholo" aria-label="Reopen ITACHI"></canvas>
+<button id="closeBtn" type="button" title="Close mini (ITACHI will stay in the background)" aria-label="Close mini">✕</button>
+<canvas id="eye" width="220" height="220" title="Reopen ITACHI" aria-label="Reopen ITACHI"></canvas>
 <h1>ITACHI</h1>
-<p>Eye dabao — ITACHI wapas khulega</p>
-<button id="micBtn" type="button" title="Bolke command do">🎤 Bolke command do</button>
-<button id="quitBtn" type="button" title="ITACHI pura band karo">⏻ Pura band</button>
+<p class="creator-brand" style="font-size:15px;font-weight:800;letter-spacing:.06em;color:#ffd7db;text-transform:uppercase;text-align:center">ITACHI — Created by Cyber Franky</p>
+<p>Tap the eye — ITACHI will reopen</p>
+<button id="micBtn" type="button" title="Speak a command">🎤 Speak a command</button>
+<button id="quitBtn" type="button" title="Quit ITACHI completely">⏻ Quit completely</button>
 <script>
 "use strict";
 // Standalone mini popup: rotating 3-tomoe Sharingan (same geometry as the
@@ -61,8 +62,8 @@ function draw(angle, t) {
   // glow bloom
   const pulse = 1 + Math.sin(t * 1.6) * .035;
   const g = ctx.createRadialGradient(C, C, R * .1, C, C, R * 1.25 * pulse);
-  g.addColorStop(0, rin ? "rgba(167,139,250,.45)" : "rgba(255,42,60,.40)");
-  g.addColorStop(.55, rin ? "rgba(139,92,246,.15)" : "rgba(224,30,55,.13)");
+  g.addColorStop(0, rin ? "rgba(217,70,239,.62)" : "rgba(255,42,60,.40)");
+  g.addColorStop(.55, rin ? "rgba(168,85,247,.30)" : "rgba(224,30,55,.13)");
   g.addColorStop(1, "rgba(0,0,0,0)");
   ctx.fillStyle = g;
   ctx.beginPath(); ctx.arc(C, C, R * 1.25 * pulse, 0, 7); ctx.fill();
@@ -86,8 +87,9 @@ function draw(angle, t) {
   ctx.beginPath(); ctx.arc(C, C, irisR, 0, 7);
   ctx.fillStyle = "#050103"; ctx.fill();
   const ig = ctx.createRadialGradient(C, C, irisR * .1, C, C, irisR * .945);
-  if (rin) { ig.addColorStop(0, "#c9b8ec"); ig.addColorStop(.55, "#a78bda");
-    ig.addColorStop(.85, "#8b6fc7"); ig.addColorStop(1, "#6d4fa8"); }
+  if (rin) { ig.addColorStop(0, "#d8b4fe"); ig.addColorStop(.38, "#c084fc");
+    ig.addColorStop(.68, "#a855f7"); ig.addColorStop(.88, "#9333ea");
+    ig.addColorStop(1, "#7e22ce"); }
   else { ig.addColorStop(0, "#e81424"); ig.addColorStop(.78, "#d9041d");
     ig.addColorStop(.95, "#a80316"); ig.addColorStop(1, "#7a0211"); }
   ctx.beginPath(); ctx.arc(C, C, irisR * .945, 0, 7);
@@ -96,15 +98,46 @@ function draw(angle, t) {
   ctx.save(); ctx.translate(C, C); ctx.rotate(angle);
   ctx.beginPath(); ctx.arc(0, 0, irisR * .945, 0, 7); ctx.clip();
   if (rin) {
-    ctx.strokeStyle = "#241a3d"; ctx.fillStyle = "#1a1230";
-    for (const [r, w] of [[.84,.035],[.66,.04],[.48,.04],[.30,.035]]) {
-      ctx.lineWidth = Math.max(1.6, irisR * w);
+    // radial streaks + core glow (0.4.8 vibrant reference look)
+    ctx.save(); ctx.rotate(-angle * .18); ctx.lineCap = "round";
+    for (let i = 0; i < 72; i++) {
+      const a = i / 72 * Math.PI * 2;
+      const wob = .5 + .5 * Math.sin(i * 12.9898) ** 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * irisR * .16, Math.sin(a) * irisR * .16);
+      ctx.lineTo(Math.cos(a) * irisR * .93, Math.sin(a) * irisR * .93);
+      ctx.lineWidth = Math.max(.7, irisR * .006);
+      ctx.strokeStyle = i % 3 ? `rgba(233,213,255,${.05 + .10 * wob})`
+        : `rgba(88,28,135,${.10 + .14 * wob})`;
+      ctx.stroke();
+    }
+    ctx.restore();
+    const core = ctx.createRadialGradient(0, 0, irisR * .05, 0, 0, irisR * .52);
+    core.addColorStop(0, "rgba(216,180,254,.55)");
+    core.addColorStop(.6, "rgba(192,132,252,.28)");
+    core.addColorStop(1, "rgba(192,132,252,0)");
+    ctx.fillStyle = core;
+    ctx.beginPath(); ctx.arc(0, 0, irisR * .52, 0, 7); ctx.fill();
+    ctx.strokeStyle = "#0a0014"; ctx.fillStyle = "#05000a";
+    for (const [r, w] of [[.86,.028],[.66,.032],[.47,.032]]) {
+      ctx.lineWidth = Math.max(1.8, irisR * w);
       ctx.beginPath(); ctx.arc(0, 0, irisR * r, 0, 7); ctx.stroke();
     }
     for (let k = 0; k < 6; k++) {
       ctx.save(); ctx.rotate(k * Math.PI / 3 - Math.PI / 2);
-      tomoePath(irisR * .66, irisR * .105); ctx.fill(); ctx.restore();
+      tomoePath(irisR * .66, irisR * .125); ctx.fill(); ctx.restore();
     }
+    // glossy white-blue highlight upper-left (counter-rotate: stays fixed)
+    ctx.save(); ctx.rotate(-angle);
+    ctx.translate(-irisR * .38, -irisR * .52); ctx.rotate(-.55);
+    const hg = ctx.createRadialGradient(0, 0, 0, 0, 0, irisR * .20);
+    const shim = .82 + .18 * Math.sin(animT * 2.1);
+    hg.addColorStop(0, `rgba(255,255,255,${.98 * shim})`);
+    hg.addColorStop(.45, "rgba(191,219,254,.85)");
+    hg.addColorStop(1, "rgba(147,197,253,0)");
+    ctx.fillStyle = hg;
+    ctx.beginPath(); ctx.ellipse(0, 0, irisR * .20, irisR * .075, 0, 0, 7);
+    ctx.fill(); ctx.restore();
   } else {
     ctx.strokeStyle = "#050103"; ctx.fillStyle = "#050103";
     ctx.lineWidth = Math.max(1.4, irisR * .205 * .14);
@@ -151,7 +184,7 @@ async function pollUiSettings() {
 pollUiSettings();
 setInterval(pollUiSettings, 3000);
 let angle = 0, animT = 0, last = performance.now(), rafId = null;
-let animSpeed = 1, fpsEma = 60;
+let animSpeed = 1, fpsEma = 60, miniSpeed = 0;
 window.__miniFps = 0;
 function loop(now) {
   rafId = null;
@@ -161,7 +194,8 @@ function loop(now) {
   const dt = Math.min(.05, rawDt); last = now;
   if (rawDt > 0) fpsEma = fpsEma * .92 + (1 / Math.max(rawDt, .001)) * .08;
   window.__miniFps = Math.round(Math.min(fpsEma, 65));
-  angle += .8 * animSpeed * dt; animT += dt;
+  miniSpeed += (.8 * animSpeed - miniSpeed) * (1 - Math.exp(-dt * 2.4));
+  angle += miniSpeed * (1 + .16 * Math.sin(animT * .8)) * dt; animT += dt;
   draw(angle, animT);
 }
 function startLoop() {

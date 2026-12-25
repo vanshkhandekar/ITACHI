@@ -149,7 +149,7 @@ let tabsState = loadJSON(TABS_KEY, null);
 if (!tabsState || !Array.isArray(tabsState.tabs) || !tabsState.tabs.length) {
   const t = newTabData({title: "Welcome"});
   t.messages = [{role: "assistant", ts: Date.now(),
-    text: "Namaste. Main ITACHI hu. Model configure karne ke liye AI Model Manager me Groq/Gemini key dalo — tab tak tool commands chalenge: \"system status\", \"remember: …\", ya koi URL paste karo. Ctrl+K se command palette, Ctrl+T se naya tab."}];
+    text: "Hello. I am ITACHI. To configure a model, add a Groq/Gemini key in AI Model Manager — until then, tool commands will work: \"system status\", \"remember: …\", or paste a URL. Ctrl+K for the command palette, Ctrl+T for a new tab."}];
   tabsState = {tabs: [t], activeId: t.id, closed: []};
 }
 tabsState.closed = tabsState.closed || [];
@@ -1069,16 +1069,16 @@ function renderPentestScope() {
     : active ? "passive + active" : "passive only";
   let cls, msg;
   if (!url.trim()) { cls = "scope-idle";
-    msg = "Scope: target URL daalo — authorized-domain status yaha dikhega."; }
+    msg = "Scope: enter a target URL — the authorized-domain status will appear here."; }
   else if (!domain) { cls = "scope-bad";
-    msg = "Scope: URL samajh nahi aaya — pura address likho, jaise https://example.com"; }
+    msg = "Scope: could not understand that URL — enter the full address, for example https://example.com"; }
   else if (domain && authText.includes(domain)) { cls = "scope-ok";
-    msg = "Scope: " + domain + " authorized allowlist me hai · probes: " + probes +
+    msg = "Scope: " + domain + " is on the authorized allowlist · probes: " + probes +
           " · rate " + (($("pentestRate") || {}).value || "2") + " req/s"; }
   else if (own) { cls = "scope-pending";
-    msg = "Scope: " + domain + " pehli baar authorize hoga (ownership confirm tick hai) · probes: " + probes; }
+    msg = "Scope: " + domain + " will be authorized for the first time (ownership confirmation is ticked) · probes: " + probes; }
   else { cls = "scope-warn";
-    msg = "Scope: " + domain + " abhi authorized nahi — pehle scan ke liye ownership confirm tick karo, warna backend start refuse karega."; }
+    msg = "Scope: " + domain + " is not authorized yet — tick the ownership confirmation for the first scan, or the backend will refuse to start."; }
   out.className = cls; out.textContent = msg;
 }
 function renderPentestDerived() {
@@ -1119,7 +1119,7 @@ function renderPentestDerived() {
         (failed ? " · " + failed + " failed/cancelled" : "") +
         (waiting ? " · " + waiting + " running/queued" : "") +
         (prog ? "<br>Scan progress <b>" + prog[1] + "%</b> (backend-reported)" : "")
-      : "Koi scan selected nahi — coverage agents ke complete hone par badhegi.";
+      : "No scan selected — coverage will grow as agents complete.";
   }
   const bar = $("pentestProgressBar");
   if (bar) bar.style.width = (prog ? prog[1] : total && done === total ? 100 : 0) + "%";

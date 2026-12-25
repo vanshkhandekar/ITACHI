@@ -48,7 +48,9 @@ VOICE_PRESETS = [
     {"key": "fish_audio", "name": "Fish Audio (the one voice API)", "server_tts": True,
      "needs_key": True,
      "notes": "Model s3-pro (s3-pro-free for testing). Voice = reference_id "
-              "(discover via Voices button or paste manually). Speed supported; "
+              "(discover via Voices button or paste manually). Default voice: "
+              "neel 6209a5682085409fa935f901f0bce950 (user-picked 2026-12-25, "
+              "changeable anytime). Speed supported; "
               "pitch/stability NOT supported by Fish API; emotion via [bracket] "
               "tags in text. Browser voice is fallback only."},
 ]

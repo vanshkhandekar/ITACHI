@@ -461,3 +461,23 @@ input[type="color"]{height:42px;padding:4px;cursor:pointer}
    (software-rendering/slow-GPU cost); panel blur is user slider opt-in */
 .hud-frame{backdrop-filter:none}
 #sidebar,#topbar{backdrop-filter:none}
+
+/* 0.4.8 wallpapers (original CSS art) + cleaner layout, same features */
+body[data-bgstyle="crimson-eye"] #liveBg,body[data-bgstyle="rinnegan-eye"] #liveBg,
+body[data-bgstyle="custom"] #liveBg{display:none}
+body[data-bgstyle="crimson-eye"]{
+  background:
+    radial-gradient(420px 420px at 50% 38%,rgba(232,20,36,.34),rgba(122,2,17,.16) 46%,transparent 72%),
+    radial-gradient(900px 600px at 80% 0%,rgba(224,30,55,.14),transparent 60%),
+    radial-gradient(700px 500px at 10% 100%,rgba(90,4,20,.35),transparent 65%),
+    #050103}
+body[data-bgstyle="rinnegan-eye"]{
+  background:
+    radial-gradient(420px 420px at 50% 38%,rgba(168,85,247,.38),rgba(126,34,206,.18) 46%,transparent 72%),
+    radial-gradient(900px 600px at 80% 0%,rgba(217,70,239,.13),transparent 60%),
+    radial-gradient(700px 500px at 10% 100%,rgba(59,7,100,.4),transparent 65%),
+    #07030d}
+/* Cleaner, less cluttered: calmer borders, more breathing room */
+.card{border-color:rgba(255,255,255,.07);box-shadow:none}
+#telemetryStrip{opacity:.82;font-size:11px;padding:6px 12px}
+.hud-frame{border-color:rgba(255,255,255,.06)}
