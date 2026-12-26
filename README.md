@@ -165,8 +165,8 @@ One-click downloads (latest release):
 |---|---|---|
 | **Android (Standalone) 0.5.9** | [**APK**](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.9/ITACHI-0.5.9-Android-Standalone.apk) | Tap to install (future updates happen inside the app) — full ITACHI on the phone, no PC needed ([guide](docs/ANDROID.md)) |
 | Linux 0.5.9 | [AppImage](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.9/ITACHI-0.5.9-x86_64.AppImage) | `chmod +x` once, double-click |
-| Windows 0.5.9 | [Setup.exe](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.9/ITACHI-0.5.9-Setup.exe) | Double-click, desktop icon appears |
-| macOS 0.5.9 | [ITACHI.app zip](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.9/ITACHI-0.5.9-macOS.zip) | Unzip, drag to Applications, right-click → Open |
+| Windows 0.5.8 Setup / 0.5.9 Portable zip below | [Setup.exe](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.8/ITACHI-0.5.8-Setup.exe) | Double-click, desktop icon appears |
+| macOS 0.5.8 (0.5.9 build pending) | [ITACHI.app zip](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.8/ITACHI-0.5.8-macOS.zip) | Unzip, drag to Applications, right-click → Open |
 | Android (Remote) 0.5.9 | [APK](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.9/ITACHI-0.5.9-Android-Remote.apk) | Tap to install — control your laptop from the phone |
 
 Portable/alternate builds: [Windows zip](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.9/ITACHI-0.5.9-Windows-Portable.zip) ·

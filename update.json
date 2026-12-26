@@ -1,16 +1,12 @@
 {
-  "version": "0.5.8",
-  "notes": "ITACHI 0.5.8 \u2014 Fish Audio scope fix: preview/self-test no longer call a scope-limited key invalid (403 scope_forbidden vs 401 invalid_key), billing:read optional warning only, voice list works without models:read. Enable Text to Speech (tts:write) + Voice Models read (models:read) on fish.audio. Deep audit fixes. Keys/settings/memory preserved on update.",
-  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.8/ITACHI-0.5.8-Linux-App.tar.gz",
-  "sha256": "a586801e60a61e1e229bacb805a074e0d7d2e4c105538be7fee16646af0ceda0",
-  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.8/ITACHI-0.5.8-x86_64.AppImage",
-  "appimage_sha256": "d6760d214283c21f96daa1f3bc7b547ad84b93bce1e9ea8d7edd127f93e3ccc8",
-  "android_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.8/ITACHI-0.5.8-Android-Standalone.apk",
-  "android_sha256": "30fd61bcb1261af126729256ecd37011fac9464d31f184acaae392f44c8b407a",
-  "remote_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.8/ITACHI-0.5.8-Android-Remote.apk",
-  "remote_sha256": "b3cb38530a78a607f4a6718ffcc6c705f6ac7933a87c66f5a71828de98683dba",
-  "windows_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.8/ITACHI-0.5.8-Setup.exe",
-  "windows_sha256": "f89f3110b269803be2af19a5af0cfb93c422904fe11890fe0453a7e6130b381b",
-  "macos_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.8/ITACHI-0.5.8-macOS.zip",
-  "macos_sha256": "a46a1e5e0de83f7732990354ea7760e61141c9e0520333646cc24a27f420ea9c"
+  "version": "0.5.9",
+  "notes": "ITACHI 0.5.9 \u2014 Simple navigation: sidebar only Home, Chat, Voice, Tools, Settings. Everything advanced in Tools; Settings tabs API Keys / Voice / Appearance / Phone-PC / About & Updates / Advanced with search and breadcrumb. First-run 3-step setup. No feature, customization or eye style removed. Keys/settings/memory preserved on update.",
+  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.9/ITACHI-0.5.9-Linux-App.tar.gz",
+  "sha256": "4562c2333e86c669399c2ca560b58a73e6583a4bf31eb600475e6eec75d7c6ab",
+  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.9/ITACHI-0.5.9-x86_64.AppImage",
+  "appimage_sha256": "bf1ccfaed9e0d7b99ba0efdf061a10a4ffcabbbfbe3461c8fefd22fd4c6f8ba0",
+  "android_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.9/ITACHI-0.5.9-Android-Standalone.apk",
+  "android_sha256": "2fcb685dd71e0cf18904046ec6940215c70ec9a70a7768829385d052fb548c7e",
+  "remote_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.9/ITACHI-0.5.9-Android-Remote.apk",
+  "remote_sha256": "32b0cc83f322218c9ff99a5a48b45693db6e4c0230dbe8ff36e41a8137801ec4"
 }
