@@ -20,7 +20,7 @@
  */
 (function () {
   "use strict";
-  var VERSION = "0.5.9";
+  var VERSION = "0.5.10";
   var bridge = window.AndroidBridge || null;
   var origFetch = window.fetch.bind(window);
 

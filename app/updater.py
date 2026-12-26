@@ -19,6 +19,9 @@ package_url (tar.gz of the app tree) is what self-install uses;
 AppImage is offered as a download for double-click installs.
 
 Safety: HTTPS required (http only for localhost test servers),
+redirects followed manually (max 5 hops, every hop re-validated
+HTTPS/localhost — GitHub release assets 302 to
+release-assets.githubusercontent.com),
 SHA256 must match or nothing is installed, tar members are jailed
 (no absolute paths / .. / symlinks escaping), data/keys/settings
 live outside the replaced app files, previous app tree is kept as
@@ -59,13 +62,46 @@ def _url_allowed(url: str) -> bool:
     return False
 
 
+MAX_REDIRECTS = 5
+_REDIRECT_CODES = {301, 302, 303, 307, 308}
+
+
+def _redirect_target(current: str, resp) -> str | None:
+    """Validated next URL for a redirect response, else None.
+
+    GitHub release downloads answer 302 to a signed
+    release-assets.githubusercontent.com URL; httpx does not follow
+    redirects by default, which broke Download & install (0.5.9).
+    Every hop is re-validated: HTTPS only (http only localhost), so a
+    redirect can never downgrade the update channel to plain http.
+    """
+    if resp.status_code not in _REDIRECT_CODES:
+        return None
+    location = resp.headers.get("location") or ""
+    if not location:
+        raise ValueError("Update server sent a redirect with no location.")
+    target = urllib.parse.urljoin(current, location)
+    if not _url_allowed(target):
+        raise ValueError("Update redirect refused: target must be HTTPS "
+                         "(http allowed only for localhost).")
+    return target
+
+
 async def fetch_manifest(url: str = "") -> dict:
     url = (url or DEFAULT_MANIFEST_URL).strip()
     if not _url_allowed(url):
         raise ValueError("Update manifest URL must be HTTPS "
                          "(http allowed only for localhost).")
     async with make_client(timeout=20) as client:
-        resp = await client.get(url)
+        current = url
+        for _ in range(MAX_REDIRECTS + 1):
+            resp = await client.get(current)
+            target = _redirect_target(current, resp)
+            if target is None:
+                break
+            current = target
+        else:
+            raise ValueError("Too many redirects fetching update manifest.")
         resp.raise_for_status()
         manifest = resp.json()
     if not isinstance(manifest, dict) or not manifest.get("version"):
@@ -94,13 +130,20 @@ async def _download(url: str, dest: Path) -> str:
                          "(http allowed only for localhost).")
     digest = hashlib.sha256()
     async with make_client(timeout=300) as client:
-        async with client.stream("GET", url) as resp:
-            resp.raise_for_status()
-            with open(dest, "wb") as fh:
-                async for chunk in resp.aiter_bytes(262144):
-                    fh.write(chunk)
-                    digest.update(chunk)
-    return digest.hexdigest()
+        current = url
+        for _ in range(MAX_REDIRECTS + 1):
+            async with client.stream("GET", current) as resp:
+                target = _redirect_target(current, resp)
+                if target is not None:
+                    current = target
+                    continue
+                resp.raise_for_status()
+                with open(dest, "wb") as fh:
+                    async for chunk in resp.aiter_bytes(262144):
+                        fh.write(chunk)
+                        digest.update(chunk)
+                return digest.hexdigest()
+        raise ValueError("Too many redirects downloading update package.")
 
 
 def _safe_extract(tar_path: Path, dest: Path) -> Path:

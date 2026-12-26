@@ -364,6 +364,7 @@ public class AndroidBridge {
                     activity.getSystemService(Context.DOWNLOAD_SERVICE);
             String fileName = url.substring(url.lastIndexOf('/') + 1);
             if (!fileName.endsWith(".apk")) fileName = "ITACHI-update.apk";
+            // DownloadManager follows GitHub 302 -> release-assets redirects itself; SHA-256 verified after download.
             DownloadManager.Request req = new DownloadManager.Request(
                     Uri.parse(url));
             req.setTitle("ITACHI update");
