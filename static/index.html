@@ -19,7 +19,7 @@
   <button id="sidebarToggle" class="tb-btn" aria-expanded="true" aria-controls="sidebar" title="Collapse sidebar (Ctrl+B)">&#9776; <span class="nav-label">Collapse</span></button>
   <div id="brand">
     <svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><circle cx="24.0" cy="24.0" r="19.200000000000003" fill="#050103"/><circle cx="24.0" cy="24.0" r="18.14" fill="#d9041d"/><circle cx="24.0" cy="24.0" r="10.94" fill="none" stroke="#050103" stroke-width="1.00"/><g fill="#050103"><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(-90 24.0 24.0)"/><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(30 24.0 24.0)"/><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(150 24.0 24.0)"/></g><circle cx="24.0" cy="24.0" r="3.55" fill="#050103"/></svg>
-    <div><h1>ITACHI <span class="ver-tag" title="Signature UI refinement">0.5.1</span></h1><div class="tag">Your Intelligence. Your Control.<br>No Limits.</div><div class="tag creator-brand" style="margin-top:8px;font-size:17px;font-weight:800;letter-spacing:.03em;line-height:1.3;color:#ffd7db;text-transform:uppercase">ITACHI — Created by Cyber Franky</div></div>
+    <div><h1>ITACHI <span class="ver-tag" title="Signature UI refinement">0.5.5</span></h1><div class="tag">Your Intelligence. Your Control.<br>No Limits.</div><div class="tag creator-brand" style="margin-top:8px;font-size:17px;font-weight:800;letter-spacing:.03em;line-height:1.3;color:#ffd7db;text-transform:uppercase">ITACHI — Created by Cyber Franky</div></div>
   </div>
   <nav id="tabs" aria-label="Primary">
       <button data-page="dashboard" class="active" onclick="showPage('dashboard')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span class="nav-label">Main Dashboard</span></button>
@@ -377,6 +377,7 @@
     <div class="row">
       <div><label>Temperature</label><input id="provTemp" type="number" step="0.1" value="0.7"></div>
       <div><label>Max tokens</label><input id="provTokens" type="number" value="1024"></div>
+      <div><label>Timeout (seconds)</label><input id="provTimeout" type="number" value="60"></div>
       <div><label>Fallback order</label><input id="provOrder" type="number" value="99"></div>
     </div>
     <label class="checkline"><input type="checkbox" id="provPrimary"> Primary provider</label>
@@ -828,7 +829,7 @@
   <div class="card"><h3>About</h3>
     <p class="creator-brand" style="font-size:28px;font-weight:800;letter-spacing:.03em;line-height:1.25;color:#ffd7db;text-transform:uppercase;margin:6px 0">ITACHI — Created by Cyber Franky</p>
     <p class="muted">Your Intelligence. Your Control. No Limits.</p>
-    <p class="muted small">Version <b id="aboutVersion">0.5.1</b> · Updates install inside ITACHI — your data, keys and settings stay. No need to download the file again.</p>
+    <p class="muted small">Version <b id="aboutVersion">0.5.5</b> · Updates install inside ITACHI — your data, keys and settings stay. No need to download the file again.</p>
     <div class="row"><div style="flex:3"><label>Update manifest URL</label>
       <input id="updateManifestUrl" placeholder="https://…/update.json (leave empty for default)"></div></div>
     <div class="btnrow"><button onclick="checkForUpdates()">Check for updates</button>

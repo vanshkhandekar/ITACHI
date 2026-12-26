@@ -123,6 +123,14 @@ def _headers_openai(key: str) -> dict:
     return {"Authorization": f"Bearer {key}"} if key else {}
 
 
+def _is_colab_auto(provider: dict, model: str) -> bool:
+    """The user's Colab Muse+Cipher router: one API, model 'auto'."""
+    name = str(provider.get("name") or "").lower()
+    return name.startswith("colab auto") or (
+        model in ("auto", "muse", "cipher")
+        and "trycloudflare.com" in str(provider.get("base_url") or ""))
+
+
 async def _chat_once(provider: dict, key: str, messages: list[dict],
                      model_override: str = "") -> tuple[str, dict | None]:
     """One provider call. Returns (reply, usage) where usage is
@@ -184,11 +192,16 @@ async def _chat_once(provider: dict, key: str, messages: list[dict],
             return text, usage
         # openai_compatible (Groq, OpenAI, OpenRouter, DeepSeek, Together,
         # Cerebras, Ollama, LM Studio, custom…)
+        payload = {"model": model, "messages": messages,
+                   "temperature": provider["temperature"],
+                   "max_tokens": provider["max_tokens"]}
+        if _is_colab_auto(provider, model):
+            # Router keeps the shared Muse/Cipher chat memory itself;
+            # ITACHI sends a stable session id so context survives switches.
+            payload["session_id"] = "itachi"
         r = await client.post(
             f"{base}/chat/completions", headers=_headers_openai(key),
-            json={"model": model, "messages": messages,
-                  "temperature": provider["temperature"],
-                  "max_tokens": provider["max_tokens"]})
+            json=payload)
         if r.status_code >= 400:
             raise ProviderError(f"HTTP {r.status_code}: {_redact(r.text[:300], key)}", r.status_code, _retry_after(r.headers))
         data = r.json()
@@ -260,7 +273,10 @@ async def stream_chat(provider: dict, messages: list[dict], model_override: str 
     """Yield text chunks. True token streaming for OpenAI-compatible
     providers; Gemini/Anthropic yield the full reply as one chunk (honest
     behaviour, documented in limitations)."""
-    if provider["kind"] != "openai_compatible":
+    if provider["kind"] != "openai_compatible" or _is_colab_auto(
+            provider, model_override or provider["model_id"]):
+        # Colab router answers whole (model switch + refusal fallback),
+        # so yield the full reply as one chunk instead of fake streaming.
         reply, _ = await chat_with_provider(provider, messages, model_override)
         yield reply
         return

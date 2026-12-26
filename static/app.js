@@ -1618,6 +1618,8 @@ function applyPreset() {
   if (!p) return;
   $("provName").value = p.name; $("provKind").value = p.kind;
   $("provBase").value = p.base_url; $("provModel").value = p.default_model;
+  if (p.max_tokens) $("provTokens").value = p.max_tokens;
+  if (p.timeout_s) $("provTimeout").value = p.timeout_s;
   $("provPresetNotes").textContent = p.notes + (p.needs_key ? " API key required." : " No key needed (local).");
 }
 async function addProvider() {
@@ -1625,6 +1627,7 @@ async function addProvider() {
     await post("/api/providers", {name: val("provName"), kind: $("provKind").value,
       base_url: val("provBase"), model_id: val("provModel"), api_key: $("provKey").value,
       temperature: +$("provTemp").value, max_tokens: +$("provTokens").value,
+      timeout_s: +$("provTimeout").value || 60,
       fallback_order: +$("provOrder").value, is_primary: $("provPrimary").checked,
       enabled: $("provEnabled").checked});
     $("provKey").value = "";

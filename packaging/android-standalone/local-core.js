@@ -20,7 +20,7 @@
  */
 (function () {
   "use strict";
-  var VERSION = "0.5.4";
+  var VERSION = "0.5.5";
   var bridge = window.AndroidBridge || null;
   var origFetch = window.fetch.bind(window);
 
@@ -131,6 +131,9 @@
     {key: "deepseek", name: "DeepSeek", kind: "openai_compatible",
      base_url: "https://api.deepseek.com/v1", default_model: "deepseek-chat",
      needs_key: true, notes: ""},
+    {key: "colab_auto", name: "Colab Auto — Muse + Cipher", kind: "openai_compatible",
+     base_url: "http://127.0.0.1:8000/v1", default_model: "auto", needs_key: true,
+     notes: "Your Colab notebook brain (Muse coding/research + Cipher CTF/pentest, shared memory). Run the notebook ITACHI connect cell and paste its tunnel URL + /v1 and token. Works while that Colab session is alive."},
     {key: "custom", name: "Custom OpenAI-compatible", kind: "openai_compatible",
      base_url: "", default_model: "", needs_key: true,
      notes: "Any OpenAI-compatible HTTPS endpoint."}
@@ -2803,6 +2806,23 @@
   }
   async function streamOpenAi(p, messages, onChunk) {
     var key = providerKey(p);
+    if (String(p.name || "").toLowerCase().indexOf("colab auto") === 0) {
+      // Colab router answers whole (model switch + refusal fallback) and
+      // keeps the shared Muse/Cipher memory under this session id.
+      var cresp = await origFetch(
+        String(p.base_url).replace(/\/$/, "") + "/chat/completions", {
+          method: "POST",
+          headers: {"Content-Type": "application/json",
+                    "Authorization": "Bearer " + key},
+          body: JSON.stringify({model: p.model_id || "auto", messages: messages,
+            session_id: "itachi", temperature: p.temperature,
+            max_tokens: Math.max(p.max_tokens || 4096, 4096)})});
+      if (!cresp.ok) throw providerError(cresp.status, await cresp.text(), key);
+      var cdata = await cresp.json();
+      var ctext = (((cdata.choices || [])[0] || {}).message || {}).content || "";
+      if (onChunk && ctext) onChunk(ctext);
+      return ctext;
+    }
     var resp = await origFetch(
       String(p.base_url).replace(/\/$/, "") + "/chat/completions", {
         method: "POST",
