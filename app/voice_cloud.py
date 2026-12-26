@@ -67,7 +67,15 @@ async def list_free_fish_voices(api_key: str, language: str = "hi") -> dict:
                          "Enter your Fish Audio API key in Voice Studio, "
                          "then fetch the free voices.",
                          status=400, code="missing_key")
-    result = await list_voices(_temp_fish_profile(api_key, language=language))
+    try:
+        result = await list_voices(_temp_fish_profile(api_key, language=language))
+    except VoiceError as e:
+        if e.code != "scope_forbidden":
+            raise
+        # Key lacks models:read: public voice list needs no key
+        # (official docs), preview still uses TTS + reference_id.
+        result = {"voices": [], "source": "bundled_scope_fallback",
+                  "scope_warning": str(e)}
     voices, seen = [], set()
     for v in result.get("voices", []):
         vid = (v.get("id") or "").strip()
@@ -82,6 +90,7 @@ async def list_free_fish_voices(api_key: str, language: str = "hi") -> dict:
         voices.insert(0, dict(NEEL_VOICE))
     voices.sort(key=lambda v: (not v["preselected"], v["name"].lower()))
     return {"voices": voices, "source": result.get("source", "api"),
+            "scope_warning": result.get("scope_warning", ""),
             "model": FISH_FREE_MODEL, "free_only": True,
             "preselected_id": NEEL_REFERENCE_ID,
             "note": "Free voices only — preview and playback use the "
@@ -170,12 +179,77 @@ def _client(timeout: float = 60) -> httpx.AsyncClient:
     return http_client.async_client(timeout=httpx.Timeout(timeout), transport=TRANSPORT)
 
 
+FISH_SCOPE_LABELS = {"tts:write": "Text to Speech",
+                     "models:read": "Voice Models (read)",
+                     "billing:read": "Billing (read)",
+                     "stt:write": "Speech to Text"}
+
+
+def fish_scope_message(required) -> str:
+    """Clear English fix for a Fish 403 scope error (official docs:
+    docs.fish.audio/developer-guide/getting-started/api-keys-and-scopes).
+    The key is valid; a Scoped key just lacks a permission. Speech
+    needs tts:write, listing voices models:read; keys made on fish.ai
+    cannot get speech scopes, fish.audio can. A Classic key has broad
+    access. Never call this an invalid key."""
+    if isinstance(required, str):
+        required = [x.strip() for x in required.split(",") if x.strip()]
+    required = [str(x) for x in (required or [])] or ["tts:write"]
+    names = ", ".join(
+        f"{FISH_SCOPE_LABELS.get(x, x)} ({x})" for x in required)
+    return ("Fish Audio: your API key is valid, but it is missing the "
+            f"required permission: {names} (HTTP 403, insufficient_scope). "
+            "Fix: open fish.audio -> API Keys, Edit this key, "
+            "Customize, turn on Text to Speech (tts:write) and Voice "
+            "Models read (models:read), then Save. Keys created on "
+            "fish.ai cannot use speech; create/edit the key on "
+            "fish.audio instead, or use a Classic key. Then preview "
+            "again — no new key is needed if you can edit this one.")
+
+
+def _fish_required_scopes(r: httpx.Response) -> list:
+    hdr = r.headers.get("x-fish-required-scope") or ""
+    if hdr:
+        return [x.strip() for x in hdr.split(",") if x.strip()]
+    try:
+        data = r.json()
+    except Exception:
+        data = {}
+    if isinstance(data, dict):
+        req = data.get("required_scopes") or data.get("required_scope")
+        if isinstance(req, list):
+            return [str(x) for x in req]
+        if isinstance(req, str) and req:
+            return [req]
+    return []
+
+
+def _is_fish_scope_error(r: httpx.Response) -> bool:
+    if r.status_code != 403:
+        return False
+    code = (r.headers.get("x-fish-error-code") or "").lower()
+    body = r.text.lower()
+    return (code == "insufficient_scope"
+            or "insufficient_scope" in body
+            or "api_key_scope_forbidden" in body
+            or "does not have the required scope" in body
+            or bool(_fish_required_scopes(r)))
+
+
 def _map_error(engine: str, r: httpx.Response) -> VoiceError:
     body = r.text[:300]
-    if r.status_code in (401, 403):
-        return VoiceError(f"{engine}: invalid or unauthorized API key "
-                          f"(HTTP {r.status_code}). Check the key on this profile. {body}",
+    if engine == "fish_audio" and _is_fish_scope_error(r):
+        return VoiceError(fish_scope_message(_fish_required_scopes(r)),
+                          status=502, code="scope_forbidden")
+    if r.status_code == 401:
+        return VoiceError(f"{engine}: invalid API key "
+                          f"(HTTP 401). Check the key on this profile. {body}",
                           status=502, code="invalid_key")
+    if r.status_code == 403:
+        return VoiceError(f"{engine}: this API key is not permitted for "
+                          f"this request (HTTP 403). The key may be valid "
+                          f"but lacks permission/scope for this endpoint. {body}",
+                          status=502, code="forbidden")
     if r.status_code == 402:
         return VoiceError(f"{engine}: insufficient credit / payment required "
                           f"(HTTP 402). Top up or check plan. {body}",
@@ -449,10 +523,19 @@ async def list_voices(profile: dict) -> dict:
             params["language"] = lang
         if extra.get("self_only"):
             params["self"] = "true"
-        r = await _request(engine, "GET",
-                           f"{_base(profile, 'https://api.fish.audio')}/model",
-                           params=params,
-                           headers={"Authorization": f"Bearer {key}"})
+        try:
+            r = await _request(engine, "GET",
+                               f"{_base(profile, 'https://api.fish.audio')}/model",
+                               params=params,
+                               headers={"Authorization": f"Bearer {key}"})
+        except VoiceError as e:
+            if e.code != "scope_forbidden":
+                raise
+            # Public voices need no key (official docs); a scoped key
+            # without models:read must not block browsing/preview.
+            r = await _request(engine, "GET",
+                               f"{_base(profile, 'https://api.fish.audio')}/model",
+                               params=params)
         data = r.json()
         items = data.get("items", []) if isinstance(data, dict) else []
         voices = [{"id": v.get("_id") or v.get("id", ""),
@@ -572,17 +655,34 @@ async def test_connection(profile: dict) -> dict:
     t0 = time.monotonic()
     try:
         if engine == "fish_audio":
-            # GET /wallet/self/api-credit (official docs): authenticated,
-            # free, and returns usage/credit info.
+            # GET /apikey/self (official docs): any valid Classic/Scoped
+            # key, no extra scope; reports key_type + effective_scopes.
+            # (Old /wallet/self/api-credit needs billing:read and failed
+            # scope-limited keys even when TTS would work.)
             key = _key(profile, engine)
             r = await _request(engine, "GET",
                                f"{_base(profile, 'https://api.fish.audio')}"
-                               "/wallet/self/api-credit",
+                               "/apikey/self",
                                headers={"Authorization": f"Bearer {key}"})
-            data = r.json()
-            detail = {"usage": {"api_credit": data.get("credit"),
-                                "has_free_credit": data.get("has_free_credit")},
+            data = r.json() if isinstance(r.json(), dict) else {}
+            scopes = data.get("effective_scopes") or data.get("scopes") or []
+            scopes = [str(x) for x in scopes] if isinstance(scopes, list) else []
+            # billing:read / models:read missing = warning only; the
+            # key is valid for ITACHI if TTS (tts:write) works.
+            missing = [x for x in ("tts:write",)
+                       if scopes and x not in scopes]
+            warnings = [x for x in ("models:read", "billing:read")
+                        if scopes and x not in scopes]
+            detail = {"key_type": data.get("key_type"),
+                      "effective_scopes": scopes,
+                      "missing_scopes": missing,
+                      "scope_warnings": warnings,
                       "model": _extra(profile).get("model_id", "s3-pro")}
+            if missing:
+                return {"ok": False, "engine": engine,
+                        "code": "scope_forbidden",
+                        "latency_ms": int((time.monotonic() - t0) * 1000),
+                        "error": fish_scope_message(missing), **detail}
         elif engine == "openai_speech":
             key = _key(profile, engine)
             r = await _request(engine, "GET",

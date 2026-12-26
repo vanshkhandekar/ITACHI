@@ -20,7 +20,7 @@
  */
 (function () {
   "use strict";
-  var VERSION = "0.5.7";
+  var VERSION = "0.5.8";
   var bridge = window.AndroidBridge || null;
   var origFetch = window.fetch.bind(window);
 
@@ -657,11 +657,55 @@
     msgs.push({role: "user", content: String(body.message || "")});
     return msgs;
   }
+  function fishScopeMessage(required) {
+    var names = (required && required.length ? required : ["tts:write"])
+      .join(", ");
+    return "Fish Audio: your API key is valid, but it is missing the " +
+      "required permission: " + names + " (HTTP 403, insufficient_scope). " +
+      "Fix: open fish.audio -> API Keys, Edit this key, Customize, turn " +
+      "on Text to Speech (tts:write) and Voice Models read " +
+      "(models:read), then Save. Keys created on fish.ai cannot use " +
+      "speech; create/edit the key on fish.audio instead, or use a " +
+      "Classic key. Then preview again.";
+  }
+  function fishError(resp, text, key) {
+    var msg = String(text || "");
+    if (key) msg = msg.split(key).join("•••");
+    var required = [];
+    try {
+      var hdr = resp.headers.get("x-fish-required-scope");
+      if (hdr) required = hdr.split(",").map(function (x) {
+        return x.trim(); }).filter(Boolean);
+      var data = JSON.parse(msg);
+      if (!required.length && data.required_scopes)
+        required = data.required_scopes;
+      if (!required.length && data.required_scope)
+        required = [data.required_scope];
+    } catch (e) {}
+    var code = "";
+    try { code = resp.headers.get("x-fish-error-code") || ""; } catch (e) {}
+    if (resp.status === 403 && (code === "insufficient_scope" ||
+        /insufficient_scope|api_key_scope_forbidden|does not have the required scope/.test(msg) ||
+        required.length)) {
+      var se = new Error(fishScopeMessage(required));
+      se.status = 403; se.code = "scope_forbidden";
+      return se;
+    }
+    if (resp.status === 401) {
+      var ie = new Error("Fish Audio: invalid API key (HTTP 401). " +
+        "Check the key in Voice Studio.");
+      ie.status = 401; ie.code = "invalid_key"; return ie;
+    }
+    return providerError(resp.status, msg, key);
+  }
   function providerError(status, text, key) {
     var msg = String(text || "").slice(0, 300);
     if (key) msg = msg.split(key).join("•••");
     var e = new Error("HTTP " + status + ": " + msg);
     e.status = status;
+    e.code = status === 401 ? "invalid_key"
+      : status === 403 ? "scope_forbidden"
+      : status === 429 ? "rate_limited" : "provider_error";
     return e;
   }
   async function callProvider(p, messages, modelOverride) {
@@ -2047,7 +2091,7 @@
                 "model": extra.model_id || "s3-pro-free"},
       body: JSON.stringify(body)});
     if (!resp.ok)
-      throw providerError(resp.status, await resp.text(), found.key);
+      throw fishError(resp, await resp.text(), found.key);
     return await resp.blob();
   }
   function silentWav(seconds) {
@@ -3661,11 +3705,22 @@
           error: "No Fish key on this profile — Android voice is the " +
                  "fallback. Add the key in Voice Studio."});
         try {
-          var vr = await origFetch("https://api.fish.audio/model?page_size=1",
+          var vr = await origFetch("https://api.fish.audio/apikey/self",
             {headers: {"Authorization": "Bearer " + fk}});
-          return json({ok: vr.ok, status: vr.ok ? "PASS" : "FAIL",
-            http_status: vr.status,
-            error: vr.ok ? "" : "Fish HTTP " + vr.status});
+          if (!vr.ok) throw fishError(vr, await vr.text(), fk);
+          var vd = await vr.json();
+          var scopes = vd.effective_scopes || vd.scopes || [];
+          var missing = ["tts:write"].filter(function (x) {
+            return scopes.length && scopes.indexOf(x) < 0; });
+          var scopeWarnings = ["models:read", "billing:read"].filter(
+            function (x) {
+              return scopes.length && scopes.indexOf(x) < 0; });
+          return json({ok: !missing.length,
+            status: missing.length ? "FAIL" : "PASS",
+            http_status: vr.status, key_type: vd.key_type,
+            effective_scopes: scopes, missing_scopes: missing,
+            scope_warnings: scopeWarnings,
+            error: missing.length ? fishScopeMessage(missing) : ""});
         } catch (e) {
           return json({ok: false, status: "FAIL", error: e.message});
         }
@@ -3677,7 +3732,13 @@
           var mr = await origFetch(
             "https://api.fish.audio/model?page_size=50",
             {headers: {"Authorization": "Bearer " + fk2}});
-          if (!mr.ok) throw providerError(mr.status, await mr.text(), fk2);
+          if (!mr.ok) {
+            var merr = fishError(mr, await mr.text(), fk2);
+            if (merr.code !== "scope_forbidden") throw merr;
+            mr = await origFetch(
+              "https://api.fish.audio/model?page_size=50");
+            if (!mr.ok) throw fishError(mr, await mr.text(), fk2);
+          }
           var md = await mr.json();
           var items = md.items || md.data || md.models || [];
           return json({voices: items.map(function (x) {
@@ -3700,7 +3761,12 @@
       try {
         var fr = await origFetch("https://api.fish.audio/model?page_size=50",
           {headers: {"Authorization": "Bearer " + keyIn}});
-        if (!fr.ok) throw providerError(fr.status, await fr.text(), keyIn);
+        if (!fr.ok) {
+          var ferr = fishError(fr, await fr.text(), keyIn);
+          if (ferr.code !== "scope_forbidden") throw ferr;
+          fr = await origFetch("https://api.fish.audio/model?page_size=50");
+          if (!fr.ok) throw fishError(fr, await fr.text(), keyIn);
+        }
         var fd = await fr.json();
         var fitems = fd.items || fd.data || fd.models || [];
         var voices = fitems.map(function (x) {

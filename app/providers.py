@@ -42,8 +42,16 @@ def _redact(text: str, key: str = "") -> str:
 
 
 def error_code(status: int | None, message: str = "") -> str:
-    if status in (401, 403):
+    # 401 = invalid key. 403 = permission/scope problem unless the
+    # provider explicitly says the key itself is invalid.
+    if status == 401:
         return "invalid_key"
+    if status == 403:
+        low0 = message.lower()
+        if any(x in low0 for x in ("invalid api key", "invalid_api_key",
+                                   "api key not valid", "incorrect api key")):
+            return "invalid_key"
+        return "scope_forbidden"
     if status == 429:
         return "rate_limited"
     if status == 400:

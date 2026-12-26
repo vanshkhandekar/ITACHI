@@ -175,3 +175,8 @@ limit 1,000 ho jati hai — abhi kharidne ki zaroorat nahi hai.
 4. (Optional) OpenRouter `:free` fallback
 
 Teeno ho jayein to ITACHI chat + voice dono live ho jayenge.
+
+
+## Fish Audio key scopes (0.5.8)
+
+Create/edit the Fish key on **fish.audio** API Keys (keys made on fish.ai cannot use speech). Enable **Text to Speech (`tts:write`)** for preview/speaking and **Voice Models read (`models:read`)** for listing voices, or use a Classic key. `billing:read` is optional — ITACHI self-test does not depend on it. A 403 `insufficient_scope` means the key is valid but missing a permission; ITACHI now says exactly which one.

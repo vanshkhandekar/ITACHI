@@ -11,8 +11,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="${VERSION:-0.5.7}"
-VERSION_CODE="${VERSION_CODE:-507}"
+VERSION="${VERSION:-0.5.8}"
+VERSION_CODE="${VERSION_CODE:-508}"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
 BT="$SDK/build-tools/34.0.0"
 PLATFORM="$SDK/platforms/android-34/android.jar"

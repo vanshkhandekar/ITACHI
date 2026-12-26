@@ -379,7 +379,7 @@ def test_fish_audio_primary_construction_mocked():
 
 
 def test_fish_discovery_usage_and_errors_mocked():
-    """GET /model discovery + GET /wallet/self/api-credit usage +
+    """GET /model discovery + GET /apikey/self scope check (no billing) +
     401/402/429 mapping. MOCKED transport."""
     def handler(request):
         path = request.url.path
@@ -388,9 +388,10 @@ def test_fish_discovery_usage_and_errors_mocked():
             return _httpx.Response(200, json={"total": 1, "items": [
                 {"_id": "voice42", "title": "Hindi Narrator",
                  "languages": ["hi"]}]})
-        if path == "/wallet/self/api-credit":
-            return _httpx.Response(200, json={"credit": 12.5,
-                                              "has_free_credit": True})
+        if path == "/apikey/self":
+            return _httpx.Response(200, json={
+                "key_type": "scoped",
+                "effective_scopes": ["tts:write", "models:read"]})
         return _httpx.Response(404, json={})
 
     v = _make_voice("fish_audio", "Fish Disc", language="hi",
@@ -402,7 +403,7 @@ def test_fish_discovery_usage_and_errors_mocked():
         assert r.json()["source"] == "api"
         r = client.post(f"/api/voice/profiles/{v['id']}/test-connection")
         assert r.json()["ok"] is True
-        assert r.json()["usage"]["api_credit"] == 12.5
+        assert r.json()["effective_scopes"] == ["tts:write", "models:read"]
         assert "latency_ms" in r.json()
     finally:
         _vc.TRANSPORT = None

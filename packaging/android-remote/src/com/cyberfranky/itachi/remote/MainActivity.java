@@ -1673,7 +1673,7 @@ public class MainActivity extends Activity {
         col.addView(conn);
         col.addView(space(10));
 
-        Button upd = actionButton("⬆ Check for updates (0.5.7)", CARD, TEXT);
+        Button upd = actionButton("⬆ Check for updates (0.5.8)", CARD, TEXT);
         upd.setOnClickListener(v -> checkRemoteUpdate());
         col.addView(upd);
         col.addView(space(10));
@@ -1692,7 +1692,7 @@ public class MainActivity extends Activity {
                 }));
         col.addView(forget);
         col.addView(space(16));
-        col.addView(label("ITACHI Remote 0.5.7 • Created by Cyber Franky\n"
+        col.addView(label("ITACHI Remote 0.5.8 • Created by Cyber Franky\n"
                 + "Token is stored AES-256-GCM encrypted (Android "
                 + "Keystore). Same Wi-Fi or Tailscale only — never "
                 + "expose the laptop to the public internet without "
@@ -1718,7 +1718,7 @@ public class MainActivity extends Activity {
                 String sha = m.optString("remote_sha256", "");
                 ui.post(() -> {
                     if (url.isEmpty()) { log("No Remote update available in the latest release manifest."); return; }
-                    if ("0.5.7".equals(ver)) { log("ITACHI Remote is up to date (0.5.7)."); return; }
+                    if ("0.5.8".equals(ver)) { log("ITACHI Remote is up to date (0.5.8)."); return; }
                     confirm("Update available: " + ver,
                         "Download and install ITACHI Remote " + ver + "? Your laptop pairing, token and settings stay.",
                         () -> downloadRemoteUpdate(url, sha));

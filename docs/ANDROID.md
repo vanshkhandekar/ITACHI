@@ -565,3 +565,8 @@ Your Intelligence. Your Control. No Limits.</p>
   eye is unchanged by themes.
 - **NOT TESTED on a physical phone:** permission dialogs, panels, Doze
   timing, FAB gestures and toggles need on-device validation.
+
+
+## Fish Audio key scopes (0.5.8)
+
+Create/edit the Fish key on **fish.audio** API Keys (keys made on fish.ai cannot use speech). Enable **Text to Speech (`tts:write`)** for preview/speaking and **Voice Models read (`models:read`)** for listing voices, or use a Classic key. `billing:read` is optional — ITACHI self-test does not depend on it. A 403 `insufficient_scope` means the key is valid but missing a permission; ITACHI now says exactly which one.

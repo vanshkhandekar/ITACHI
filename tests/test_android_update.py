@@ -1,4 +1,4 @@
-"""Android in-app update flow (0.5.7): manifest fields, bridge, UI."""
+"""Android in-app update flow (0.5.8): manifest fields, bridge, UI."""
 import json
 import pathlib
 
@@ -31,8 +31,8 @@ def test_bridge_downloads_verifies_and_installs():
 def test_manifest_requests_install_permission():
     src = read("packaging/android-standalone/AndroidManifest.xml")
     assert "REQUEST_INSTALL_PACKAGES" in src
-    assert 'android:versionCode="507"' in src
-    assert 'android:versionName="0.5.7"' in src
+    assert 'android:versionCode="508"' in src
+    assert 'android:versionName="0.5.8"' in src
 
 
 def test_local_core_install_uses_bridge_not_501():
@@ -40,7 +40,7 @@ def test_local_core_install_uses_bridge_not_501():
     assert "bridge.downloadAndInstallUpdate" in src
     assert "im.android_url" in src
     assert "In-app package install is a PC feature" not in src
-    assert 'var VERSION = "0.5.7"' in src
+    assert 'var VERSION = "0.5.8"' in src
 
 
 def test_ui_shows_android_download_status():
