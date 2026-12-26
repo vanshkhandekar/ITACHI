@@ -1,10 +1,16 @@
 {
-  "version": "0.5.6",
-  "notes": "ITACHI 0.5.6 \u2014 Android in-app updates: Settings > About > Check for updates > Install, no GitHub visit needed. Keys/settings/memory preserved.",
-  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.6/ITACHI-0.5.6-Linux-App.tar.gz",
-  "sha256": "b1881069ddca90d49ec3cebf25579480b4a95ef5b298707594f28bb77c0d0124",
-  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.6/ITACHI-0.5.6-x86_64.AppImage",
-  "appimage_sha256": "c5b6ee9a222f43ccb62213cd0127af7e00090d4f06e54705e85314a327d462c0",
-  "android_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.6/ITACHI-0.5.6-Android-Standalone.apk",
-  "android_sha256": "b7c4c8e3784021c9af698935a9b1707c15baade52d753650e7e42426656f0fad"
+  "version": "0.5.7",
+  "notes": "ITACHI 0.5.7 \u2014 all platforms on one version: Windows, macOS, Linux, Android Standalone + Remote rebuilt; Remote in-app updates; Calendar/Email connect options. Keys/settings/memory preserved on update.",
+  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.7/ITACHI-0.5.7-Linux-App.tar.gz",
+  "sha256": "c1e40dcb6188839f3374075b3f7759dd78416895a5e1aec5ae9cfeee78e7599d",
+  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.7/ITACHI-0.5.7-x86_64.AppImage",
+  "appimage_sha256": "b686fc0484c1ba66675ee720004189206a0600e4e13309f24e90a8e45ad3de17",
+  "android_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.7/ITACHI-0.5.7-Android-Standalone.apk",
+  "android_sha256": "5ccbf25cea251f849ef378136ee7e67a3d160b20fe20df3d992f8a8432314e78",
+  "remote_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.7/ITACHI-0.5.7-Android-Remote.apk",
+  "remote_sha256": "fa5dd63e6ce0b9b63785cb4a35628f694b14b726fe7f2371b26ecd227ed5fb78",
+  "windows_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.7/ITACHI-0.5.7-Setup.exe",
+  "windows_sha256": "b27474905b4d2ed6638d749163a821dc1584b07ad2c6a9f6ed5e20ed55831ff0",
+  "macos_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.7/ITACHI-0.5.7-macOS.zip",
+  "macos_sha256": "7e01a3d017cc60dfa7e5e98c7e43da4613b9a9e3112b951340a0dca9973e7ff8"
 }
