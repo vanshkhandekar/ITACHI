@@ -4,10 +4,10 @@
 <h3 align="center">Created by Cyber Franky</h3>
 <p align="center"><b>Your Intelligence. Your Control. No Limits.</b></p>
 <p align="center">A voice-first personal AI operating system for your PC and Android phone — talk to it, and it does the work.</p>
-<p align="center"><b>New in 0.5.9: Simple navigation — only Home, Chat, Voice, Tools, Settings in the sidebar; everything advanced lives in Tools, Settings has API Keys / Voice / Appearance / Phone-PC / About & Updates / Advanced tabs with search. No feature, customization or eye style was removed. Plus Fish Audio scope fix</b> — voice preview/self-test no longer call a scope-limited Fish key invalid. Preview uses the TTS endpoint (reference_id + s3-pro-free); a 403 now explains the missing permission. <b>Fish key setup:</b> create/edit the key on <b>fish.audio</b> (not fish.ai) and enable <b>Text to Speech (tts:write)</b> + <b>Voice Models read (models:read)</b>, or use a Classic key. billing:read is optional (warning only). Plus every platform on one version, Calendar/Email connect, Colab Auto brain. Android Standalone full ITACHI on your phone, no PC needed. <a href="docs/ANDROID.md">Android guide</a></p>
+<p align="center"><b>New in 0.5.10: Updater redirect fix — Download & install follows GitHub 302 redirects safely. On 0.5.9 or older download 0.5.10 once manually, then in-app updates work. Plus simple navigation — only Home, Chat, Voice, Tools, Settings in the sidebar; everything advanced lives in Tools, Settings has API Keys / Voice / Appearance / Phone-PC / About & Updates / Advanced tabs with search. No feature, customization or eye style was removed. Plus Fish Audio scope fix</b> — voice preview/self-test no longer call a scope-limited Fish key invalid. Preview uses the TTS endpoint (reference_id + s3-pro-free); a 403 now explains the missing permission. <b>Fish key setup:</b> create/edit the key on <b>fish.audio</b> (not fish.ai) and enable <b>Text to Speech (tts:write)</b> + <b>Voice Models read (models:read)</b>, or use a Classic key. billing:read is optional (warning only). Plus every platform on one version, Calendar/Email connect, Colab Auto brain. Android Standalone full ITACHI on your phone, no PC needed. <a href="docs/ANDROID.md">Android guide</a></p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.5.9-crimson">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.5.10-crimson">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Android-black">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-purple">
   <img alt="Tests" src="https://img.shields.io/badge/tests-~400%20passing-brightgreen">
@@ -24,7 +24,7 @@ black-and-crimson HUD interface, a rotating Sharingan / Rinnegan eye core, and
 full voice control. Say **"Itachi activate"** and it listens. Say **"Itachi
 deactivate"** and it sleeps. On desktop, everything — apps, files, browser,
 system settings, security audits, reminders, code — can be driven by voice,
-hands-free. On Android, the **0.5.9 Standalone** app runs the full ITACHI on
+hands-free. On Android, the **0.5.10 Standalone** app runs the full ITACHI on
 the phone itself: voice chat, photo vision, deep phone controls, and
 long-term memory, with no PC or server needed.
 
@@ -163,16 +163,16 @@ One-click downloads (latest release):
 
 | Platform | Download | Install |
 |---|---|---|
-| **Android (Standalone) 0.5.9** | [**APK**](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.9/ITACHI-0.5.9-Android-Standalone.apk) | Tap to install (future updates happen inside the app) — full ITACHI on the phone, no PC needed ([guide](docs/ANDROID.md)) |
-| Linux 0.5.9 | [AppImage](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.9/ITACHI-0.5.9-x86_64.AppImage) | `chmod +x` once, double-click |
-| Windows 0.5.8 Setup / 0.5.9 Portable zip below | [Setup.exe](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.8/ITACHI-0.5.8-Setup.exe) | Double-click, desktop icon appears |
-| macOS 0.5.8 (0.5.9 build pending) | [ITACHI.app zip](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.8/ITACHI-0.5.8-macOS.zip) | Unzip, drag to Applications, right-click → Open |
-| Android (Remote) 0.5.9 | [APK](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.9/ITACHI-0.5.9-Android-Remote.apk) | Tap to install — control your laptop from the phone |
+| **Android (Standalone) 0.5.10** | [**APK**](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.10/ITACHI-0.5.10-Android-Standalone.apk) | Tap to install (future updates happen inside the app) — full ITACHI on the phone, no PC needed ([guide](docs/ANDROID.md)) |
+| Linux 0.5.10 | [AppImage](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.10/ITACHI-0.5.10-x86_64.AppImage) | `chmod +x` once, double-click |
+| Windows 0.5.8 Setup / 0.5.10 Portable zip below | [Setup.exe](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.8/ITACHI-0.5.8-Setup.exe) | Double-click, desktop icon appears |
+| macOS 0.5.8 (0.5.10 build pending) | [ITACHI.app zip](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.8/ITACHI-0.5.8-macOS.zip) | Unzip, drag to Applications, right-click → Open |
+| Android (Remote) 0.5.10 | [APK](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.10/ITACHI-0.5.10-Android-Remote.apk) | Tap to install — control your laptop from the phone |
 
-Portable/alternate builds: [Windows zip](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.9/ITACHI-0.5.9-Windows-Portable.zip) ·
-[Linux .deb](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.9/itachi_0.5.9_amd64.deb) ·
-[Android PWA guide](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.9/ITACHI-0.5.9-Android-PWA.zip) ·
-[SHA-256 checksums (0.5.9)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.9/ITACHI-0.5.9-SHA256SUMS.txt)
+Portable/alternate builds: [Windows zip](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.10/ITACHI-0.5.10-Windows-Portable.zip) ·
+[Linux .deb](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.10/itachi_0.5.10_amd64.deb) ·
+[Android PWA guide](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.10/ITACHI-0.5.10-Android-PWA.zip) ·
+[SHA-256 checksums (0.5.10)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.10/ITACHI-0.5.10-SHA256SUMS.txt)
 
 > Never install ITACHI APKs from third-party sites — only from
 > [Releases](https://github.com/vanshkhandekar/ITACHI/releases) here.
@@ -183,11 +183,11 @@ Portable/alternate builds: [Windows zip](https://github.com/vanshkhandekar/ITACH
 > desktop needs Python 3.10+ and internet for one-time setup.
 
 ### Linux (Arch / Ubuntu / Debian / Fedora)
-1. Download `ITACHI-0.5.9-x86_64.AppImage` from
+1. Download `ITACHI-0.5.10-x86_64.AppImage` from
    [Releases](https://github.com/vanshkhandekar/ITACHI/releases/latest)
 2. One-time permission, then double-click:
    ```bash
-   chmod +x ITACHI-0.5.9-x86_64.AppImage
+   chmod +x ITACHI-0.5.10-x86_64.AppImage
    ```
 3. Double-click the file — it installs itself, creates a desktop icon,
    and opens its own app window (no browser URL needed).
@@ -197,14 +197,14 @@ Portable/alternate builds: [Windows zip](https://github.com/vanshkhandekar/ITACH
 A `.deb` package and a Linux tarball are also attached to each release.
 
 ### Windows
-Download `ITACHI-0.5.9-Setup.exe` and double-click. It installs to your
+Download `ITACHI-0.5.10-Setup.exe` and double-click. It installs to your
 user folder, creates Desktop and Start Menu icons, registers an
 uninstaller, and launches ITACHI. Your data and API keys are preserved
 on reinstall. Unsigned build: SmartScreen may warn — *More info → Run
 anyway*. A portable zip is also attached to the release.
 
 ### macOS
-Download `ITACHI-0.5.9-macOS.zip`, unzip, drag `ITACHI.app` to
+Download `ITACHI-0.5.10-macOS.zip`, unzip, drag `ITACHI.app` to
 Applications, then right-click → *Open* the first time (unsigned app,
 Gatekeeper). Intel and Apple Silicon companion binaries are included.
 
@@ -213,7 +213,7 @@ Gatekeeper). Intel and Apple Silicon companion binaries are included.
 Two APKs, both installable side by side. Full Standalone guide:
 **[docs/ANDROID.md](docs/ANDROID.md)**.
 
-- **ITACHI Standalone 0.5.9** (`ITACHI-0.5.9-Android-Standalone.apk`) —
+- **ITACHI Standalone 0.5.10** (`ITACHI-0.5.10-Android-Standalone.apk`) —
   the full ITACHI on your phone, no PC needed, **no local LLM** (cloud
   Groq/Gemini chat, Gemini vision, Fish Audio voice by design):
   futuristic minimalist HUD, Sharingan/Rinnegan eye, photo vision
@@ -223,14 +223,14 @@ Two APKs, both installable side by side. Full Standalone guide:
   recall, floating mini eye, customize/presets, and a light security
   check. Keys are stored encrypted in the Android Keystore.
   **NOT TESTED on a physical phone yet.**
-- **ITACHI Remote** (`ITACHI-0.5.9-Android-Remote.apk`) — control your
+- **ITACHI Remote** (`ITACHI-0.5.10-Android-Remote.apk`) — control your
   laptop from the phone: connect with your PC's ITACHI address + token
   (same Wi-Fi), then voice commands, eye switch, apps/files/system,
   screenshot, pentest and emergency stop, all from the phone.
 
 **Standalone setup, step by step:**
 
-1. Download `ITACHI-0.5.9-Android-Standalone.apk` from the table above
+1. Download `ITACHI-0.5.10-Android-Standalone.apk` from the table above
    (on the phone, or copy it over by USB/Drive/message).
 2. Tap the APK. If Android blocks it, tap **Settings** on the prompt and
    allow **Install unknown apps** for that browser/file manager, then
@@ -329,8 +329,8 @@ Details: [ARCHITECTURE.md](ARCHITECTURE.md) ·
 - [x] In-tool updates from GitHub Releases, data preserved
 - [ ] Physical validation: Arch/KDE laptop mic, wake word, tray, popup
 - [x] Android Standalone 0.5.3: vision, deep phone integration, SQLite memory (documented/built)
-- [x] Android Standalone 0.5.9: Android 13+ permissions, battery optimization, system toggles, floating eye FAB, offline calculator/converter/notes, red/black themes, SQLite reminders (documented/built)
-- [ ] Physical validation: Android Standalone 0.5.9 on a real phone (NOT TESTED yet)
+- [x] Android Standalone 0.5.10: Android 13+ permissions, battery optimization, system toggles, floating eye FAB, offline calculator/converter/notes, red/black themes, SQLite reminders (documented/built)
+- [ ] Physical validation: Android Standalone 0.5.10 on a real phone (NOT TESTED yet)
 - [x] Windows / macOS / Android one-click packages (runtime validation on real devices pending)
 - [ ] Android PWA notifications
 - [ ] Go companion hardening items
