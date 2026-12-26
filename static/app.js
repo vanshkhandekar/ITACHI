@@ -972,6 +972,7 @@ const pageLoaders = {
   security: loadSecurity, settings: loadSettings,
   focus: loadFocus, vision: loadVision, "computer-use": loadComputerUse,
   cyber: loadCyber, pentest: loadPentest, orchestration: loadOrchestration, skills: loadSkills,
+  tools: async () => {},
 };
 function showPage(name) {
   document.body.dataset.page = name;  // live-bg intensity per page

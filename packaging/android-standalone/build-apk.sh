@@ -11,8 +11,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="${VERSION:-0.5.8}"
-VERSION_CODE="${VERSION_CODE:-508}"
+VERSION="${VERSION:-0.5.9}"
+VERSION_CODE="${VERSION_CODE:-509}"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
 BT="$SDK/build-tools/34.0.0"
 PLATFORM="$SDK/platforms/android-34/android.jar"
@@ -39,6 +39,7 @@ mkdir -p "$WORK/classes" "$WORK/dex" "$WORK/compiled" "$WORK/gen" \
 cp "$STATIC_DIR"/index.html "$STATIC_DIR"/mini.html \
    "$STATIC_DIR"/app.js "$STATIC_DIR"/shell.js \
    "$STATIC_DIR"/style.css "$STATIC_DIR"/shell.css \
+   "$STATIC_DIR"/simple.js "$STATIC_DIR"/simple.css \
    "$STATIC_DIR"/icon.svg "$STATIC_DIR"/manifest.json \
    "$STATIC_DIR"/test-page.html "$WORK/assets/www/"
 cp local-core.js "$WORK/assets/www/local-core.js"
@@ -50,7 +51,7 @@ import pathlib, sys
 www = pathlib.Path(sys.argv[1])
 version = sys.argv[2]
 for name in ("index.html", "mini.html", "app.js", "shell.js",
-             "style.css", "shell.css", "manifest.json"):
+             "style.css", "shell.css", "simple.js", "simple.css", "manifest.json"):
     p = www / name
     if not p.exists():
         continue

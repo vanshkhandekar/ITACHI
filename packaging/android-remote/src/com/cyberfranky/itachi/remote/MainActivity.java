@@ -737,18 +737,10 @@ public class MainActivity extends Activity {
         GridLayout grid = new GridLayout(this);
         grid.setColumnCount(2);
         String[][] actions = {
-                {"🎙  Voice Command", "voice"},
                 {"💬  Chat", "chat"},
-                {"🖥  Full PC UI", "webui"},
-                {"📸  Screenshot", "screenshot"},
-                {"👁  Eye: Sharingan / Rinnegan", "eye"},
-                {"🎯  Deep Focus", "focus"},
-                {"🪟  Popup Eye", "popup"},
-                {"🤖  Computer Use", "cu"},
-                {"📁  Apps / Files / System", "device"},
-                {"🛡  Pentest", "pentest"},
+                {"🎙  Voice", "voice"},
+                {"🧰  Tools", "tools"},
                 {"⚙  Settings", "settings"},
-                {"🔌  Connection", "connect"},
         };
         for (String[] a : actions) {
             Button b = actionButton(a[0], CARD, TEXT);
@@ -814,8 +806,30 @@ public class MainActivity extends Activity {
             case "cu": showComputerUse(); break;
             case "device": showDevicePanel(); break;
             case "pentest": showPentest(); break;
+            case "tools": showTools(); break;
             case "settings": showSettings(); break;
             case "connect": showConnect(null); break;
+        }
+    }
+
+
+    private void showTools() {
+        LinearLayout col = panel("Tools");
+        col.addView(label("Everything advanced lives here. Nothing was removed.", 14, MUTED, false));
+        col.addView(space(10));
+        String[][] actions = {
+                {"🖥  Full PC UI", "webui"}, {"📸  Screenshot", "screenshot"},
+                {"👁  Eye: Sharingan / Rinnegan", "eye"}, {"🎯  Deep Focus", "focus"},
+                {"🪟  Popup Eye", "popup"}, {"🤖  Computer Use", "cu"},
+                {"📁  Apps / Files / System", "device"}, {"🛡  Pentest", "pentest"},
+                {"🔌  Connection", "connect"},
+        };
+        for (String[] a : actions) {
+            Button b = actionButton(a[0], CARD, TEXT);
+            b.setMinHeight(dp(56));
+            final String key = a[1];
+            b.setOnClickListener(v -> onAction(key));
+            col.addView(b); col.addView(space(8));
         }
     }
 
@@ -1673,7 +1687,7 @@ public class MainActivity extends Activity {
         col.addView(conn);
         col.addView(space(10));
 
-        Button upd = actionButton("⬆ Check for updates (0.5.8)", CARD, TEXT);
+        Button upd = actionButton("⬆ Check for updates (0.5.9)", CARD, TEXT);
         upd.setOnClickListener(v -> checkRemoteUpdate());
         col.addView(upd);
         col.addView(space(10));
@@ -1692,7 +1706,7 @@ public class MainActivity extends Activity {
                 }));
         col.addView(forget);
         col.addView(space(16));
-        col.addView(label("ITACHI Remote 0.5.8 • Created by Cyber Franky\n"
+        col.addView(label("ITACHI Remote 0.5.9 • Created by Cyber Franky\n"
                 + "Token is stored AES-256-GCM encrypted (Android "
                 + "Keystore). Same Wi-Fi or Tailscale only — never "
                 + "expose the laptop to the public internet without "
@@ -1718,7 +1732,7 @@ public class MainActivity extends Activity {
                 String sha = m.optString("remote_sha256", "");
                 ui.post(() -> {
                     if (url.isEmpty()) { log("No Remote update available in the latest release manifest."); return; }
-                    if ("0.5.8".equals(ver)) { log("ITACHI Remote is up to date (0.5.8)."); return; }
+                    if ("0.5.9".equals(ver)) { log("ITACHI Remote is up to date (0.5.9)."); return; }
                     confirm("Update available: " + ver,
                         "Download and install ITACHI Remote " + ver + "? Your laptop pairing, token and settings stay.",
                         () -> downloadRemoteUpdate(url, sha));

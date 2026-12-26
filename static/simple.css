@@ -1,0 +1,22 @@
+/* ITACHI 0.5.9 simple IA: same black/crimson eye, fewer choices up front */
+nav#tabs button[data-page]:not([data-page="dashboard"]):not([data-page="chat"]):not([data-page="voice"]):not([data-page="settings"]):not([data-page="tools"]){display:none!important}
+#sideFoot .legend,#sideFoot>div.small{display:none}
+#breadcrumb{padding:10px 18px 0;color:#ffb3ba;font-size:14px}
+#breadcrumb b{color:#fff}
+.home-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin:14px 0}
+.home-card{text-align:left;padding:20px;border-radius:16px;border:1px solid rgba(255,60,80,.45);background:linear-gradient(145deg,rgba(90,0,12,.55),rgba(10,10,14,.92));color:#fff;cursor:pointer}
+.home-card b{display:block;font-size:21px;margin-bottom:6px}
+.home-card span{color:#f3c6cb;font-size:14px;line-height:1.45}
+.home-card:hover{border-color:#ff334d;transform:translateY(-1px)}
+.tools-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+.tools-grid button{padding:18px;text-align:left;border-radius:14px;font-size:16px}
+.tools-grid small{display:block;color:#d8a7ad;margin-top:5px;font-weight:400}
+.settings-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.settings-tabs button{padding:11px 16px;border-radius:999px;font-size:15px}
+.settings-tabs button.active{background:#c8001e;color:#fff;border-color:#ff4d63}
+#settingsSearch{width:100%;padding:13px 15px;font-size:16px;border-radius:12px}
+.setup-overlay{position:fixed;inset:0;z-index:999;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;padding:18px}
+.setup-box{max-width:560px;width:100%;background:#100407;border:1px solid #e01e37;border-radius:20px;padding:26px;box-shadow:0 0 50px rgba(224,30,55,.35)}
+.setup-box h2{margin:4px 0 10px}.setup-step{font-size:17px;line-height:1.55;color:#f3d7da}
+.setup-dots{display:flex;gap:7px;margin:16px 0}.setup-dots i{width:34px;height:6px;border-radius:9px;background:#4a1119}.setup-dots i.on{background:#ff213e}
+@media(max-width:700px){.home-cards{grid-template-columns:1fr 1fr}.home-card{padding:15px}.home-card b{font-size:17px}}

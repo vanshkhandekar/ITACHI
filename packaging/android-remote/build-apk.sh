@@ -8,8 +8,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="${VERSION:-0.5.8}"
-VERSION_CODE="${VERSION_CODE:-580}"
+VERSION="${VERSION:-0.5.9}"
+VERSION_CODE="${VERSION_CODE:-590}"
 TOOLCHAIN="${TOOLCHAIN:-$HOME/workspace/android-toolchain}"
 if [ -z "${JAVA_HOME:-}" ] && [ -x "$TOOLCHAIN/jdk/bin/javac" ]; then
     JAVA_HOME="$TOOLCHAIN/jdk"

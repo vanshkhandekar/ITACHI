@@ -8,6 +8,7 @@
 <link rel="icon" href="/static/icon.svg">
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/shell.css">
+<link rel="stylesheet" href="/static/simple.css">
 </head>
 <body data-orb="idle" data-page="dashboard">
 <a class="skip-link" href="#mainArea">Skip to main content</a>
@@ -19,7 +20,7 @@
   <button id="sidebarToggle" class="tb-btn" aria-expanded="true" aria-controls="sidebar" title="Collapse sidebar (Ctrl+B)">&#9776; <span class="nav-label">Collapse</span></button>
   <div id="brand">
     <svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><circle cx="24.0" cy="24.0" r="19.200000000000003" fill="#050103"/><circle cx="24.0" cy="24.0" r="18.14" fill="#d9041d"/><circle cx="24.0" cy="24.0" r="10.94" fill="none" stroke="#050103" stroke-width="1.00"/><g fill="#050103"><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(-90 24.0 24.0)"/><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(30 24.0 24.0)"/><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(150 24.0 24.0)"/></g><circle cx="24.0" cy="24.0" r="3.55" fill="#050103"/></svg>
-    <div><h1>ITACHI <span class="ver-tag" title="Signature UI refinement">0.5.8</span></h1><div class="tag">Your Intelligence. Your Control.<br>No Limits.</div><div class="tag creator-brand" style="margin-top:8px;font-size:17px;font-weight:800;letter-spacing:.03em;line-height:1.3;color:#ffd7db;text-transform:uppercase">ITACHI — Created by Cyber Franky</div></div>
+    <div><h1>ITACHI <span class="ver-tag" title="Signature UI refinement">0.5.9</span></h1><div class="tag">Your Intelligence. Your Control.<br>No Limits.</div><div class="tag creator-brand" style="margin-top:8px;font-size:17px;font-weight:800;letter-spacing:.03em;line-height:1.3;color:#ffd7db;text-transform:uppercase">ITACHI — Created by Cyber Franky</div></div>
   </div>
   <nav id="tabs" aria-label="Primary">
       <button data-page="dashboard" class="active" onclick="showPage('dashboard')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span class="nav-label">Main Dashboard</span></button>
@@ -107,7 +108,13 @@
 <section class="page active" id="page-dashboard">
   <div class="card" id="briefingCard" style="display:none"><h3>Opening briefing</h3>
     <div id="briefingOut" class="muted">Loading…</div></div>
-  <div class="hud-frame" id="hudFrame">
+  <div class="home-cards" aria-label="Start here">
+<button class="home-card" onclick="showPage('chat')"><b>Chat</b><span>Type and ask ITACHI anything.</span></button>
+<button class="home-card" onclick="showPage('voice')"><b>Voice</b><span>Talk hands-free. Say "Itachi activate".</span></button>
+<button class="home-card" onclick="openSettingsTab('api')"><b>API Keys</b><span>Add Groq, Gemini, Colab or Fish keys here.</span></button>
+<button class="home-card" onclick="openSettingsTab('about')"><b>About &amp; Update</b><span>Version, creator and one-tap update.</span></button>
+</div>
+<div class="hud-frame" id="hudFrame">
     <div class="hud-corner tl"></div><div class="hud-corner tr"></div>
     <div class="hud-corner bl"></div><div class="hud-corner br"></div>
     <div class="hud-topbar">
@@ -822,6 +829,30 @@
   <div class="card"><h3>Installed skills</h3><div id="skillList" class="muted">Loading…</div></div>
 </section>
 
+<!-- TOOLS HUB: every advanced page, one simple place -->
+<section class="page" id="page-tools">
+<div class="pagehead"><div><h2>Tools</h2><p>Everything advanced lives here. Home, Chat, Voice and Settings stay simple.</p></div></div>
+<div class="card"><div class="tools-grid">
+<button onclick="showPage('focus')">Deep Focus<small>Full-screen eye and talk mode</small></button>
+<button onclick="showPage('vision')">Vision<small>Photo and screenshot questions</small></button>
+<button onclick="showPage('agents')">Agents<small>Specialist AI helpers</small></button>
+<button onclick="showPage('models')">AI Providers<small>Models, fallback and usage</small></button>
+<button onclick="showPage('studio')">Voice Studio<small>Fish voices, preview and select</small></button>
+<button onclick="showPage('memory')">Memory<small>Saved facts and preferences</small></button>
+<button onclick="showPage('automation')">Reminders<small>Tasks and scheduled work</small></button>
+<button onclick="showPage('pc')">PC Control<small>Paired laptop actions</small></button>
+<button onclick="showPage('computer-use')">Computer Use<small>Plan, act and verify on PC</small></button>
+<button onclick="showPage('browser')">Browser<small>Open and read websites</small></button>
+<button onclick="showPage('files')">Files<small>Browse allowed folders</small></button>
+<button onclick="showPage('system')">System<small>CPU, RAM and logs</small></button>
+<button onclick="showPage('security')">Security<small>Permissions and emergency stop</small></button>
+<button onclick="showPage('cyber')">Cybersecurity<small>Authorized targets and findings</small></button>
+<button onclick="showPage('pentest')">Website Pentest<small>Scan your own website</small></button>
+<button onclick="showPage('orchestration')">Orchestration<small>Agent pipelines</small></button>
+<button onclick="showPage('skills')">Skills<small>Plugins and custom skills</small></button>
+<button onclick="openSettingsTab('advanced')">Advanced Settings<small>Diagnostics and backend</small></button>
+</div></div></section>
+
 <!-- 14 SETTINGS -->
 <section class="page" id="page-settings">
   <div class="pagehead"><div><h2>Settings &amp; Integrations</h2>
@@ -829,7 +860,7 @@
   <div class="card"><h3>About</h3>
     <p class="creator-brand" style="font-size:28px;font-weight:800;letter-spacing:.03em;line-height:1.25;color:#ffd7db;text-transform:uppercase;margin:6px 0">ITACHI — Created by Cyber Franky</p>
     <p class="muted">Your Intelligence. Your Control. No Limits.</p>
-    <p class="muted small">Version <b id="aboutVersion">0.5.8</b> · Updates install inside ITACHI — your data, keys and settings stay. No need to download the file again.</p>
+    <p class="muted small">Version <b id="aboutVersion">0.5.9</b> · Updates install inside ITACHI — your data, keys and settings stay. No need to download the file again.</p>
     <div class="row"><div style="flex:3"><label>Update manifest URL</label>
       <input id="updateManifestUrl" placeholder="https://…/update.json (leave empty for default)"></div></div>
     <div class="btnrow"><button onclick="checkForUpdates()">Check for updates</button>
@@ -1191,5 +1222,6 @@
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="/static/app.js"></script>
 <script src="/static/shell.js"></script>
+<script src="/static/simple.js"></script>
 </body>
 </html>

@@ -111,7 +111,7 @@ const pngBytes = () => {
   };
   const s = loadCore({bridge, seed, fetchImpl});
   const core = s.__ITACHI_STANDALONE__;
-  assert.strictEqual(core.version, "0.5.8");
+  assert.strictEqual(core.version, "0.5.9");
   assert.strictEqual(core.migration.migrated, true);
   assert.strictEqual(core.migration.counts.memory, 1);
   assert.strictEqual(core.migration.counts.conversations, 1);
@@ -336,4 +336,4 @@ def test_ui_injection_source():
                    "android=1", "itachi-android-053-css"):
         assert needle in src, needle
     assert "orbCanvas" not in src.split("Android UI")[1]
-    assert 'var VERSION = "0.5.8"' in src
+    assert 'var VERSION = "0.5.9"' in src

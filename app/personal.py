@@ -445,7 +445,7 @@ def _pinned_request(method: str, url: str, timeout: float,
         pinned_host = f"[{ip}]" if ip.version == 6 else str(ip)
         pinned = urlunparse(u._replace(netloc=f"{pinned_host}:{port}",
                                        fragment=""))
-        hdrs = {"User-Agent": "ITACHI-Calendar/0.5.8",
+        hdrs = {"User-Agent": "ITACHI-Calendar/0.5.9",
                 "Host": host if port == 443 else f"{host}:{port}"}
         hdrs.update(headers or {})
         hdrs["Host"] = host if port == 443 else f"{host}:{port}"

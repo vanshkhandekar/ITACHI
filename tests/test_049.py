@@ -33,7 +33,7 @@ def setup_db():
 
 
 def test_version_current():
-    assert __version__ in ("0.5.0", "0.5.1", "0.5.5", "0.5.6", "0.5.7", "0.5.8")
+    assert __version__ in ("0.5.0", "0.5.1", "0.5.5", "0.5.6", "0.5.7", "0.5.8", "0.5.9")
     assert client.get("/api/health").json()["version"] == __version__
     assert f">{__version__}</span>" in client.get("/").text
 
