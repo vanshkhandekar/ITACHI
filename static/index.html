@@ -19,7 +19,7 @@
   <button id="sidebarToggle" class="tb-btn" aria-expanded="true" aria-controls="sidebar" title="Collapse sidebar (Ctrl+B)">&#9776; <span class="nav-label">Collapse</span></button>
   <div id="brand">
     <svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><circle cx="24.0" cy="24.0" r="19.200000000000003" fill="#050103"/><circle cx="24.0" cy="24.0" r="18.14" fill="#d9041d"/><circle cx="24.0" cy="24.0" r="10.94" fill="none" stroke="#050103" stroke-width="1.00"/><g fill="#050103"><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(-90 24.0 24.0)"/><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(30 24.0 24.0)"/><path d="M36.83 16.13 C38.01 18.69 38.80 21.44 38.88 23.61 A3.94 3.94 0 1 1 32.63 20.82 C36.20 18.88 36.52 16.92 36.83 16.13 Z" transform="rotate(150 24.0 24.0)"/></g><circle cx="24.0" cy="24.0" r="3.55" fill="#050103"/></svg>
-    <div><h1>ITACHI <span class="ver-tag" title="Signature UI refinement">0.5.6</span></h1><div class="tag">Your Intelligence. Your Control.<br>No Limits.</div><div class="tag creator-brand" style="margin-top:8px;font-size:17px;font-weight:800;letter-spacing:.03em;line-height:1.3;color:#ffd7db;text-transform:uppercase">ITACHI — Created by Cyber Franky</div></div>
+    <div><h1>ITACHI <span class="ver-tag" title="Signature UI refinement">0.5.7</span></h1><div class="tag">Your Intelligence. Your Control.<br>No Limits.</div><div class="tag creator-brand" style="margin-top:8px;font-size:17px;font-weight:800;letter-spacing:.03em;line-height:1.3;color:#ffd7db;text-transform:uppercase">ITACHI — Created by Cyber Franky</div></div>
   </div>
   <nav id="tabs" aria-label="Primary">
       <button data-page="dashboard" class="active" onclick="showPage('dashboard')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span class="nav-label">Main Dashboard</span></button>
@@ -350,7 +350,7 @@
 <!-- 5 MODEL MANAGER -->
 <section class="page" id="page-models">
   <div class="pagehead"><div><h2>AI Model Manager</h2>
-  <p>Add any provider — Groq, Gemini, OpenAI, Anthropic, OpenRouter, DeepSeek, Together, Cerebras, Ollama, LM Studio or a custom OpenAI-compatible endpoint. Keys are encrypted and masked. Changing the model never changes the voice.</p></div></div>
+  <p>Add any provider — Groq, Gemini, OpenAI, Anthropic, OpenRouter, DeepSeek, Together, Cerebras, or a custom OpenAI-compatible endpoint. Keys are encrypted and masked. Changing the model never changes the voice.</p></div></div>
   <div class="card"><h3>Chat AI = multiple APIs, by need</h3>
     <p class="muted">Add <b>many providers</b> (Groq, Gemini, OpenRouter, Cerebras, custom…)
     and <b>many keys per provider</b> (rotation). Set <b>fallback order</b> so a failed
@@ -829,14 +829,75 @@
   <div class="card"><h3>About</h3>
     <p class="creator-brand" style="font-size:28px;font-weight:800;letter-spacing:.03em;line-height:1.25;color:#ffd7db;text-transform:uppercase;margin:6px 0">ITACHI — Created by Cyber Franky</p>
     <p class="muted">Your Intelligence. Your Control. No Limits.</p>
-    <p class="muted small">Version <b id="aboutVersion">0.5.6</b> · Updates install inside ITACHI — your data, keys and settings stay. No need to download the file again.</p>
+    <p class="muted small">Version <b id="aboutVersion">0.5.7</b> · Updates install inside ITACHI — your data, keys and settings stay. No need to download the file again.</p>
     <div class="row"><div style="flex:3"><label>Update manifest URL</label>
       <input id="updateManifestUrl" placeholder="https://…/update.json (leave empty for default)"></div></div>
     <div class="btnrow"><button onclick="checkForUpdates()">Check for updates</button>
       <button id="updateInstallBtn" onclick="installUpdate()" disabled>Download &amp; install update</button></div>
     <div id="updateStatus" class="muted" style="margin-top:8px"></div></div>
   <div class="card"><h3>Integrations</h3><div id="integrationList" style="margin-top:10px"></div>
-    <div id="calendarEmailState" style="margin-top:10px"></div></div>
+    <div id="calendarEmailState" style="margin-top:10px"></div>
+    <h3 style="margin-top:18px">Google Calendar — connect</h3>
+    <p class="muted">Easiest: in Google Calendar open <b>Settings → your calendar →
+    Integrate calendar</b> and copy the <b>Secret address in iCal format</b>.
+    Paste it here, Save, then Test connection. ITACHI stays honestly
+    <b>disconnected</b> until you enter it and the test succeeds — nothing is
+    read before that. The secret link is encrypted on this device and never
+    shown again. Local notes and reminders keep working either way.</p>
+    <div class="row"><div style="flex:3"><label>Calendar ICS secret URL (https)</label>
+      <input id="calIcsUrl" type="password" autocomplete="off"
+        placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"></div></div>
+    <p class="muted" style="margin-top:10px">Advanced alternative — Google OAuth client
+    (from your own Google Cloud project). Client secret and refresh token are
+    encrypted and never shown again; leave a field blank to keep the saved value.</p>
+    <div class="row">
+      <div><label>Google OAuth client ID</label>
+        <input id="calClientId" autocomplete="off" placeholder="…apps.googleusercontent.com"></div>
+      <div><label>Google OAuth client secret</label>
+        <input id="calClientSecret" type="password" autocomplete="off" placeholder="saved value stays hidden"></div>
+    </div>
+    <div class="row">
+      <div><label>Google OAuth refresh token</label>
+        <input id="calRefreshToken" type="password" autocomplete="off" placeholder="saved value stays hidden"></div>
+      <div><label>Calendar ID</label>
+        <input id="calCalendarId" autocomplete="off" placeholder="primary"></div>
+    </div>
+    <div class="btnrow">
+      <button class="act" onclick="saveCalendarSettings()">Save calendar settings</button>
+      <button onclick="testCalendarConnection()">Test connection</button>
+      <button class="danger" onclick="disconnectCalendar()">Disconnect calendar</button>
+    </div>
+    <div id="calendarConnectOut" class="muted" style="margin-top:8px"></div>
+    <h3 style="margin-top:18px">Email (IMAP) — connect</h3>
+    <p class="muted">Gmail: host <b>imap.gmail.com</b>, port <b>993</b>, SSL on, and an
+    <b>app password</b> (Google Account → Security → App passwords; needs
+    2-Step Verification) — never your normal account password. The app
+    password is encrypted on this device, never shown again and never logged.
+    ITACHI stays honestly <b>disconnected</b> until the test login succeeds.</p>
+    <div class="row">
+      <div><label>IMAP host</label>
+        <input id="emailHost" autocomplete="off" placeholder="imap.gmail.com"></div>
+      <div><label>IMAP port</label>
+        <input id="emailPort" type="number" min="1" max="65535" placeholder="993"></div>
+      <div><label>Email address</label>
+        <input id="emailAddress" type="email" autocomplete="off" placeholder="you@example.com"></div>
+    </div>
+    <div class="row">
+      <div><label>App password</label>
+        <input id="emailAppPassword" type="password" autocomplete="off" placeholder="saved value stays hidden"></div>
+      <div><label>Mailbox</label>
+        <input id="emailMailbox" autocomplete="off" placeholder="INBOX"></div>
+      <div><label class="checkline"><input type="checkbox" id="emailUseSsl" checked>
+        SSL (port 993; off = STARTTLS, password still never sent plain)</label></div>
+    </div>
+    <div class="btnrow">
+      <button class="act" onclick="saveEmailSettings()">Save email settings</button>
+      <button onclick="testEmailConnection()">Test connection</button>
+      <button class="danger" onclick="disconnectEmail()">Disconnect email</button>
+    </div>
+    <div id="emailConnectOut" class="muted" style="margin-top:8px"></div>
+    <p class="muted" style="margin-top:10px">Created by Cyber Franky · Calendar/email
+    settings and secrets stay on this device — they are never uploaded to GitHub.</p></div>
   <div class="card"><h3>Resource mode</h3>
     <p class="muted">Low gates the browser agent + OCR off and runs one agent/chat at a time. Balanced is the default. Advanced raises parallelism. Caps are enforced by the backend, not just displayed.</p>
     <div class="row"><div><label>Mode</label><select id="resourceModeSel2" onchange="setResourceMode(this.value)">
@@ -1095,8 +1156,9 @@
     Tailscale/VPN, open ITACHI on the phone (browser/PWA), enter the auth
     token if set, companion paired on the laptop. Voice commands from the
     phone queue securely to the laptop companion. Never expose ITACHI to
-    the public internet without a token. Calendar/email connectors show
-    their honest disconnected state in Integrations until configured;
+    the public internet without a token. Calendar (Google ICS/OAuth) and
+    email (IMAP) connect in Integrations above and show their honest
+    disconnected state until you save settings and a test succeeds;
     local notes/reminders work meanwhile.</p>
     <p class="muted">Laptop actions run through the paired companion with
     its allowlist and permission tiers. Physical laptop and microphone

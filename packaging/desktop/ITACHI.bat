@@ -5,14 +5,14 @@ if not exist .venv\Scripts\python.exe (
   echo ITACHI first-time setup...
   python -m venv .venv
 )
-REM Marker sirf successful install ke baad — failed setup dobara try hoga
+REM Marker only after successful install - failed setup retries
 if not exist .venv\.itachi-setup-ok (
-  echo Requirements install ho rahe hain, internet chahiye...
+  echo Installing requirements, internet required...
   .venv\Scripts\pip install -q --retries 5 --timeout 30 -r requirements.txt
   if not exist .venv\Lib\site-packages\fastapi .venv\Scripts\pip install -q --retries 5 --timeout 30 -r requirements.txt
   if not exist .venv\Lib\site-packages\fastapi .venv\Scripts\pip install -q --retries 5 --timeout 30 -r requirements.txt
   if not exist .venv\Lib\site-packages\fastapi (
-    echo ERROR: requirements install fail. Internet check karke ITACHI dobara kholo.
+    echo ERROR: requirements install failed. Check internet and reopen ITACHI.
     pause
     exit /b 1
   )

@@ -3,6 +3,13 @@ package com.cyberfranky.itachi.remote;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
+import android.database.Cursor;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.Settings;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -56,6 +63,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -63,6 +72,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -1663,6 +1673,11 @@ public class MainActivity extends Activity {
         col.addView(conn);
         col.addView(space(10));
 
+        Button upd = actionButton("⬆ Check for updates (0.5.7)", CARD, TEXT);
+        upd.setOnClickListener(v -> checkRemoteUpdate());
+        col.addView(upd);
+        col.addView(space(10));
+
         Button forget = actionButton("Forget laptop + token", "#5c0a16",
                 "#ffd7dd");
         forget.setOnClickListener(v -> confirm("Forget this laptop?",
@@ -1677,12 +1692,99 @@ public class MainActivity extends Activity {
                 }));
         col.addView(forget);
         col.addView(space(16));
-        col.addView(label("ITACHI Remote 0.5.2 • Created by Cyber Franky\n"
+        col.addView(label("ITACHI Remote 0.5.7 • Created by Cyber Franky\n"
                 + "Token is stored AES-256-GCM encrypted (Android "
                 + "Keystore). Same Wi-Fi or Tailscale only — never "
                 + "expose the laptop to the public internet without "
                 + "a token.", 12, MUTED, false));
         addOutput(col);
+    }
+
+
+    // ---- in-app update: manifest -> DownloadManager -> SHA-256 -> install ----
+    private void checkRemoteUpdate() {
+        log("Checking for updates…");
+        io.execute(() -> {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(
+                    "https://raw.githubusercontent.com/vanshkhandekar/ITACHI/main/update.json").openConnection();
+                c.setConnectTimeout(10000); c.setReadTimeout(10000);
+                BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
+                StringBuilder sb = new StringBuilder(); String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                JSONObject m = new JSONObject(sb.toString());
+                String ver = m.optString("version", "");
+                String url = m.optString("remote_url", "");
+                String sha = m.optString("remote_sha256", "");
+                ui.post(() -> {
+                    if (url.isEmpty()) { log("No Remote update available in the latest release manifest."); return; }
+                    if ("0.5.7".equals(ver)) { log("ITACHI Remote is up to date (0.5.7)."); return; }
+                    confirm("Update available: " + ver,
+                        "Download and install ITACHI Remote " + ver + "? Your laptop pairing, token and settings stay.",
+                        () -> downloadRemoteUpdate(url, sha));
+                });
+            } catch (Exception e) {
+                ui.post(() -> log("Update check failed: " + e.getMessage()));
+            }
+        });
+    }
+    private void downloadRemoteUpdate(String url, String sha256) {
+        try {
+            if (!url.startsWith("https://")) { log("Update URL must be HTTPS."); return; }
+            if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+                log("Allow ITACHI Remote to install updates in the settings screen that just opened, then tap Check for updates again.");
+                return;
+            }
+            final DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            String fn = url.substring(url.lastIndexOf('/') + 1);
+            if (!fn.endsWith(".apk")) fn = "ITACHI-Remote-update.apk";
+            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+            req.setTitle("ITACHI Remote update");
+            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fn);
+            req.setMimeType("application/vnd.android.package-archive");
+            final long id = dm.enqueue(req);
+            final String expected = sha256 == null ? "" : sha256.trim().toLowerCase(Locale.ROOT);
+            BroadcastReceiver done = new BroadcastReceiver() {
+                @Override public void onReceive(Context ctx, Intent i) {
+                    if (i.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1) != id) return;
+                    try { ctx.unregisterReceiver(this); } catch (Exception ignored) {}
+                    installRemoteDownload(dm, id, expected);
+                }
+            };
+            IntentFilter f = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(done, f, Context.RECEIVER_EXPORTED);
+            else registerReceiver(done, f);
+            log("Downloading update… the install screen will open when it finishes. Your pairing and settings stay.");
+        } catch (Exception e) { log("Update download failed: " + e.getMessage()); }
+    }
+    private void installRemoteDownload(DownloadManager dm, long id, String expected) {
+        try {
+            Cursor c = dm.query(new DownloadManager.Query().setFilterById(id));
+            int status = -1; String path = null;
+            if (c != null && c.moveToFirst()) {
+                status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                int li = c.getColumnIndex(DownloadManager.COLUMN_LOCAL_FILENAME);
+                if (li >= 0) path = c.getString(li);
+            }
+            if (c != null) c.close();
+            if (status != DownloadManager.STATUS_SUCCESSFUL) { log("Update download failed. Try again."); return; }
+            if (!expected.isEmpty() && path != null) {
+                MessageDigest md = MessageDigest.getInstance("SHA-256");
+                FileInputStream in = new FileInputStream(new File(path));
+                byte[] buf = new byte[65536]; int n;
+                while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+                in.close();
+                StringBuilder sb = new StringBuilder();
+                for (byte b : md.digest()) sb.append(String.format(Locale.ROOT, "%02x", b));
+                if (!expected.equals(sb.toString())) { log("Update failed its SHA-256 check — not installing."); return; }
+            }
+            Intent install = new Intent(Intent.ACTION_VIEW);
+            install.setDataAndType(dm.getUriForDownloadedFile(id), "application/vnd.android.package-archive");
+            install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(install);
+        } catch (Exception e) { log("Update install failed: " + e.getMessage()); }
     }
 
     // ------------------------------------------------------------------

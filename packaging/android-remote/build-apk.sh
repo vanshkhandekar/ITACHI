@@ -8,7 +8,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="${VERSION:-0.5.2}"
+VERSION="${VERSION:-0.5.7}"
+VERSION_CODE="${VERSION_CODE:-570}"
 TOOLCHAIN="${TOOLCHAIN:-$HOME/workspace/android-toolchain}"
 if [ -z "${JAVA_HOME:-}" ] && [ -x "$TOOLCHAIN/jdk/bin/javac" ]; then
     JAVA_HOME="$TOOLCHAIN/jdk"
@@ -41,7 +42,7 @@ mkdir -p "$WORK/classes" "$WORK/dex" "$WORK/compiled" "$WORK/gen" "$OUT_DIR"
 "$BT/aapt2" link -o "$WORK/unsigned.apk" -I "$PLATFORM" \
     --manifest AndroidManifest.xml --java "$WORK/gen" \
     --min-sdk-version 26 --target-sdk-version 34 \
-    --version-code 520 --version-name "$VERSION" \
+    --version-code "$VERSION_CODE" --version-name "$VERSION" \
     "$WORK/compiled/res.zip"
 
 # Java -> class files (Java 8 bytecode for d8)

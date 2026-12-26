@@ -20,7 +20,7 @@
  */
 (function () {
   "use strict";
-  var VERSION = "0.5.6";
+  var VERSION = "0.5.7";
   var bridge = window.AndroidBridge || null;
   var origFetch = window.fetch.bind(window);
 
@@ -2856,6 +2856,404 @@
     return full;
   }
 
+  // ------------------------------------------------ calendar / email
+  // Same connect options + API shapes as the PC build, feasible parts:
+  // - Calendar: ICS secret URL fetch + parse, and Google OAuth
+  //   (refresh-token) fetch, run from the phone. A WebView fetch can
+  //   still be blocked by the calendar host's CORS policy — that is
+  //   reported honestly, never faked as connected.
+  // - Email: IMAP settings are saved (app password in Keystore via
+  //   secretSet, never returned), but a WebView cannot open raw IMAP
+  //   sockets, so the IMAP login test needs the PC build. Status stays
+  //   honestly disconnected on the phone.
+  // - Nothing is "connected" until settings are entered AND a live
+  //   calendar test succeeds. Local notes/reminders keep working.
+  // Private-host guard: https only, local names and literal private /
+  // loopback / link-local IPs refused. (JS in a WebView cannot resolve
+  // DNS, so the PC build's resolve-and-pin check cannot run here.)
+  function integrationHostBlocked(host) {
+    host = String(host || "").toLowerCase().replace(/\.$/, "");
+    if (!host) return "URL has no host.";
+    if (host === "localhost" ||
+        /\.(local|internal|lan)$/.test(host))
+      return "Refused: '" + host + "' is a local host name.";
+    var m = host.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+    if (m) {
+      var a = +m[1], b = +m[2];
+      if (a === 10 || a === 127 || a === 0 ||
+          (a === 172 && b >= 16 && b <= 31) ||
+          (a === 192 && b === 168) ||
+          (a === 169 && b === 254) ||
+          (a === 100 && b >= 64 && b <= 127) ||
+          a >= 224)
+        return "Refused: '" + host + "' is a private/loopback address.";
+      return "";
+    }
+    if (/^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host))
+      return "Refused: ambiguous numeric host '" + host + "'.";
+    var h6 = host.replace(/^\[|\]$/g, "");
+    if (h6 === "::1" || /^fe[89ab]/i.test(h6) || /^f[cd]/i.test(h6))
+      return "Refused: '" + host + "' is a private/loopback address.";
+    return "";
+  }
+  function calendarStored() { return load("integration_calendar", {}); }
+  function emailStored() { return load("integration_email", {}); }
+  function calendarConfig() {
+    var s = calendarStored();
+    return {stored: s,
+      ics_url: secretGet("integration:calendar:ics_url"),
+      google_client_id: s.google_client_id || "",
+      google_client_secret: secretGet("integration:calendar:oauth_secret"),
+      google_refresh_token: secretGet("integration:calendar:refresh_token"),
+      google_calendar_id: s.google_calendar_id || "primary"};
+  }
+  function emailConfig() {
+    var s = emailStored();
+    return {stored: s, host: s.host || "", port: s.port || 993,
+      address: s.address || "", use_ssl: s.use_ssl !== false,
+      mailbox: s.mailbox || "INBOX",
+      app_password: secretGet("integration:email:app_password")};
+  }
+  function calendarStatus() {
+    var cfg = calendarConfig(), s = cfg.stored;
+    var configured = !!(cfg.ics_url || cfg.google_client_id);
+    var method = cfg.ics_url ? "ics"
+      : cfg.google_client_id && cfg.google_refresh_token ? "google_oauth"
+      : cfg.google_client_id ? "google_oauth_incomplete" : "none";
+    var host = "";
+    try { host = cfg.ics_url ? new URL(cfg.ics_url).hostname : ""; }
+    catch (e) { host = ""; }
+    var verified = !!(s.last_test_ok && s.last_verified_at && configured);
+    var detail;
+    if (verified) detail = s.last_test_summary ||
+      "Calendar is connected (verified by a live test).";
+    else if (configured)
+      detail = "Calendar is disconnected: settings are saved on this " +
+        "phone but not verified yet, so ITACHI does not read your " +
+        "calendar. Run Test connection in Settings > Integrations." +
+        (s.last_test_error ? " Last test error: " + s.last_test_error : "") +
+        " Local notes/reminders work meanwhile.";
+    else
+      detail = "Calendar is disconnected: no calendar integration is " +
+        "configured, so ITACHI does not read your calendar. Paste " +
+        "your Google Calendar secret ICS link (Settings > Integrate " +
+        "calendar > Secret address in iCal format) or Google OAuth " +
+        "client settings in Settings > Integrations, save, then Test " +
+        "connection. Local notes/reminders work meanwhile.";
+    return {integration: "calendar", configured: configured,
+      connected: verified, implemented: true,
+      status: verified ? "connected" : "disconnected",
+      method: method, source: configured ? "settings" : "none",
+      detail: detail,
+      settings: {source: configured ? "settings" : "none",
+        has_ics_url: !!cfg.ics_url, ics_host: host,
+        ics_url_masked: host ? "https://" + host + "/…(secret link saved)" : "",
+        google_client_id_masked: cfg.google_client_id
+          ? mask(cfg.google_client_id) : "",
+        has_google_client_secret: !!cfg.google_client_secret,
+        has_google_refresh_token: !!cfg.google_refresh_token,
+        google_calendar_id: cfg.google_calendar_id},
+      last_verified_at: s.last_verified_at || null,
+      last_test_error: s.last_test_error || ""};
+  }
+  function emailStatus() {
+    var cfg = emailConfig(), s = cfg.stored;
+    var configured = !!(cfg.host || cfg.address);
+    var detail = configured
+      ? "Email is disconnected on this phone: IMAP settings are saved " +
+        "(app password encrypted in Android Keystore), but ITACHI " +
+        "does not read your email here — a phone WebView cannot open " +
+        "raw IMAP sockets, so the login test runs in the PC build " +
+        "with the same settings. Local notes/reminders work meanwhile."
+      : "Email is disconnected: no email integration is configured, " +
+        "so ITACHI does not read your email. Enter your IMAP host, " +
+        "email address and app password (Gmail: imap.gmail.com, " +
+        "port 993) in Settings > Integrations. Local notes/reminders " +
+        "work meanwhile.";
+    return {integration: "email", configured: configured,
+      connected: false, implemented: true, status: "disconnected",
+      method: configured ? "imap" : "none",
+      source: configured ? "settings" : "none", detail: detail,
+      settings: {source: configured ? "settings" : "none",
+        host: cfg.host, port: cfg.port, address: cfg.address,
+        use_ssl: cfg.use_ssl, mailbox: cfg.mailbox,
+        has_app_password: !!cfg.app_password,
+        app_password_masked: cfg.app_password ? "•••••••• (saved)" : ""},
+      last_verified_at: null,
+      last_test_error: s.last_test_error || ""};
+  }
+  function saveCalendarSettings(body) {
+    var s = calendarStored();
+    if (body.clear_ics_url) secretDel("integration:calendar:ics_url");
+    else if (String(body.ics_url || "").trim()) {
+      var url = String(body.ics_url).trim(), u;
+      try { u = new URL(url); } catch (e) { u = null; }
+      if (!u || u.protocol !== "https:" || !u.hostname)
+        return errJson("ICS URL must be an https:// link (Google " +
+          "Calendar > Settings > Integrate calendar > Secret address " +
+          "in iCal format).", 400);
+      if (u.username || u.password)
+        return errJson("ICS URL must not contain a user name/password.", 400);
+      var blocked = integrationHostBlocked(u.hostname);
+      if (blocked) return errJson(blocked, 400);
+      secretSet("integration:calendar:ics_url", url);
+    }
+    if (body.clear_oauth) {
+      delete s.google_client_id;
+      secretDel("integration:calendar:oauth_secret");
+      secretDel("integration:calendar:refresh_token");
+    } else {
+      if (body.google_client_id != null &&
+          String(body.google_client_id).trim())
+        s.google_client_id = String(body.google_client_id).trim().slice(0, 300);
+      if (String(body.google_client_secret || "").trim())
+        secretSet("integration:calendar:oauth_secret",
+                  String(body.google_client_secret).trim());
+      if (String(body.google_refresh_token || "").trim())
+        secretSet("integration:calendar:refresh_token",
+                  String(body.google_refresh_token).trim());
+    }
+    if (body.google_calendar_id != null)
+      s.google_calendar_id =
+        String(body.google_calendar_id).trim().slice(0, 300) || "primary";
+    delete s.last_verified_at; delete s.last_test_ok;
+    delete s.last_test_summary; delete s.last_test_error;
+    save("integration_calendar", s);
+    return json(calendarStatus());
+  }
+  function saveEmailSettings(body) {
+    var s = emailStored();
+    if (body.host != null && String(body.host).trim()) {
+      var host = String(body.host).trim().toLowerCase()
+        .replace(/^\[|\]$/g, "").replace(/\.$/, "");
+      if (/[\s/@]/.test(host) || (host.indexOf(":") >= 0 &&
+          !/^[0-9a-f:]+$/i.test(host)))
+        return errJson("IMAP host is not a valid host name.", 400);
+      var blocked = integrationHostBlocked(host);
+      if (blocked) return errJson(blocked, 400);
+      s.host = host;
+    }
+    if (body.port != null && String(body.port).trim() !== "") {
+      var port = parseInt(body.port, 10);
+      if (!port || port < 1 || port > 65535)
+        return errJson("IMAP port must be between 1 and 65535 " +
+                       "(993 for SSL, 143 for STARTTLS).", 400);
+      s.port = port;
+    }
+    if (body.address != null && String(body.address).trim()) {
+      var address = String(body.address).trim();
+      if (address.indexOf("@") < 0 || /\s/.test(address))
+        return errJson("Email address does not look valid.", 400);
+      s.address = address.slice(0, 300);
+    }
+    if (body.use_ssl != null) s.use_ssl = !!body.use_ssl;
+    if (body.mailbox != null && String(body.mailbox).trim())
+      s.mailbox = String(body.mailbox).trim().slice(0, 100);
+    if (body.clear_password)
+      secretDel("integration:email:app_password");
+    else if (String(body.app_password || "").trim())
+      secretSet("integration:email:app_password",
+                String(body.app_password).replace(/\s+/g, ""));
+    delete s.last_test_error;
+    save("integration_email", s);
+    return json(emailStatus());
+  }
+  function icsUnescape(t) {
+    return String(t || "").replace(/\\n/gi, "\n").replace(/\\,/g, ",")
+      .replace(/\\;/g, ";").replace(/\\\\/g, "\\").trim();
+  }
+  function parseIcsDt(value) {
+    value = String(value || "").trim();
+    var m = value.match(/^(\d{4})(\d{2})(\d{2})$/);
+    if (m) return {date: new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])),
+                   all_day: true};
+    m = value.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z)?$/);
+    if (!m) return null;
+    // TZID offsets are not resolved on the phone; floating times are
+    // read as UTC (the PC build resolves TZID properly).
+    return {date: new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4],
+                                    +m[5], +m[6])), all_day: false};
+  }
+  function parseIcsUpcoming(text, limit) {
+    var unfolded = String(text || "").replace(/\r?\n[ \t]/g, "");
+    var events = [], cur = null;
+    unfolded.split(/\r?\n/).forEach(function (line) {
+      line = line.trim();
+      if (line === "BEGIN:VEVENT") cur = {};
+      else if (line === "END:VEVENT" && cur) { events.push(cur); cur = null; }
+      else if (cur && line.indexOf(":") > 0) {
+        var idx = line.indexOf(":");
+        cur[line.slice(0, idx).split(";")[0].toUpperCase()] =
+          line.slice(idx + 1);
+      }
+    });
+    var now = Date.now(), out = [];
+    events.forEach(function (ev) {
+      if (!ev.DTSTART) return;
+      var start = parseIcsDt(ev.DTSTART);
+      if (!start) return;
+      var end = ev.DTEND ? parseIcsDt(ev.DTEND) : null;
+      var dur = end && end.date > start.date
+        ? end.date - start.date : 3600000;
+      var occ = start.date.getTime();
+      if (occ + dur < now) {
+        // Simple RRULE expansion (DAILY/WEEKLY/MONTHLY/YEARLY).
+        var parts = {};
+        String(ev.RRULE || "").split(";").forEach(function (p) {
+          var kv = p.split("="); if (kv.length === 2) parts[kv[0]] = kv[1];
+        });
+        var freq = String(parts.FREQ || "").toUpperCase();
+        var step = {DAILY: 86400000, WEEKLY: 604800000}[freq];
+        var interval = Math.max(1, parseInt(parts.INTERVAL || "1", 10) || 1);
+        var count = parts.COUNT ? parseInt(parts.COUNT, 10) : null;
+        var until = parts.UNTIL ? parseIcsDt(parts.UNTIL) : null;
+        var n = 0, found = false;
+        while (n < 400) {
+          if (count != null && n >= count) break;
+          if (until && occ > until.date.getTime()) break;
+          if (occ + dur >= now) { found = true; break; }
+          n++;
+          if (step) occ += step * interval;
+          else if (freq === "MONTHLY" || freq === "YEARLY") {
+            var d = new Date(occ);
+            if (freq === "MONTHLY") d.setUTCMonth(d.getUTCMonth() + interval);
+            else d.setUTCFullYear(d.getUTCFullYear() + interval);
+            occ = d.getTime();
+          } else break;
+        }
+        if (!found) return;
+      }
+      out.push({title: icsUnescape(ev.SUMMARY) || "(no title)",
+        start: new Date(occ).toISOString(),
+        end: new Date(occ + dur).toISOString(),
+        all_day: start.all_day,
+        location: icsUnescape(ev.LOCATION)});
+    });
+    out.sort(function (a, b) { return a.start < b.start ? -1 : 1; });
+    return out.slice(0, Math.max(1, Math.min(limit || 10, 50)));
+  }
+  async function fetchWithTimeout(url, opts) {
+    var ctrl = typeof AbortController !== "undefined"
+      ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 10000)
+                     : null;
+    try {
+      return await origFetch(url, Object.assign({}, opts || {},
+        ctrl ? {signal: ctrl.signal} : {}));
+    } finally { if (timer) clearTimeout(timer); }
+  }
+  async function testCalendar() {
+    var cfg = calendarConfig(), s = calendarStored();
+    function fail(message) {
+      s.last_test_ok = false; s.last_test_error = message;
+      delete s.last_verified_at;
+      save("integration_calendar", s);
+      return json({ok: false, integration: "calendar",
+        status: "disconnected", connected: false, error: message,
+        events: [], detail: "Calendar test failed — ITACHI does not " +
+          "read your calendar. Local reminders/notes still work."});
+    }
+    try {
+      var events, method;
+      if (cfg.ics_url) {
+        var u = new URL(cfg.ics_url);
+        var blocked = integrationHostBlocked(u.hostname);
+        if (blocked) return fail(blocked);
+        var resp;
+        try {
+          resp = await fetchWithTimeout(cfg.ics_url, {method: "GET"});
+        } catch (e) {
+          return fail("Could not fetch the calendar ICS link from " +
+            "this phone (" + e.message + "). The calendar host may " +
+            "block in-app (CORS) requests — the PC build can test the " +
+            "same link. Check the link and your internet connection.");
+        }
+        if (!resp.ok)
+          return fail("Calendar ICS link returned HTTP " + resp.status +
+            " — the secret link may have been reset in Google " +
+            "Calendar settings. Copy a fresh Secret address in iCal " +
+            "format and save it.");
+        var text = await resp.text();
+        if (text.indexOf("BEGIN:VCALENDAR") < 0)
+          return fail("That link did not return a calendar (no " +
+            "VCALENDAR data). Use the Secret address in iCal format, " +
+            "not the public/embed link.");
+        events = parseIcsUpcoming(text, 10); method = "ics";
+      } else if (cfg.google_client_id && cfg.google_refresh_token) {
+        var tokResp = await fetchWithTimeout(
+          "https://oauth2.googleapis.com/token", {method: "POST",
+            headers: {"Content-Type": "application/x-www-form-urlencoded"},
+            body: new URLSearchParams({
+              client_id: cfg.google_client_id,
+              client_secret: cfg.google_client_secret,
+              refresh_token: cfg.google_refresh_token,
+              grant_type: "refresh_token"}).toString()});
+        var tok = await tokResp.json().catch(function () { return {}; });
+        if (!tokResp.ok || !tok.access_token)
+          return fail("Google OAuth token refresh failed (HTTP " +
+            tokResp.status + ") — check the client ID/secret and " +
+            "refresh token, or use the ICS secret link instead.");
+        var apiUrl = "https://www.googleapis.com/calendar/v3/calendars/" +
+          encodeURIComponent(cfg.google_calendar_id) +
+          "/events?timeMin=" + encodeURIComponent(new Date().toISOString()) +
+          "&singleEvents=true&orderBy=startTime&maxResults=10";
+        var apiResp = await fetchWithTimeout(apiUrl,
+          {headers: {Authorization: "Bearer " + tok.access_token}});
+        if (!apiResp.ok)
+          return fail("Google Calendar API returned HTTP " +
+            apiResp.status + " — check the calendar ID and that the " +
+            "refresh token has calendar read access.");
+        var data = await apiResp.json().catch(function () { return {}; });
+        events = (data.items || []).map(function (it) {
+          var st = it.start || {}, en = it.end || {};
+          return {title: it.summary || "(no title)",
+            start: st.dateTime || st.date || "",
+            end: en.dateTime || en.date || "",
+            all_day: !!st.date, location: it.location || ""};
+        });
+        method = "google_oauth";
+      } else if (cfg.google_client_id) {
+        return fail("Google OAuth client is saved but not authorized " +
+          "yet: add a refresh token (from your Google Cloud OAuth " +
+          "client), or use the simpler ICS secret link above.");
+      } else {
+        return fail("Calendar is not configured yet — paste your " +
+          "Google Calendar secret ICS link (or OAuth client " +
+          "settings) and save first.");
+      }
+      var summary = "Connected via " +
+        (method === "ics" ? "ICS" : "Google OAuth") + " — " +
+        events.length + " upcoming event(s) found.";
+      s.last_test_ok = true; s.last_verified_at = nowS();
+      s.last_test_summary = summary; delete s.last_test_error;
+      save("integration_calendar", s);
+      return json({ok: true, integration: "calendar",
+        status: "connected", connected: true, method: method,
+        events: events, count: events.length, detail: summary,
+        tested_at: s.last_verified_at});
+    } catch (e) {
+      return fail("Calendar test failed: " + e.message);
+    }
+  }
+  function testEmail() {
+    var cfg = emailConfig();
+    var message = (!cfg.host || !cfg.address || !cfg.app_password)
+      ? "Email is not fully configured yet — enter the IMAP host, " +
+        "your email address and an app password (Gmail: " +
+        "imap.gmail.com, port 993), save, then test in the PC build."
+      : "IMAP login cannot run inside the phone app (a WebView has " +
+        "no raw mail sockets), so email stays disconnected here and " +
+        "ITACHI does not read your email on the phone. Your settings " +
+        "are saved with the app password encrypted in Android " +
+        "Keystore; enter the same settings in the PC build to test " +
+        "the IMAP login and unread count.";
+    return json({ok: false, integration: "email",
+      status: "disconnected", connected: false, error: message,
+      unread_count: null,
+      detail: "Email test needs the PC build — ITACHI does not read " +
+              "your email on the phone. Local notes/reminders still work."});
+  }
+
   // ---------------------------------------------------------- router
   async function route(method, path, query, body, form) {
     var seg = path.split("/").filter(Boolean); // ["api", ...]
@@ -2879,10 +3277,8 @@
       version: VERSION, standalone: true,
       resource_mode: load("resource_mode", "balanced"),
       active_mode: load("active_mode", "personal"),
-      calendar: {status: "not_connected",
-                 detail: "Calendar integration needs the PC build."},
-      email: {status: "not_connected",
-              detail: "Email integration needs the PC build."}});
+      calendar: calendarStatus(),
+      email: emailStatus()});
     if (rest === "settings/ui" && method === "GET") return json(uiSettings());
     if (rest === "settings/ui" && method === "PUT")
       return json(putUiSettings(body));
@@ -3575,10 +3971,30 @@
       save("custom_instructions", ci);
       return json(ci);
     }
-    if (rest === "integrations/calendar" || rest === "integrations/email")
-      return json({status: "not_connected",
-        detail: "This integration needs the PC build; on the phone use " +
-                "reminders + memory instead."});
+    if (rest === "integrations/calendar" && method === "GET")
+      return json(calendarStatus());
+    if (rest === "integrations/calendar/settings" && method === "PUT")
+      return saveCalendarSettings(body);
+    if (rest === "integrations/calendar/settings" && method === "DELETE") {
+      save("integration_calendar", {});
+      secretDel("integration:calendar:ics_url");
+      secretDel("integration:calendar:oauth_secret");
+      secretDel("integration:calendar:refresh_token");
+      return json(calendarStatus());
+    }
+    if (rest === "integrations/calendar/test" && method === "POST")
+      return testCalendar();
+    if (rest === "integrations/email" && method === "GET")
+      return json(emailStatus());
+    if (rest === "integrations/email/settings" && method === "PUT")
+      return saveEmailSettings(body);
+    if (rest === "integrations/email/settings" && method === "DELETE") {
+      save("integration_email", {});
+      secretDel("integration:email:app_password");
+      return json(emailStatus());
+    }
+    if (rest === "integrations/email/test" && method === "POST")
+      return testEmail();
 
     // ---- gateway / modes / usage
     if (rest === "gateway/profiles" && method === "GET")

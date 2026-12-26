@@ -72,7 +72,8 @@ _auth_failures: "_OrderedDict[str, list[float]]" = _OrderedDict()
 _SENSITIVE_PREFIXES = ("/api/chat", "/api/files/upload", "/api/voice/tts",
                        "/api/voice/stt", "/api/orchestrate",
                        "/api/pentest", "/api/cyber", "/api/devices",
-                       "/api/permissions", "/api/companion")
+                       "/api/permissions", "/api/companion",
+                       "/api/integrations")
 
 
 def _bounded_bucket(store, key, window, now):
@@ -364,6 +365,27 @@ class RetentionIn(BaseModel):
 class CustomInstructionsIn(BaseModel):
     text: str = ""
     enabled: bool = True
+
+
+class CalendarSettingsIn(BaseModel):
+    # Secret fields: blank = keep saved value; never returned by the API.
+    ics_url: str = ""
+    google_client_id: str | None = None
+    google_client_secret: str = ""
+    google_refresh_token: str = ""
+    google_calendar_id: str | None = None
+    clear_ics_url: bool = False
+    clear_oauth: bool = False
+
+
+class EmailSettingsIn(BaseModel):
+    host: str | None = None
+    port: int | None = None
+    address: str | None = None
+    app_password: str = ""  # blank = keep saved; never returned
+    use_ssl: bool | None = None
+    mailbox: str | None = None
+    clear_password: bool = False
 
 
 class ComputerUseTaskIn(BaseModel):
@@ -1894,9 +1916,53 @@ def calendar_status():
     return personal.integration_status("calendar")
 
 
+@app.put("/api/integrations/calendar/settings")
+def put_calendar_settings(body: CalendarSettingsIn):
+    """Save Google Calendar ICS URL and/or OAuth client settings.
+    Secrets are encrypted at rest and never returned; saving clears
+    the verified state until Test connection succeeds again."""
+    try:
+        return personal.save_calendar_settings(body.model_dump())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/integrations/calendar/test")
+def test_calendar_connection():
+    """Live test: fetch the ICS calendar (or Google Calendar API via
+    OAuth refresh token) and parse upcoming events."""
+    return personal.test_calendar()
+
+
+@app.delete("/api/integrations/calendar/settings")
+def delete_calendar_settings():
+    return personal.disconnect_calendar()
+
+
 @app.get("/api/integrations/email")
 def email_status():
     return personal.integration_status("email")
+
+
+@app.put("/api/integrations/email/settings")
+def put_email_settings(body: EmailSettingsIn):
+    """Save IMAP host/port/address/app-password settings. The app
+    password is encrypted at rest and never returned or logged."""
+    try:
+        return personal.save_email_settings(body.model_dump())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/integrations/email/test")
+def test_email_connection():
+    """Live test: IMAP login (TLS always) + unread count."""
+    return personal.test_email()
+
+
+@app.delete("/api/integrations/email/settings")
+def delete_email_settings():
+    return personal.disconnect_email()
 
 
 # ---------------------------------------------------------------- resources

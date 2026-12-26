@@ -2050,7 +2050,130 @@ async function setEmergency(on) {
   toast("Emergency stop " + (on ? "ON" : "OFF")); loadSecurity(); loadDashboard();
 }
 
-// ---------- settings ----------
+// ---------- settings: calendar / email connect ----------
+// Green only after a live test succeeds. Secret fields are never filled
+// back in — the placeholder shows that a value is saved (masked).
+function integrationDot(st) {
+  return dot(st.connected ? "green" : st.configured ? "yellow" : "red",
+             st.status);
+}
+function renderCalendarEmailState(cal, email) {
+  const el = $("calendarEmailState"); if (!el) return;
+  el.innerHTML =
+    `<table><tr><td style="width:240px"><b>Calendar</b></td><td>${integrationDot(cal)} <span class="muted">${esc(cal.detail)}</span></td></tr>
+     <tr><td><b>Email</b></td><td>${integrationDot(email)} <span class="muted">${esc(email.detail)}</span></td></tr></table>`;
+}
+function fillIntegrationForms(cal, email) {
+  const cs = (cal && cal.settings) || {}, es = (email && email.settings) || {};
+  if ($("calIcsUrl")) {
+    $("calIcsUrl").value = "";
+    $("calIcsUrl").placeholder = cs.has_ics_url
+      ? "Saved: " + (cs.ics_url_masked || "secret link") +
+        " — paste a new link to replace it"
+      : "https://calendar.google.com/calendar/ical/…/basic.ics";
+    $("calClientId").value = "";
+    $("calClientId").placeholder = cs.google_client_id_masked
+      ? "Saved client ID " + cs.google_client_id_masked +
+        " — type to replace"
+      : "…apps.googleusercontent.com";
+    $("calClientSecret").value = "";
+    $("calClientSecret").placeholder = cs.has_google_client_secret
+      ? "Saved (hidden) — type to replace" : "saved value stays hidden";
+    $("calRefreshToken").value = "";
+    $("calRefreshToken").placeholder = cs.has_google_refresh_token
+      ? "Saved (hidden) — type to replace" : "saved value stays hidden";
+    $("calCalendarId").value = cs.google_calendar_id || "primary";
+  }
+  if ($("emailHost")) {
+    $("emailHost").value = es.host || "";
+    $("emailPort").value = es.port || 993;
+    $("emailAddress").value = es.address || "";
+    $("emailAppPassword").value = "";
+    $("emailAppPassword").placeholder = es.has_app_password
+      ? "Saved (hidden) — type to replace" : "app password (not account password)";
+    $("emailMailbox").value = es.mailbox || "INBOX";
+    $("emailUseSsl").checked = es.use_ssl !== false;
+  }
+}
+async function refreshIntegrationState() {
+  const [cal, email] = await Promise.all([
+    api("/api/integrations/calendar"), api("/api/integrations/email")]);
+  renderCalendarEmailState(cal, email);
+  fillIntegrationForms(cal, email);
+  return [cal, email];
+}
+async function saveCalendarSettings() {
+  const out = $("calendarConnectOut");
+  try {
+    const st = await put("/api/integrations/calendar/settings", {
+      ics_url: val("calIcsUrl"),
+      google_client_id: val("calClientId") || null,
+      google_client_secret: val("calClientSecret"),
+      google_refresh_token: val("calRefreshToken"),
+      google_calendar_id: val("calCalendarId") || "primary"});
+    toast("Calendar settings saved — now Test connection");
+    if (out) out.textContent = st.detail;
+    await refreshIntegrationState();
+  } catch (e) { if (out) out.textContent = e.message; toast(e.message); }
+}
+async function testCalendarConnection() {
+  const out = $("calendarConnectOut");
+  if (out) out.textContent = "Testing calendar connection…";
+  try {
+    const r = await post("/api/integrations/calendar/test", {});
+    if (out) {
+      out.innerHTML = r.ok
+        ? esc(r.detail) + (r.events && r.events.length
+            ? "<br>" + r.events.map((ev) =>
+                "• " + esc(ev.title) + " — " +
+                esc(new Date(ev.start).toLocaleString()) +
+                (ev.location ? " · " + esc(ev.location) : "")).join("<br>")
+            : "<br>No upcoming events found.")
+        : esc(r.error || r.detail || "Calendar test failed.");
+    }
+    toast(r.ok ? "Calendar connected" : "Calendar test failed");
+    await refreshIntegrationState();
+  } catch (e) { if (out) out.textContent = e.message; toast(e.message); }
+}
+async function disconnectCalendar() {
+  await del("/api/integrations/calendar/settings");
+  toast("Calendar disconnected — saved settings removed");
+  if ($("calendarConnectOut")) $("calendarConnectOut").textContent = "";
+  await refreshIntegrationState();
+}
+async function saveEmailSettings() {
+  const out = $("emailConnectOut");
+  try {
+    const st = await put("/api/integrations/email/settings", {
+      host: val("emailHost") || null,
+      port: parseInt(val("emailPort") || "993", 10),
+      address: val("emailAddress") || null,
+      app_password: val("emailAppPassword"),
+      mailbox: val("emailMailbox") || "INBOX",
+      use_ssl: !!($("emailUseSsl") && $("emailUseSsl").checked)});
+    toast("Email settings saved — now Test connection");
+    if (out) out.textContent = st.detail;
+    await refreshIntegrationState();
+  } catch (e) { if (out) out.textContent = e.message; toast(e.message); }
+}
+async function testEmailConnection() {
+  const out = $("emailConnectOut");
+  if (out) out.textContent = "Testing email connection (IMAP login)…";
+  try {
+    const r = await post("/api/integrations/email/test", {});
+    if (out) out.textContent = r.ok ? r.detail
+      : (r.error || r.detail || "Email test failed.");
+    toast(r.ok ? "Email connected — " + r.unread_count + " unread"
+               : "Email test failed");
+    await refreshIntegrationState();
+  } catch (e) { if (out) out.textContent = e.message; toast(e.message); }
+}
+async function disconnectEmail() {
+  await del("/api/integrations/email/settings");
+  toast("Email disconnected — saved settings removed");
+  if ($("emailConnectOut")) $("emailConnectOut").textContent = "";
+  await refreshIntegrationState();
+}
 async function loadSettings() {
   loadUiSettings().catch(() => {});
   loadDoctor().catch((e) => toast(e.message));
@@ -2058,9 +2181,8 @@ async function loadSettings() {
   const [cal, email, res] = await Promise.all([
     api("/api/integrations/calendar"), api("/api/integrations/email"),
     api("/api/resources")]);
-  $("calendarEmailState").innerHTML =
-    `<table><tr><td style="width:240px"><b>Calendar</b></td><td>${dot(cal.configured ? "yellow" : "red", cal.status)} <span class="muted">${esc(cal.detail)}</span></td></tr>
-     <tr><td><b>Email</b></td><td>${dot(email.configured ? "yellow" : "red", email.status)} <span class="muted">${esc(email.detail)}</span></td></tr></table>`;
+  renderCalendarEmailState(cal, email);
+  fillIntegrationForms(cal, email);
   syncModeUi(null, res.mode, null);
   $("resourceDetail").innerHTML = resourceSummary(res);
   $("settingsOut").textContent = JSON.stringify(await api("/api/settings"), null, 2);
