@@ -2,7 +2,11 @@ package com.cyberfranky.itachi.standalone;
 
 import android.Manifest;
 import android.app.ActivityManager;
+import android.app.DownloadManager;
 import android.app.NotificationManager;
+import android.content.BroadcastReceiver;
+import android.database.Cursor;
+import android.os.Environment;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothManager;
 import android.content.Context;
@@ -31,6 +35,8 @@ import android.widget.Toast;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.security.MessageDigest;
 import java.util.Locale;
 
 /**
@@ -329,6 +335,149 @@ public class AndroidBridge {
                     Uri.parse(url)));
         } catch (Exception ignored) {
         }
+    }
+
+    // ---- in-app update: download APK, verify SHA-256, install ----
+    // Uses DownloadManager (system service) so no FileProvider /
+    // androidx dependency is needed: the install intent uses the
+    // DownloadManager content URI with a read grant. Installing over
+    // the same package preserves keys/settings/memory. Returns JSON:
+    // {"ok":bool,"detail":"...","needs_permission":bool}
+    @JavascriptInterface
+    public String downloadAndInstallUpdate(String url, String sha256) {
+        try {
+            if (url == null || !url.startsWith("https://"))
+                return updateJson(false, "Update URL must be HTTPS.", false);
+            if (Build.VERSION.SDK_INT >= 26
+                    && !activity.getPackageManager()
+                            .canRequestPackageInstalls()) {
+                Intent s = new Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + activity.getPackageName()));
+                activity.startActivity(s);
+                return updateJson(false,
+                        "Allow ITACHI to install updates in the settings "
+                        + "screen that just opened, then tap Install again.",
+                        true);
+            }
+            final DownloadManager dm = (DownloadManager)
+                    activity.getSystemService(Context.DOWNLOAD_SERVICE);
+            String fileName = url.substring(url.lastIndexOf('/') + 1);
+            if (!fileName.endsWith(".apk")) fileName = "ITACHI-update.apk";
+            DownloadManager.Request req = new DownloadManager.Request(
+                    Uri.parse(url));
+            req.setTitle("ITACHI update");
+            req.setDescription("Downloading the new ITACHI version");
+            req.setNotificationVisibility(
+                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            req.setDestinationInExternalPublicDir(
+                    Environment.DIRECTORY_DOWNLOADS, fileName);
+            req.setMimeType("application/vnd.android.package-archive");
+            final long id = dm.enqueue(req);
+            final String expected = sha256 == null ? ""
+                    : sha256.trim().toLowerCase(Locale.ROOT);
+            BroadcastReceiver done = new BroadcastReceiver() {
+                @Override public void onReceive(Context ctx, Intent i) {
+                    if (i.getLongExtra(
+                            DownloadManager.EXTRA_DOWNLOAD_ID, -1) != id)
+                        return;
+                    try { ctx.unregisterReceiver(this); }
+                    catch (Exception ignored) {}
+                    installDownloaded(dm, id, expected);
+                }
+            };
+            IntentFilter f = new IntentFilter(
+                    DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+            if (Build.VERSION.SDK_INT >= 33)
+                activity.registerReceiver(done, f,
+                        Context.RECEIVER_EXPORTED);
+            else
+                activity.registerReceiver(done, f);
+            return updateJson(true,
+                    "Downloading update… the install screen will open "
+                    + "when it finishes. Your keys and settings stay.",
+                    false);
+        } catch (Exception e) {
+            // Fallback: let the browser download the APK.
+            openExternal(url);
+            return updateJson(false,
+                    "In-app download failed (" + e.getMessage()
+                    + "); opened the download in your browser instead.",
+                    false);
+        }
+    }
+
+    private String updateJson(boolean ok, String detail,
+                              boolean needsPermission) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("ok", ok);
+            o.put("detail", detail);
+            o.put("needs_permission", needsPermission);
+            return o.toString();
+        } catch (Exception e) {
+            return "{\"ok\":false,\"detail\":\"error\"}";
+        }
+    }
+
+    private void installDownloaded(DownloadManager dm, long id,
+                                   String expectedSha256) {
+        try {
+            Cursor c = dm.query(new DownloadManager.Query()
+                    .setFilterById(id));
+            int status = -1;
+            String localPath = null;
+            if (c != null && c.moveToFirst()) {
+                status = c.getInt(c.getColumnIndexOrThrow(
+                        DownloadManager.COLUMN_STATUS));
+                int li = c.getColumnIndex(
+                        DownloadManager.COLUMN_LOCAL_FILENAME);
+                if (li >= 0) localPath = c.getString(li);
+            }
+            if (c != null) c.close();
+            if (status != DownloadManager.STATUS_SUCCESSFUL) {
+                toast("ITACHI update download failed. Try again.");
+                return;
+            }
+            if (!expectedSha256.isEmpty() && localPath != null) {
+                String actual = sha256Of(new File(localPath));
+                if (!expectedSha256.equals(actual)) {
+                    toast("ITACHI update failed its SHA-256 check — "
+                            + "not installing.");
+                    return;
+                }
+            }
+            Uri uri = dm.getUriForDownloadedFile(id);
+            Intent install = new Intent(Intent.ACTION_VIEW);
+            install.setDataAndType(uri,
+                    "application/vnd.android.package-archive");
+            install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(install);
+        } catch (Exception e) {
+            toast("ITACHI update install failed: " + e.getMessage());
+        }
+    }
+
+    private String sha256Of(File f) throws Exception {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        FileInputStream in = new FileInputStream(f);
+        byte[] buf = new byte[65536];
+        int n;
+        while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+        in.close();
+        StringBuilder sb = new StringBuilder();
+        for (byte b : md.digest())
+            sb.append(String.format(Locale.ROOT, "%02x", b));
+        return sb.toString();
+    }
+
+    private void toast(final String msg) {
+        new Handler(Looper.getMainLooper()).post(new Runnable() {
+            @Override public void run() {
+                Toast.makeText(activity, msg, Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     // ---- on-device memory / conversations / preferences (SQLite) ----

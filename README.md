@@ -4,10 +4,10 @@
 <h3 align="center">Created by Cyber Franky</h3>
 <p align="center"><b>Your Intelligence. Your Control. No Limits.</b></p>
 <p align="center">A voice-first personal AI operating system for your PC and Android phone — talk to it, and it does the work.</p>
-<p align="center"><b>New in 0.5.5: Colab Auto brain</b> — connect your Google Colab Muse + Cipher notebook as an ITACHI provider (model `auto`, shared chat memory, refusal fallback). Android Standalone full ITACHI on your phone, no PC needed. <a href="docs/ANDROID.md">Android guide</a></p>
+<p align="center"><b>New in 0.5.6: Android in-app updates</b> — Settings → About → Check for updates → Install inside the app, no GitHub visit needed. Plus the Colab Auto brain from 0.5.5. Android Standalone full ITACHI on your phone, no PC needed. <a href="docs/ANDROID.md">Android guide</a></p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.5.5-crimson">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.5.6-crimson">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Android-black">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-purple">
   <img alt="Tests" src="https://img.shields.io/badge/tests-~400%20passing-brightgreen">
@@ -163,16 +163,16 @@ One-click downloads (latest release):
 
 | Platform | Download | Install |
 |---|---|---|
-| **Android (Standalone) 0.5.5** | [**APK**](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.5/ITACHI-0.5.5-Android-Standalone.apk) | Tap to install — full ITACHI on the phone, no PC needed ([guide](docs/ANDROID.md)) |
-| Linux | [AppImage](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.5/ITACHI-0.5.5-x86_64.AppImage) | `chmod +x` once, double-click |
+| **Android (Standalone) 0.5.6** | [**APK**](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.6/ITACHI-0.5.6-Android-Standalone.apk) | Tap to install (future updates happen inside the app) — full ITACHI on the phone, no PC needed ([guide](docs/ANDROID.md)) |
+| Linux | [AppImage](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.6/ITACHI-0.5.6-x86_64.AppImage) | `chmod +x` once, double-click |
 | Windows | [Setup.exe](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-Setup.exe) | Double-click, desktop icon appears |
 | macOS | [ITACHI.app zip](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-macOS.zip) | Unzip, drag to Applications, right-click → Open |
 | Android (Remote) | [APK](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.2/ITACHI-0.5.2-Android-Remote.apk) | Tap to install — control your laptop from the phone |
 
 Portable/alternate builds: [Windows zip](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-Windows-Portable.zip) ·
-[Linux .deb](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.5/itachi_0.5.5_amd64.deb) ·
+[Linux .deb](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.6/itachi_0.5.6_amd64.deb) ·
 [Android PWA guide](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.1/ITACHI-0.5.1-Android-PWA.zip) ·
-[SHA-256 checksums (0.5.5)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.5/ITACHI-0.5.5-SHA256SUMS.txt) ·
+[SHA-256 checksums (0.5.6)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.6/ITACHI-0.5.6-SHA256SUMS.txt) ·
 [SHA-256 checksums (Android 0.5.2)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.2/ITACHI-0.5.2-SHA256SUMS.txt) ·
 [SHA-256 checksums (Android 0.5.4)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.4/ITACHI-0.5.4-SHA256SUMS.txt)
 

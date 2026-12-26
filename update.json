@@ -1,8 +1,10 @@
 {
-  "version": "0.5.5",
-  "notes": "ITACHI 0.5.5",
-  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.5/ITACHI-0.5.5-Linux-App.tar.gz",
-  "sha256": "4ccb1a4fc1003cf2450fe5755633c4d9bf0ba80ef601e170be9e0f641dd58a5c",
-  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.5/ITACHI-0.5.5-x86_64.AppImage",
-  "appimage_sha256": "b4f902d74a2989f00dcc7cc315c63ffd05cb06217dfbe2ebd1bed4ea0fc0f68d"
+  "version": "0.5.6",
+  "notes": "ITACHI 0.5.6 \u2014 Android in-app updates: Settings > About > Check for updates > Install, no GitHub visit needed. Keys/settings/memory preserved.",
+  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.6/ITACHI-0.5.6-Linux-App.tar.gz",
+  "sha256": "b1881069ddca90d49ec3cebf25579480b4a95ef5b298707594f28bb77c0d0124",
+  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.6/ITACHI-0.5.6-x86_64.AppImage",
+  "appimage_sha256": "c5b6ee9a222f43ccb62213cd0127af7e00090d4f06e54705e85314a327d462c0",
+  "android_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.6/ITACHI-0.5.6-Android-Standalone.apk",
+  "android_sha256": "b7c4c8e3784021c9af698935a9b1707c15baade52d753650e7e42426656f0fad"
 }

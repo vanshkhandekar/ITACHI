@@ -3934,6 +3934,17 @@ async function installUpdate() {
   $("updateInstallBtn").disabled = true;
   try {
     const res = await post("/api/update/install", { manifest_url: url });
+    if (res.android) {
+      $("updateStatus").innerHTML =
+        `<b>${esc(res.message || "Downloading update…")}</b>` +
+        `<br>The install screen will open when the download finishes. ` +
+        `Your keys, settings and memory stay.`;
+      toast(res.needs_permission
+        ? "Allow installs, then tap Install again"
+        : "Downloading update…");
+      $("updateInstallBtn").disabled = false;
+      return;
+    }
     $("updateStatus").innerHTML =
       `<b>${esc(res.message || "Update installed.")}</b>` +
       (res.backup_path ? `<br>Rollback backup: ${esc(res.backup_path)}` : "");

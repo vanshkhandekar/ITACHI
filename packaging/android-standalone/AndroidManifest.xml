@@ -1,13 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.cyberfranky.itachi.standalone"
-    android:versionCode="505"
-    android:versionName="0.5.5">
+    android:versionCode="506"
+    android:versionName="0.5.6">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
 
     <!-- Direct AI provider calls (Groq/Gemini/Fish) from the phone -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- In-app update: download the new APK and open the system
+         install screen (user still confirms; data/keys preserved) -->
+    <uses-permission
+        android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Voice input (Android speech recognition) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />

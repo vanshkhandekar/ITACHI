@@ -20,7 +20,7 @@
  */
 (function () {
   "use strict";
-  var VERSION = "0.5.5";
+  var VERSION = "0.5.6";
   var bridge = window.AndroidBridge || null;
   var origFetch = window.fetch.bind(window);
 
@@ -3770,10 +3770,33 @@
         return errJson("Update check failed: " + e.message, 502);
       }
     }
-    if (rest === "update/install" || rest === "update/rollback")
-      return errJson("On Android, download the new APK from GitHub " +
-        "Releases and install it over this app — data and keys are " +
-        "preserved. In-app package install is a PC feature.", 501);
+    if (rest === "update/rollback")
+      return errJson("Rollback is not available on Android. Your keys, " +
+        "settings and memory stay on the phone across updates.", 501);
+    if (rest === "update/install") {
+      var iUrl = (body && body.manifest_url) ||
+        "https://raw.githubusercontent.com/vanshkhandekar/ITACHI/main/update.json";
+      try {
+        var ir = await origFetch(iUrl);
+        if (!ir.ok) throw new Error("HTTP " + ir.status);
+        var im = await ir.json();
+        var apkUrl = im.android_url || "";
+        if (!apkUrl)
+          return errJson("This release has no Android package in its " +
+            "update manifest yet.", 502);
+        if (!bridge || !bridge.downloadAndInstallUpdate)
+          return errJson("In-app update needs the ITACHI Android app " +
+            "bridge; update the app once from the release page.", 501);
+        var bres = JSON.parse(bridge.downloadAndInstallUpdate(
+          apkUrl, im.android_sha256 || ""));
+        return json({ok: !!bres.ok, android: true,
+          message: bres.detail || "Downloading update…",
+          needs_permission: !!bres.needs_permission,
+          version: String(im.version || "")});
+      } catch (e) {
+        return errJson("Update install failed: " + e.message, 502);
+      }
+    }
 
     // ---- backup / history / import
     if (rest === "backup/bundle")
