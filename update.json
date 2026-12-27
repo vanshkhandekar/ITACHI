@@ -1,12 +1,12 @@
 {
-  "version": "0.5.13",
-  "notes": "ITACHI 0.5.13 \u2014 HTB lab-ops gaps fixed (cookie jar, CRUD PUT/DELETE, MySQL session, telnet/SSH prompts, SQLi specific-user, target lifecycle, flags) + hard chained bug-bounty labs (JWT forge, SSRF metadata, SSTI, blind SQLi, auth bypass, race coupon, GraphQL authz, XXE, NoSQLi, prototype pollution, Host header, cache deception, OAuth redirect). Research: Strix/PentestGPT/Shannon ideas, OWASP WSTG, PortSwigger topics. Authorized scope only. Keys/settings preserved.",
-  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.13/ITACHI-0.5.13-Linux-App.tar.gz",
-  "sha256": "f2ec203c13bc98c2ec1c7d1781032a9de6a5167aecf04eb2f836c4938221d255",
-  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.13/ITACHI-0.5.13-x86_64.AppImage",
-  "appimage_sha256": "5d7da52040cc381854c9ff9cd711c8718ccda01ae2328f2a4a53f140b08c2757",
-  "android_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.13/ITACHI-0.5.13-Android-Standalone.apk",
-  "android_sha256": "de4bc9544d0a3b8ea99bccd0425740811da18d5ff3d00d33f3ed305f6e6cd345",
-  "remote_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.13/ITACHI-0.5.13-Android-Remote.apk",
-  "remote_sha256": "04aa396cc19a562fd6f96f87447d84bc1b09d57275db9d5c740c03a366fc42e6"
+  "version": "0.5.14",
+  "notes": "ITACHI 0.5.14 \u2014 Pentest Pro 22-phase verified scan, browser DAST, SAST, subdomain enum, tool orchestration, CVE lookup, resumable scans, chat during scan, branded PDF, benchmark scorecard + THM gaps (form discovery, JS endpoints, register-login flow, Jinja cycler/pickle payloads, weak-key brute, priv fuzz, flag regex). OWASP Insecure Data + Broken Access equivalents solved. Authorized scope only. Keys/settings preserved.",
+  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.14/ITACHI-0.5.14-Linux-App.tar.gz",
+  "sha256": "f24ea913f45f7e640346e263a1e662d342edad739f00fe14fc93d8048a1a3d2d",
+  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.14/ITACHI-0.5.14-x86_64.AppImage",
+  "appimage_sha256": "6e8acd5bdf4ad37110e9a245a7acdc636b16e7743fb5d00730c85af460f217f8",
+  "android_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.14/ITACHI-0.5.14-Android-Standalone.apk",
+  "android_sha256": "89545b2dcccd8e3fe6640ae35160fd6641fd9569fa8f7070114cf6cacfb039d1",
+  "remote_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.14/ITACHI-0.5.14-Android-Remote.apk",
+  "remote_sha256": "7e99e8b2b6b7cd5e54473e5046e813cf09e9972758a3602952019a1ed6fcef08"
 }
