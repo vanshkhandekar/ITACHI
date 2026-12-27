@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 from . import (__version__, agents as agent_mod, automation, browser_agent,
                computer_use, config, crypto, cyber, db, doctor, gateway,
                orchestration, permissions, personal, planner, presets,
-               pentest, bugbounty, providers, reports, resources, skills,
+               pentest, bugbounty, techniques, providers, reports, resources, skills,
                supabase_adapter,
                tools, vision, voice, voice_cloud, backend040, features045,
                eye_commands, voice_commands, persona)
@@ -2218,7 +2218,7 @@ def pentest_control(scan_id: str, action: str):
 
 
 
-# --------------------------------- 0.5.11 authenticated bug bounty
+# --------------------------------- 0.5.12 authenticated bug bounty
 @app.post("/api/bugbounty/programs")
 def bb_program(body: dict):
     return _cyber_err(lambda: bugbounty.save_program(
@@ -2249,6 +2249,28 @@ def bb_scan(body: dict):
 @app.get("/api/bugbounty/scans")
 def bb_scans():
     return {"scans": bugbounty.list_scans()}
+
+# --------------------------------- 0.5.12 technique library + learning
+@app.get("/api/techniques")
+def techniques_list():
+    return {"techniques": techniques.list_techniques()}
+
+@app.get("/api/techniques/recommend")
+def techniques_recommend(q: str = ""):
+    return {"recommended": techniques.recommend(q)}
+
+@app.post("/api/techniques/analyze")
+def techniques_analyze(body: dict):
+    kind = body.get("kind", "")
+    text = body.get("text", "")
+    if kind == "privesc":
+        return {"flags": techniques.analyze_privesc(text)}
+    if kind == "crypto":
+        return techniques.analyze_crypto(text)
+    if kind == "osint":
+        return techniques.osint_checklist(text)
+    return _cyber_err(lambda: (_ for _ in ()).throw(
+        ValueError("kind must be privesc, crypto or osint")))
 
 @app.get("/api/orchestration/agents")
 def orch_agents():

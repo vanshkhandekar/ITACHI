@@ -4078,7 +4078,7 @@ async function installUpdate() {
   }
 }
 
-// ---- 0.5.11 Bug Bounty mode ----
+// ---- 0.5.12 Bug Bounty mode ----
 let bbProgramId = localStorage.getItem('bbProgramId') || '';
 async function bbSaveProgram(){
   const r = await api('/api/bugbounty/programs',{method:'POST',body:JSON.stringify({name:bbName.value,scope:bbScope.value,confirm_authorized:bbConfirm.checked})}).catch(e=>({error:e.message}));
@@ -4099,4 +4099,13 @@ async function bbRunScan(){
   if(r.id){ bbResult.textContent='Done. Pages crawled: '+r.pages_crawled+' · Findings: '+r.findings.length;
     bbReport.textContent=r.report_md;
   } else bbResult.textContent = r.error||'Scan failed. If session expired, log in again and re-import.';
+}
+
+async function loadTechniques(){
+  const r = await api('/api/techniques').catch(e=>({error:e.message}));
+  if(!r.techniques){ techList.textContent=r.error||'Could not load techniques.'; return; }
+  techList.innerHTML = r.techniques.map(t=>
+    `<div style="margin:8px 0"><b>${esc(t.name)}</b> · score ${t.score} · tried ${t.attempts} · worked ${t.successes}<br>`+
+    `<span>${esc(t.source)} — use when: ${esc(t.signals.join(', '))}</span><br>`+
+    `<span>Scope: ${esc(t.scope)}</span></div>`).join('');
 }

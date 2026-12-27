@@ -35,7 +35,7 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlparse
 
 import httpx
 
-from . import config, crypto
+from . import config, crypto, techniques
 from .http_client import sync_client
 
 STORE = config.DATA_DIR / "bugbounty.json"
@@ -262,8 +262,12 @@ def bounty_report(scan: dict) -> str:
                   f"- **Status:** {f['status']}", "",
                   "**Steps to reproduce (redacted):**", "```", f["evidence"], "```", "",
                   f"**Impact:** {f['impact']}", "",
-                  f"**Recommended fix:** {f['fix']}", ""]
-    lines += ["## Coverage / not tested", ""]
+                  f"**Recommended fix:** {f['fix']}", "",
+                  (lambda t: f"**Technique:** {t['name']} ({t['source']}) — evidence to keep: {t['evidence']}" if t else "**Technique:** general logic test")(techniques.technique_for_check(f.get("check_id",""))), ""]
+    lines += ["## Techniques used (ranked by learning memory)", ""]
+    for t in techniques.recommend(scan.get("base_url",""), limit=5):
+        lines.append(f"- {t['name']} (learned score {t['score']}) — {t['source']}")
+    lines += ["", "## Coverage / not tested", ""]
     lines += [f"- {n}" for n in scan.get("notes", [])]
     lines += ["", "_Sessions/cookies are never included in this report._"]
     return redact("\n".join(lines))
@@ -297,7 +301,7 @@ class _Client:
         self.program, self.rate, self.last = program, max(rate, 0.2), 0.0
         self.http = sync_client(timeout=15, follow_redirects=False,
                                  cookies=secret.get("cookies", {}),
-                                 headers={"User-Agent": "ITACHI-BugBounty/0.5.11",
+                                 headers={"User-Agent": "ITACHI-BugBounty/0.5.12",
                                           **secret.get("headers", {})})
         self.requests = 0
 
@@ -616,15 +620,101 @@ def run_scan(program_id: str, base_url: str, confirm_state_changing: bool = Fals
                             "Recompute price server-side from product id."))
                 break
 
+    # ---- 0.5.12 lab-learned probes: dir discovery, cmd-inj, LFI, SSTI
+    attempted = ["idor","authz-missing","role-access","csrf","cors-credentialed",
+                 "graphql-introspection","jwt-alg-none","sqli","xss","ssrf",
+                 "file-upload","price-tamper","mass-assignment"]
+    # directory discovery: curated paths vs soft-404 baseline
+    attempted.append("dir-discovery")
+    base_resp = a.get(urljoin(base_url, "/itachi-nonexistent-baseline-404"))
+    baseline_len = len(base_resp.text) if base_resp is not None else -1
+    for path in ("/admin","/backup","/dev","/development","/.git/config",
+                 "/api/docs","/swagger","/robots.txt","/.env","/config"):
+        url = urljoin(base_url, path)
+        if url in pages or not in_scope(program, url):
+            continue
+        r = a.get(url)
+        if r is not None and r.status_code == 200 and len(r.text) > 10 and \
+                abs(len(r.text) - baseline_len) > 20:
+            sensitive = path in ("/.git/config", "/.env", "/backup", "/config")
+            findings.append(_finding(
+                "exposed-file" if sensitive else "dir-discovery",
+                f"{'Sensitive file' if sensitive else 'Hidden path'} exposed: {path}",
+                "HIGH" if sensitive else "MEDIUM", 7.5 if sensitive else 5.3, url,
+                f"GET {path} -> 200 ({len(r.text)} bytes, differs from 404 baseline)",
+                "Hidden/sensitive content reachable without intended access.",
+                "Remove from webroot or require authentication; disable directory listing.",
+                status="CONFIRMED" if sensitive else "LIKELY"))
+    # command injection / LFI / SSTI on crawled params (harmless markers)
+    attempted += ["command-injection", "lfi", "ssti"]
+    for url in list(pages)[:20]:
+        parsed = urlparse(url)
+        qs = dict(parse_qsl(parsed.query))
+        for param in list(qs)[:4]:
+            for payload, check, title, needle in [
+                (";echo itachiCMDi123", "command-injection",
+                 "OS command injection", "itachiCMDi123"),
+                ("../../../../etc/passwd", "lfi",
+                 "Path traversal / LFI", "root:"),
+                ("{{7*7}}", "ssti", "Server-side template injection", "49")]:
+                if check == "ssti" and "49" in pages[url]["body"]:
+                    continue  # avoid false positive when 49 already present
+                tq = dict(qs); tq[param] = payload
+                turl = parsed._replace(query=urlencode(tq)).geturl()
+                r = a.get(turl)
+                if r is not None and needle in r.text and \
+                        needle not in pages[url]["body"]:
+                    findings.append(_finding(
+                        check, f"{title} in parameter {param}", "CRITICAL"
+                        if check == "command-injection" else "HIGH",
+                        9.8 if check == "command-injection" else 8.6, url,
+                        f"GET {turl} -> marker {needle!r} in response",
+                        "Attacker-controlled input reaches shell/filesystem/template engine.",
+                        "Avoid shell; allowlist file ids; sandbox templates; validate input."))
+    # service enumeration (banner only, in-scope host, common ports)
+    attempted.append("open-service")
+    try:
+        import socket as _sock
+        host = _host(base_url)
+        for port, svc in [(21,"ftp"),(22,"ssh"),(23,"telnet"),(445,"smb"),
+                          (3306,"mysql"),(6379,"redis"),(27017,"mongodb")]:
+            try:
+                with _sock.create_connection((host, port), timeout=1.5) as sk:
+                    sk.settimeout(1.5)
+                    try: banner = sk.recv(128).decode(errors="ignore").strip()[:80]
+                    except Exception: banner = ""
+                notes.append(f"Open service {svc} on {host}:{port} banner={banner!r} "
+                             "(banner only, no credential testing).")
+                if svc in ("telnet", "redis", "mongodb"):
+                    findings.append(_finding(
+                        "weak-service", f"Risky service exposed: {svc} on {host}:{port}",
+                        "MEDIUM", 5.3, base_url,
+                        f"TCP connect {host}:{port} banner={banner!r}",
+                        "Legacy/unauthenticated-by-default services are common entry points.",
+                        "Close or firewall; require auth; prefer SSH/SFTP.", status="LIKELY"))
+            except OSError:
+                pass
+    except Exception:
+        pass
     # dedupe
     uniq = {f["fingerprint"]: f for f in findings}
     scan = {"id": uuid.uuid4().hex[:10], "program_id": program_id,
             "program_name": program["name"], "base_url": base_url,
             "pages_crawled": len(pages), "sitemap": sorted(pages.keys()),
             "findings": list(uniq.values()), "notes": notes,
+            "attempted_checks": attempted,
             "requests": a.requests + (b.requests if b else 0) + anon.requests,
             "created_at": int(time.time())}
+    scan["learning"] = techniques.record_outcomes(
+        attempted, list(uniq.values()), context=program["name"])
+    scan["recommended_next"] = techniques.recommend(
+        base_url + " " + " ".join(sorted(pages)[:10]))
     scan["report_md"] = bounty_report(scan)
+    scan["lab_report_md"] = techniques.lab_report(
+        program["name"], f"Authenticated logic test of {base_url}",
+        [t["name"] for t in scan["recommended_next"]],
+        list(uniq.values()),
+        f"{len(uniq)} finding(s), {len(pages)} pages crawled")
     data = _load()
     data["scans"][scan["id"]] = scan
     _save(data)
