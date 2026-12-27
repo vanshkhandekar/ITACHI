@@ -4129,3 +4129,20 @@ async function ppChatSend(){
   const r=await api('/api/pentest-pro/scans/'+ppScanId+'/chat',{method:'POST',body:JSON.stringify({message:ppChat.value})}).catch(e=>({error:e.message}));
   ppResult.textContent=r.error?('Error: '+r.error):r.answer;
 }
+
+// ---- 0.5.15 THM gaps round 2 ----
+async function thmGapChecks(){
+  thmGapOut.textContent='Running lab gap checks…';
+  const out={};
+  for(const [name,path,body] of [
+    ['api_trace','/api/pentest-pro/thm/api-trace',{program_id:bbProgramId,base_url:bbBase.value}],
+    ['user_agent','/api/pentest-pro/thm/user-agent',{program_id:bbProgramId,url:bbBase.value}],
+    ['secret_leak','/api/pentest-pro/thm/secret-leak',{program_id:bbProgramId,base_url:bbBase.value}]]){
+    out[name]=await api(path,{method:'POST',body:JSON.stringify(body)}).catch(e=>({error:e.message}));
+  }
+  thmGapOut.textContent=JSON.stringify(out,null,2);
+}
+async function thmLabState(){
+  const r=await api('/api/pentest-pro/thm/lab-state').catch(e=>({error:e.message}));
+  thmGapOut.textContent=JSON.stringify(r,null,2);
+}

@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 from . import (__version__, agents as agent_mod, automation, browser_agent,
                computer_use, config, crypto, cyber, db, doctor, gateway,
                orchestration, permissions, personal, planner, presets,
-               pentest, bugbounty, pentest_pro, thm_gaps, techniques, labops, providers, reports, resources, skills,
+               pentest, bugbounty, pentest_pro, thm_gaps, thm_gaps2, techniques, labops, providers, reports, resources, skills,
                supabase_adapter,
                tools, vision, voice, voice_cloud, backend040, features045,
                eye_commands, voice_commands, persona)
@@ -2319,6 +2319,65 @@ def pp_thm_flow(body: dict):
 def pp_thm_payloads():
     return {"ssti_jinja": thm_gaps.ssti_jinja_payloads(), "pickle": thm_gaps.pickle_payloads(),
             "priv_params": thm_gaps.PRIV_PARAMS}
+
+# --------------------------------- 0.5.15 THM gaps round 2
+def _thm_client(body):
+    bb = bugbounty._load(); program = bb["programs"].get(body.get("program_id",""))
+    if not program: raise ValueError("Program not found")
+    url = body.get("base_url") or body.get("url") or body.get("url_template","").replace("{id}","1")
+    if not bugbounty.in_scope(program, url): raise ValueError("Out of scope")
+    return bugbounty._Client(program, {"cookies": {}, "headers": {}},
+                             program.get("rate_limit_rps", 2))
+
+@app.post("/api/pentest-pro/thm/idor")
+def pp_thm_idor(body: dict):
+    return _cyber_err(lambda: thm_gaps2.idor_enumerate(
+        _thm_client(body), body["url_template"],
+        body.get("ids") or list(range(1, 21)), body.get("own_id")))
+
+@app.post("/api/pentest-pro/thm/case-variant")
+def pp_thm_case(body: dict):
+    return _cyber_err(lambda: thm_gaps2.case_variant_registration(
+        _thm_client(body), body["base_url"], body.get("base_name","admin"),
+        body.get("password","ItachiTest123!")))
+
+@app.post("/api/pentest-pro/thm/siem")
+def pp_thm_siem(body: dict):
+    return _cyber_err(lambda: thm_gaps2.parse_siem_logs(body.get("logs","")))
+
+@app.post("/api/pentest-pro/thm/api-trace")
+def pp_thm_trace(body: dict):
+    return _cyber_err(lambda: thm_gaps2.api_trace_misconfig(
+        _thm_client(body), body["base_url"]))
+
+@app.post("/api/pentest-pro/thm/dependency-confusion")
+def pp_thm_dep(body: dict):
+    return _cyber_err(lambda: thm_gaps2.dependency_confusion_scan(body.get("files") or {}))
+
+@app.post("/api/pentest-pro/thm/secret-leak")
+def pp_thm_leak(body: dict):
+    def go():
+        client = _thm_client(body) if body.get("base_url") else None
+        return thm_gaps2.token_secret_leak_scan(body.get("text",""), client,
+                                                body.get("base_url",""))
+    return _cyber_err(go)
+
+@app.post("/api/pentest-pro/thm/user-agent")
+def pp_thm_ua(body: dict):
+    return _cyber_err(lambda: thm_gaps2.user_agent_bypass(
+        _thm_client(body), body["url"]))
+
+@app.post("/api/pentest-pro/thm/lab-state")
+def pp_lab_state_save(body: dict):
+    return _cyber_err(lambda: thm_gaps2.lab_state_save(body.get("state") or {}))
+
+@app.get("/api/pentest-pro/thm/lab-state")
+def pp_lab_state_load():
+    return thm_gaps2.lab_state_load()
+
+@app.delete("/api/pentest-pro/thm/lab-state")
+def pp_lab_state_clear():
+    return thm_gaps2.lab_state_clear()
 
 @app.post("/api/pentest-pro/subdomains")
 def pp_subs(body: dict):
