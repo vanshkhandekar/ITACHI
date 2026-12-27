@@ -51,3 +51,12 @@ def async_client(**kwargs) -> httpx.AsyncClient:
     except Exception:  # malformed proxy env must never kill a request
         kwargs["trust_env"] = False
         return httpx.AsyncClient(**kwargs)
+
+
+def sync_client(**kwargs) -> httpx.Client:
+    _sanitize_env()
+    try:
+        return httpx.Client(**kwargs)
+    except Exception:
+        kwargs["trust_env"] = False
+        return httpx.Client(**kwargs)

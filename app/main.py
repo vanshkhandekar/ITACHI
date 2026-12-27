@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 from . import (__version__, agents as agent_mod, automation, browser_agent,
                computer_use, config, crypto, cyber, db, doctor, gateway,
                orchestration, permissions, personal, planner, presets,
-               pentest, providers, reports, resources, skills,
+               pentest, bugbounty, providers, reports, resources, skills,
                supabase_adapter,
                tools, vision, voice, voice_cloud, backend040, features045,
                eye_commands, voice_commands, persona)
@@ -2216,6 +2216,39 @@ def pentest_scan(scan_id: str):
 def pentest_control(scan_id: str, action: str):
     return _cyber_err(lambda: pentest.control_scan(scan_id, action))
 
+
+
+# --------------------------------- 0.5.11 authenticated bug bounty
+@app.post("/api/bugbounty/programs")
+def bb_program(body: dict):
+    return _cyber_err(lambda: bugbounty.save_program(
+        body.get("name",""), body.get("scope",""),
+        bool(body.get("confirm_authorized"))))
+
+@app.get("/api/bugbounty/programs")
+def bb_programs():
+    return {"programs": bugbounty.list_programs()}
+
+@app.post("/api/bugbounty/session")
+def bb_session(body: dict):
+    return _cyber_err(lambda: bugbounty.import_session(
+        body.get("program_id",""), body.get("account","A"),
+        body.get("role","user"), body.get("kind","cookie"),
+        body.get("payload",""), body.get("base_url","")))
+
+@app.get("/api/bugbounty/session/{program_id}")
+def bb_session_status(program_id: str):
+    return {"accounts": bugbounty.session_status(program_id)}
+
+@app.post("/api/bugbounty/scan")
+def bb_scan(body: dict):
+    return _cyber_err(lambda: bugbounty.run_scan(
+        body.get("program_id",""), body.get("base_url",""),
+        bool(body.get("confirm_state_changing"))))
+
+@app.get("/api/bugbounty/scans")
+def bb_scans():
+    return {"scans": bugbounty.list_scans()}
 
 @app.get("/api/orchestration/agents")
 def orch_agents():

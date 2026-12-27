@@ -152,7 +152,7 @@ def _serve_redirects(manifest, package):
 
 
 def test_redirect_chain_302_installs(tmp_path):
-    """0.5.10: GitHub 302 to release-assets must be followed (photo bug)."""
+    """0.5.11: GitHub 302 to release-assets must be followed (photo bug)."""
     package, sha = _make_package(tmp_path)
     manifest = {"version": "9.9.9", "package_url": "", "sha256": sha}
     server, base = _serve_redirects(manifest, package)

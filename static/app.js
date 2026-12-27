@@ -4077,3 +4077,26 @@ async function installUpdate() {
     $("updateInstallBtn").disabled = false;
   }
 }
+
+// ---- 0.5.11 Bug Bounty mode ----
+let bbProgramId = localStorage.getItem('bbProgramId') || '';
+async function bbSaveProgram(){
+  const r = await api('/api/bugbounty/programs',{method:'POST',body:JSON.stringify({name:bbName.value,scope:bbScope.value,confirm_authorized:bbConfirm.checked})}).catch(e=>({error:e.message}));
+  if(r.id){ bbProgramId=r.id; localStorage.setItem('bbProgramId',r.id);
+    bbProgramStatus.textContent='Scope saved. Allowed: '+r.allowed.join(', ')+' · Excluded: '+(r.excluded.join(', ')||'none')+' · Rate: '+r.rate_limit_rps+' req/s';
+  } else bbProgramStatus.textContent = r.error||'Could not save scope.';
+}
+async function bbImportSession(){
+  if(!bbProgramId){ bbSessionStatus.textContent='Save scope first (Step 1).'; return; }
+  const r = await api('/api/bugbounty/session',{method:'POST',body:JSON.stringify({program_id:bbProgramId,account:bbAccount.value,role:bbRole.value,kind:bbKind.value,payload:bbPayload.value,base_url:bbBase.value})}).catch(e=>({error:e.message}));
+  bbPayload.value='';
+  bbSessionStatus.textContent = r.account ? ('Account '+r.account+' session imported ('+r.role+'). Cookies: '+r.cookie_names.join(', ')) : (r.error||'Import failed.');
+}
+async function bbRunScan(){
+  if(!bbProgramId){ bbResult.textContent='Save scope first (Step 1).'; return; }
+  bbResult.textContent='Scanning authenticated pages and logic tests…';
+  const r = await api('/api/bugbounty/scan',{method:'POST',body:JSON.stringify({program_id:bbProgramId,base_url:bbBase.value,confirm_state_changing:bbStateChanging.checked})}).catch(e=>({error:e.message}));
+  if(r.id){ bbResult.textContent='Done. Pages crawled: '+r.pages_crawled+' · Findings: '+r.findings.length;
+    bbReport.textContent=r.report_md;
+  } else bbResult.textContent = r.error||'Scan failed. If session expired, log in again and re-import.';
+}
