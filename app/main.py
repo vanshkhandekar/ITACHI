@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 from . import (__version__, agents as agent_mod, automation, browser_agent,
                computer_use, config, crypto, cyber, db, doctor, gateway,
                orchestration, permissions, personal, planner, presets,
-               pentest, bugbounty, techniques, providers, reports, resources, skills,
+               pentest, bugbounty, techniques, labops, providers, reports, resources, skills,
                supabase_adapter,
                tools, vision, voice, voice_cloud, backend040, features045,
                eye_commands, voice_commands, persona)
@@ -2271,6 +2271,86 @@ def techniques_analyze(body: dict):
         return techniques.osint_checklist(text)
     return _cyber_err(lambda: (_ for _ in ()).throw(
         ValueError("kind must be privesc, crypto or osint")))
+
+# --------------------------------- 0.5.13 lab ops (HTB gaps)
+@app.get("/api/labops/jars")
+def labops_jars():
+    return {"jars": labops.jar_status()}
+
+@app.post("/api/labops/jar")
+def labops_jar_save(body: dict):
+    return _cyber_err(lambda: labops.jar_save(
+        body.get("target", ""), body.get("cookies") or {},
+        body.get("headers") or {}))
+
+@app.post("/api/labops/crud")
+def labops_crud(body: dict):
+    def run():
+        client = labops.JarClient(body.get("collection_url", ""))
+        return labops.crud_workflow(
+            client, body.get("collection_url", ""),
+            body.get("create") or {}, body.get("update") or None,
+            body.get("id_field", "id"),
+            bool(body.get("confirm_state_changing")))
+    return _cyber_err(run)
+
+@app.post("/api/labops/mysql")
+def labops_mysql(body: dict):
+    return _cyber_err(lambda: labops.mysql_probe(
+        body.get("host", ""), int(body.get("port", 3306)),
+        body.get("user", "root"), body.get("password", ""),
+        body.get("database", ""), body.get("queries") or None))
+
+@app.post("/api/labops/terminal")
+def labops_terminal(body: dict):
+    def run():
+        if body.get("kind") == "ssh":
+            return labops.ssh_run(body.get("host", ""), body.get("user", ""),
+                                  body.get("commands") or ["id"],
+                                  int(body.get("port", 22)),
+                                  body.get("key_path", ""),
+                                  body.get("password", ""))
+        sess = labops.TelnetSession(body.get("host", ""),
+                                    int(body.get("port", 23)))
+        banner = sess.connect()
+        login = sess.login(body.get("user", ""), body.get("password", ""))
+        result = sess.run(body.get("commands") or ["id"])
+        sess.close()
+        return {"banner": banner[-500:], "login_ok": login["ok"], **result}
+    return _cyber_err(run)
+
+@app.post("/api/labops/sqli-user")
+def labops_sqli_user(body: dict):
+    def run():
+        client = labops.JarClient(body.get("url", ""))
+        return labops.sqli_user_verify(
+            client, body.get("url", ""), body.get("param", "username"),
+            body.get("username", ""), body.get("method", "GET"),
+            body.get("true_marker", ""))
+    return _cyber_err(run)
+
+@app.get("/api/labops/targets")
+def labops_targets():
+    return {"targets": labops.target_list()}
+
+@app.post("/api/labops/targets")
+def labops_target_spawn(body: dict):
+    return _cyber_err(lambda: labops.target_spawn(
+        body.get("name", "lab"), body.get("host", ""),
+        int(body.get("ttl_minutes", 120)), body.get("kind", "lab")))
+
+@app.post("/api/labops/targets/{tid}/extend")
+def labops_target_extend(tid: str, body: dict = {}):
+    return _cyber_err(lambda: labops.target_extend(
+        tid, int((body or {}).get("minutes", 60))))
+
+@app.post("/api/labops/targets/{tid}/terminate")
+def labops_target_terminate(tid: str):
+    return _cyber_err(lambda: labops.target_terminate(tid))
+
+@app.post("/api/labops/flags")
+def labops_flags(body: dict):
+    return {"flags": labops.extract_flags(body.get("text", ""))}
 
 @app.get("/api/orchestration/agents")
 def orch_agents():

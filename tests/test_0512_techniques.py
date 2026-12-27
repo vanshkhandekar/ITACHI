@@ -1,4 +1,4 @@
-"""0.5.12 technique library + self-learning, engine-vs-lab gaps."""
+"""0.5.13 technique library + self-learning, engine-vs-lab gaps."""
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -122,6 +122,6 @@ def test_engine_solves_gap_lab_and_learns():
 def test_version_and_ui():
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent
-    assert '__version__ = "0.5.12"' in (root / "app/__init__.py").read_text()
+    assert '__version__ = "0.5.13"' in (root / "app/__init__.py").read_text()
     html = (root / "static/index.html").read_text()
     assert "Technique Library" in html

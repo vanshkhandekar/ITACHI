@@ -33,3 +33,32 @@ Tests: `tests/test_0511_bugbounty.py` (8 tests).
 
 Report is bug-bounty style: title, CVSS, redacted steps, impact, fix.
 Sessions/cookies never appear in reports or GitHub.
+
+## 0.5.13 HTB gap fixes (lab-validated, tests/test_0513_labops.py — 9 tests)
+
+| Gap | Lab setup | ITACHI result |
+|---|---|---|
+| Cookie jar persist per target + POST JSON reuse | login Set-Cookie, new client reuses jar, cross-host refused | PASS |
+| CRUD API PUT/DELETE workflow | create/read/PUT-verify/DELETE-verify-404, confirm-gated | PASS |
+| MySQL client session + query parse | fake MySQL 8.0 handshake, native-password auth verified server-side, VERSION/DATABASES/flag rows parsed | PASS |
+| Interactive telnet prompt handling | IAC negotiation, login:/Password:/root# prompts, cat flag | PASS |
+| SSH prompt handling | system ssh batch/key, sshpass-missing honest error | PASS (honest fail path) |
+| SQLi specific-user verify | boolean differential + OR username='admin' row marker; clean user not confirmed | PASS |
+| Target lifecycle spawn/expiry | TTL, expired state, extend, terminate | PASS |
+| Flag extraction | HTB{}/THM{}/flag{} + user.txt hex32, dedupe | PASS |
+
+API: /api/labops/* (jars, crud, mysql, terminal, sqli-user, targets, flags).
+Techniques added: cookie-jar-session, crud-api-workflow, mysql-session,
+interactive-terminal, sqli-user-verify, target-lifecycle.
+
+### Hard chained lab (tests/test_0513_hardlabs.py)
+JWT alg-none forge, SSRF cloud-metadata, SSTI variants, blind SQLi timing,
+login auth-bypass, race coupon, GraphQL authz, upload double-extension,
+XXE, deserialization cookie, open redirect, headers, cookie flags,
+NoSQLi, prototype pollution, Host header, cache deception, account
+enumeration, TRACE, error disclosure, OAuth redirect — all detected in
+one authenticated A/B scan; flag captured; report redacted.
+Research: docs/RESEARCH_PENTEST_0513.md (Strix Apache-2.0, PentestGPT MIT,
+Shannon AGPL ideas-only, OWASP WSTG 12 categories, PortSwigger 31 topics).
+Not auto-probed (surface note only): request smuggling, WebSocket exploit,
+LLM prompt injection.
