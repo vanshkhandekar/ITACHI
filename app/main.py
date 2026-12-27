@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 from . import (__version__, agents as agent_mod, automation, browser_agent,
                computer_use, config, crypto, cyber, db, doctor, gateway,
                orchestration, permissions, personal, planner, presets,
-               pentest, bugbounty, pentest_pro, thm_gaps, thm_gaps2, techniques, labops, providers, reports, resources, skills,
+               pentest, bugbounty, pentest_pro, thm_gaps, thm_gaps2, lab_gaps3, techniques, labops, providers, reports, resources, skills,
                supabase_adapter,
                tools, vision, voice, voice_cloud, backend040, features045,
                eye_commands, voice_commands, persona)
@@ -2386,6 +2386,23 @@ def pp_subs(body: dict):
         if not program: raise ValueError("Program not found")
         return pentest_pro.enumerate_subdomains(program, body.get("domain"), bool(body.get("use_crtsh")), bool(body.get("resolve", True)))
     return _cyber_err(go)
+
+# --------------------------------- 0.5.16 lab gaps round 3
+@app.post("/api/pentest-pro/lab/archive")
+async def pp_lab_archive(file: UploadFile = File(...)):
+    data = await file.read()
+    return _cyber_err(lambda: lab_gaps3.analyze_archive(data, file.filename or "download.zip"))
+
+@app.post("/api/pentest-pro/lab/ocr-osint")
+async def pp_lab_ocr(file: UploadFile = File(...)):
+    data = await file.read()
+    fmt = (file.filename or "x.png").rsplit(".", 1)[-1].lower()
+    return _cyber_err(lambda: lab_gaps3.ocr_osint_image(data, fmt))
+
+@app.post("/api/pentest-pro/lab/prompt-injection")
+def pp_lab_llm(body: dict):
+    return lab_gaps3.assess_prompt_injection_response(
+        body.get("response", ""), body.get("canary", ""))
 
 # --------------------------------- 0.5.12 technique library + learning
 @app.get("/api/techniques")

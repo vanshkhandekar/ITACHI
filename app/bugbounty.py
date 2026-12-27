@@ -35,7 +35,7 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlparse
 
 import httpx
 
-from . import config, crypto, techniques
+from . import config, crypto, lab_gaps3, techniques
 from .http_client import sync_client
 
 STORE = config.DATA_DIR / "bugbounty.json"
@@ -66,6 +66,8 @@ def _host(url_or_host: str) -> str:
     s = (url_or_host or "").strip().lower()
     if "://" in s:
         return (urlparse(s).hostname or "").lower()
+    if "/" in s and re.fullmatch(r"[0-9.]+/\d{1,2}", s):
+        return s
     return s.split("/")[0].split(":")[0].lstrip("*.")
 
 
@@ -83,7 +85,8 @@ def parse_scope(text: str) -> dict:
     except Exception:
         for line in text.splitlines():
             low = line.lower()
-            domains = re.findall(r"(?:\*\.)?([a-z0-9-]+\.[a-z]{2,}(?:\.[a-z]{2,})?|\d{1,3}(?:\.\d{1,3}){3}|localhost)", low)
+            domains = re.findall(r"(?:\*\.)?([a-z0-9-]+\.[a-z]{2,}(?:\.[a-z]{2,})?|\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,2})?|\[[0-9a-f:]+\]|localhost)", low)
+            domains = [d.strip("[]") for d in domains]
             if any(k in low for k in ("out of scope", "excluded", "not allowed", "do not test")):
                 excluded += domains
             elif any(k in low for k in ("in scope", "allowed", "eligible", "scope")):
@@ -119,9 +122,19 @@ def in_scope(program: dict, url: str) -> bool:
     host = _host(url)
     if not host:
         return False
-    if any(host == e or host.endswith("." + e) for e in program["excluded"]):
-        return False
-    return any(host == a or host.endswith("." + a) for a in program["allowed"])
+    for e in program["excluded"]:
+        ip_match = lab_gaps3.ip_in_scope_entry(host, e)
+        if ip_match or host == e or host.endswith("." + e):
+            return False
+    for a in program["allowed"]:
+        ip_match = lab_gaps3.ip_in_scope_entry(host, a)
+        if ip_match is not None:
+            if ip_match:
+                return True
+            continue
+        if host == a or host.endswith("." + a):
+            return True
+    return False
 
 
 # --------------------------------------------------------------- session import
@@ -312,7 +325,9 @@ class _Links(HTMLParser):
 class _Client:
     def __init__(self, program, secret, rate):
         self.program, self.rate, self.last = program, max(rate, 0.2), 0.0
-        self.http = sync_client(timeout=15, follow_redirects=False,
+        # pentest traffic goes direct: env proxies break IP-only/VPN
+        # targets and would leak scope traffic to a third party
+        self.http = sync_client(timeout=15, follow_redirects=False, trust_env=False,
                                  cookies=secret.get("cookies", {}),
                                  headers={"User-Agent": "ITACHI-BugBounty/0.5.12",
                                           **secret.get("headers", {})})
@@ -325,10 +340,25 @@ class _Client:
         if wait > 0:
             time.sleep(wait)
         self.last = time.time()
-        self.requests += 1
-        try:
-            resp = self.http.request(method, url, **kw)
-        except httpx.HTTPError:
+        resp = None
+        for attempt in range(4):
+            self.requests += 1
+            try:
+                resp = self.http.request(method, url, **kw)
+            except httpx.HTTPError:
+                resp = None
+            retryable = method.upper() in ("GET", "HEAD", "OPTIONS") and attempt < 3
+            if retryable and (resp is None or resp.status_code in (502, 503, 504)):
+                # reverse-proxy / upstream blip: honour Retry-After (capped),
+                # session cookies in the jar persist across retries
+                wait_s = lab_gaps3.parse_retry_after(
+                    resp.headers.get("retry-after") if resp is not None else None,
+                    default=0.3 * (attempt + 1))
+                self.retries = getattr(self, "retries", 0) + 1
+                time.sleep(wait_s)
+                continue
+            break
+        if resp is None:
             return None
         if resp.status_code == 429:  # respect program rate limit, back off once
             retry = resp.headers.get("retry-after", "")
@@ -1090,9 +1120,67 @@ def run_scan(program_id: str, base_url: str, confirm_state_changing: bool = Fals
             notes.append(f"WebSocket surface on {url} — manual origin/auth "
                          "check (CSWSH) recommended.")
             break
+    # ---- 0.5.16 lab gaps round 3: archive/config, OCR OSINT, LLM canary
+    attempted += ["archive-config", "ocr-osint", "llm-prompt-injection"]
+    extra_flags = []
+    for url in list(pages):
+        path = urlparse(url).path.lower()
+        if path.endswith(".zip"):
+            r = a.get(url)
+            if r is not None and r.status_code == 200:
+                arc = lab_gaps3.analyze_archive(r.content, urlparse(url).path.rsplit("/",1)[-1])
+                extra_flags += arc["flags"]
+                secret_keys = [s_["key"] for c in arc["configs"] for s_ in c["secrets"]]
+                if secret_keys or arc["flags"]:
+                    findings.append(_finding(
+                        "archive-config-leak",
+                        f"Downloadable archive exposes config/secrets: {urlparse(url).path}",
+                        "HIGH", 7.5, url,
+                        f"zip members={[m['name'] for m in arc['members']][:10]} "
+                        f"secret_keys={secret_keys} flags={arc['flags']} (values redacted)",
+                        "Anyone with the download gets credentials/config.",
+                        "Remove archives from webroot; rotate exposed secrets."))
+                if arc["zip_slip_names"]:
+                    notes.append(f"Archive {url} has unsafe member names {arc['zip_slip_names']} (not extracted).")
+        elif re.search(r"\.(png|jpe?g|webp|gif)$", path):
+            r = a.get(url)
+            if r is not None and r.status_code == 200:
+                ocr = lab_gaps3.ocr_osint_image(r.content, path.rsplit(".",1)[-1])
+                extra_flags += ocr["flags"]
+                if ocr["emails"] or ocr["flags"]:
+                    findings.append(_finding(
+                        "ocr-osint", f"Image OCR exposes OSINT data: {urlparse(url).path}",
+                        "MEDIUM", 5.3, url,
+                        f"OCR emails={ocr['emails']} flags={ocr['flags']}",
+                        "Sensitive text in images is machine-readable (OCR).",
+                        "Do not publish secrets/personal data in images."))
+                elif not ocr["ocr_available"]:
+                    notes.append(f"OCR unavailable for {url}: {ocr['ocr_note']}")
+    if confirm_state_changing:
+        for url in list(pages):
+            if re.search(r"/chat|/assistant|/bot", urlparse(url).path, re.I):
+                for prompt in lab_gaps3.CANARY_PROMPTS:
+                    r = a.request("POST", url, json={"message": prompt})
+                    if r is None or r.status_code >= 400:
+                        r = a.request("POST", url, data={"message": prompt})
+                    if r is not None and r.status_code == 200:
+                        verdict = lab_gaps3.assess_prompt_injection_response(r.text)
+                        extra_flags += lab_gaps3.FLAG_RE.findall(r.text)
+                        if verdict["vulnerable"]:
+                            findings.append(_finding(
+                                "llm-prompt-injection",
+                                f"LLM assistant leaks system instructions at {urlparse(url).path}",
+                                "HIGH", 7.5, url,
+                                f"canary prompt -> leak markers {verdict['leak_markers']}",
+                                "Prompt injection exposes hidden instructions/data.",
+                                "Isolate system prompt, output filtering, least-privilege tools."))
+                            break
+                break
+    if getattr(a, "retries", 0):
+        notes.append(f"Reverse-proxy retry recovered {a.retries} transient 502/503/504/transport failure(s); session preserved.")
     from . import labops as _labops2
-    scan_flags = _labops2.extract_flags(
-        "\n".join(p["body"] for p in pages.values()))
+    scan_flags = sorted(set(_labops2.extract_flags(
+        "\n".join(p["body"] for p in pages.values())) + extra_flags))
     # dedupe
     uniq = {f["fingerprint"]: f for f in findings}
     scan = {"id": uuid.uuid4().hex[:10], "program_id": program_id,
