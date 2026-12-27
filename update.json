@@ -1,12 +1,12 @@
 {
-  "version": "0.5.10",
-  "notes": "ITACHI 0.5.10 \u2014 Updater fix: Download & install now follows GitHub 302 redirects to release-assets safely (max 5 hops, HTTPS re-validated every hop, SHA-256 verified after download). If you are on 0.5.9 or older, download this version once manually \u2014 the old updater cannot fetch it. Keys/settings/memory preserved.",
-  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.10/ITACHI-0.5.10-Linux-App.tar.gz",
-  "sha256": "d2a507c72083a8582d72c4701cda3630af45523a565b5fcbe57b36cfda84f105",
-  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.10/ITACHI-0.5.10-x86_64.AppImage",
-  "appimage_sha256": "43dad76fd6caf28e55ea9728cb32c982898244e8a5aa9cb1112add4e414db27a",
-  "android_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.10/ITACHI-0.5.10-Android-Standalone.apk",
-  "android_sha256": "50816345b04e3f660807a9bcf2f28e1402c372e431e1923029762aad1009c68e",
-  "remote_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.10/ITACHI-0.5.10-Android-Remote.apk",
-  "remote_sha256": "eb1c473e5bb930fe05d8156c5fbcb5f256a8dc7952c20b4a1029fbf154ca9e04"
+  "version": "0.5.11",
+  "notes": "ITACHI 0.5.11 \u2014 Authenticated Bug Bounty Mode: scope import, login/session import (encrypted), A/B test accounts, logic tests + CVSS report. Lab-validated. Keys/settings preserved.",
+  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.11/ITACHI-0.5.11-Linux-App.tar.gz",
+  "sha256": "8ad1834f14ef982eaa7a6c27839633eafd45dabc6c5166e031f612845b6e6e2d",
+  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.11/ITACHI-0.5.11-x86_64.AppImage",
+  "appimage_sha256": "6845db5a14ae860fbfe560dec2bec782c6843f4f9a6b2599be1c51ffb250a029",
+  "android_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.11/ITACHI-0.5.11-Android-Standalone.apk",
+  "android_sha256": "b908a66b3b29e6a55cf5bc08dfbdf2b59341ef416d8f15bce6a527b0a8754a9f",
+  "remote_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.11/ITACHI-0.5.11-Android-Remote.apk",
+  "remote_sha256": "985fd1ad4bf869082cfec6ebaa5a043b13b0ac3b9a97be503866393f703e4634"
 }
