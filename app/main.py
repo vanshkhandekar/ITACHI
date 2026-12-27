@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 from . import (__version__, agents as agent_mod, automation, browser_agent,
                computer_use, config, crypto, cyber, db, doctor, gateway,
                orchestration, permissions, personal, planner, presets,
-               pentest, bugbounty, techniques, labops, providers, reports, resources, skills,
+               pentest, bugbounty, pentest_pro, thm_gaps, techniques, labops, providers, reports, resources, skills,
                supabase_adapter,
                tools, vision, voice, voice_cloud, backend040, features045,
                eye_commands, voice_commands, persona)
@@ -2249,6 +2249,84 @@ def bb_scan(body: dict):
 @app.get("/api/bugbounty/scans")
 def bb_scans():
     return {"scans": bugbounty.list_scans()}
+
+# --------------------------------- 0.5.14 Pentest Pro (22-phase, verified)
+@app.get("/api/pentest-pro/methodology")
+def pp_methodology():
+    return {"phases": pentest_pro.methodology()}
+
+@app.post("/api/pentest-pro/scan")
+def pp_scan(body: dict):
+    return _cyber_err(lambda: pentest_pro.run_pro_scan(
+        body.get("program_id",""), body.get("base_url",""),
+        bool(body.get("confirm_state_changing")), body.get("source_path",""),
+        body.get("username",""), body.get("password",""),
+        body.get("min_severity","LOW"), body.get("expected_checks")))
+
+@app.get("/api/pentest-pro/scans")
+def pp_scans():
+    return {"scans": pentest_pro.list_pro_scans()}
+
+@app.get("/api/pentest-pro/scans/{scan_id}")
+def pp_scan_get(scan_id: str, min_severity: str = "LOW"):
+    return _cyber_err(lambda: pentest_pro.get_pro_scan(scan_id, min_severity))
+
+@app.post("/api/pentest-pro/scans/{scan_id}/resume")
+def pp_resume(scan_id: str):
+    return _cyber_err(lambda: pentest_pro.resume_scan(scan_id))
+
+@app.post("/api/pentest-pro/scans/{scan_id}/chat")
+def pp_chat(scan_id: str, body: dict):
+    return _cyber_err(lambda: pentest_pro.chat_during_scan(scan_id, body.get("message","")))
+
+@app.get("/api/pentest-pro/scans/{scan_id}/report.pdf")
+def pp_pdf(scan_id: str):
+    from fastapi.responses import Response
+    return Response(pentest_pro.pro_report_pdf(scan_id), media_type="application/pdf",
+                    headers={"Content-Disposition": f"attachment; filename=ITACHI-pentest-{scan_id}.pdf"})
+
+@app.post("/api/pentest-pro/sast")
+def pp_sast(body: dict):
+    return _cyber_err(lambda: pentest_pro.sast_scan(body.get("path","")))
+
+@app.get("/api/pentest-pro/tools")
+def pp_tools():
+    return {"tools": pentest_pro.detect_tools()}
+
+@app.post("/api/pentest-pro/tools/run")
+def pp_tool_run(body: dict):
+    def go():
+        bb = bugbounty._load(); program = bb["programs"].get(body.get("program_id",""))
+        if not program: raise ValueError("Program not found")
+        return pentest_pro.run_tool(body.get("tool",""), body.get("target",""), program, bool(body.get("confirm")))
+    return _cyber_err(go)
+
+@app.get("/api/pentest-pro/cve")
+def pp_cve(tech: str = "", version: str = "", online: bool = False):
+    return pentest_pro.cve_lookup(tech, version, online)
+
+@app.post("/api/pentest-pro/thm/register-login")
+def pp_thm_flow(body: dict):
+    def go():
+        bb = bugbounty._load(); program = bb["programs"].get(body.get("program_id",""))
+        if not program: raise ValueError("Program not found")
+        if not bugbounty.in_scope(program, body.get("base_url","")): raise ValueError("Out of scope")
+        client = bugbounty._Client(program, {"cookies": {}, "headers": {}}, program.get("rate_limit_rps", 2))
+        return thm_gaps.register_login_flow(client, body["base_url"], body.get("username","itachi_test"), body.get("password","ItachiTest123!"))
+    return _cyber_err(go)
+
+@app.get("/api/pentest-pro/thm/payloads")
+def pp_thm_payloads():
+    return {"ssti_jinja": thm_gaps.ssti_jinja_payloads(), "pickle": thm_gaps.pickle_payloads(),
+            "priv_params": thm_gaps.PRIV_PARAMS}
+
+@app.post("/api/pentest-pro/subdomains")
+def pp_subs(body: dict):
+    def go():
+        bb = bugbounty._load(); program = bb["programs"].get(body.get("program_id",""))
+        if not program: raise ValueError("Program not found")
+        return pentest_pro.enumerate_subdomains(program, body.get("domain"), bool(body.get("use_crtsh")), bool(body.get("resolve", True)))
+    return _cyber_err(go)
 
 # --------------------------------- 0.5.12 technique library + learning
 @app.get("/api/techniques")

@@ -4109,3 +4109,23 @@ async function loadTechniques(){
     `<span>${esc(t.source)} — use when: ${esc(t.signals.join(', '))}</span><br>`+
     `<span>Scope: ${esc(t.scope)}</span></div>`).join('');
 }
+
+// ---- 0.5.14 Pentest Pro ----
+let ppScanId=null;
+async function ppRunScan(){
+  ppResult.textContent='Running 22-phase verified scan…';
+  const r=await api('/api/pentest-pro/scan',{method:'POST',body:JSON.stringify({program_id:bbProgramId,base_url:bbBase.value,confirm_state_changing:bbStateChanging.checked,source_path:ppSource.value,min_severity:ppSev.value})}).catch(e=>({error:e.message}));
+  if(r.error){ppResult.textContent='Error: '+r.error;return;}
+  ppScanId=r.id;
+  ppResult.innerHTML='Phases '+r.phases_done.length+'/22 · Findings '+r.findings.length+' · <a href="/api/pentest-pro/scans/'+r.id+'/report.pdf">Download branded PDF</a>';
+  ppReport.textContent=r.report_md||'';
+}
+async function ppTools(){
+  const r=await api('/api/pentest-pro/tools').catch(e=>({error:e.message}));
+  ppResult.textContent=r.error?('Error: '+r.error):Object.entries(r.tools).map(([k,v])=>k+': '+(v.installed?('installed '+v.version):'not installed (optional)')).join(' · ');
+}
+async function ppChatSend(){
+  if(!ppScanId){ppResult.textContent='Run a Pro scan first.';return;}
+  const r=await api('/api/pentest-pro/scans/'+ppScanId+'/chat',{method:'POST',body:JSON.stringify({message:ppChat.value})}).catch(e=>({error:e.message}));
+  ppResult.textContent=r.error?('Error: '+r.error):r.answer;
+}
