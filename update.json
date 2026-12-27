@@ -1,12 +1,12 @@
 {
-  "version": "0.5.15",
-  "notes": "ITACHI 0.5.15 \u2014 TryHackMe lab gaps round 2: IDOR enumeration/extraction, case-variant registration, SIEM log parsing, API TRACE/debug misconfig, dependency confusion, token/secret leak (redacted), User-Agent bypass, lab state save/resume. Local-lab equivalents solved. Authorized scope only. Keys/settings preserved.",
-  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.15/ITACHI-0.5.15-Linux-App.tar.gz",
-  "sha256": "4c8a672e17d5dc9e6ef7d103bed8daa893ab6c4bc990e3346fdb7dbafc7f35d5",
-  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.15/ITACHI-0.5.15-x86_64.AppImage",
-  "appimage_sha256": "6b995901b7e57e528aa8b881b66c1e459a6dc2350b982d696b33018b5f721a1b",
-  "android_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.15/ITACHI-0.5.15-Android-Standalone.apk",
-  "android_sha256": "53f84fbbe1d8e2664d5104f9c2b0f0f57710430881a5027f79ab20e9566035e8",
-  "remote_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.15/ITACHI-0.5.15-Android-Remote.apk",
-  "remote_sha256": "4c5eb5acfb5b9f69995686e2016600b9cfae948e48c2c4876cbbd5c16e497f36"
+  "version": "0.5.16",
+  "notes": "ITACHI 0.5.16 \u2014 lab gaps round 3: archive unzip + JSON/config parse (redacted), image OCR OSINT, LLM prompt-injection canary, reverse-proxy 502/503/504 retry, VPN IP/CIDR scope, direct pentest traffic. ITACHI engine API-tested on local lab. Keys/settings preserved.",
+  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.16/ITACHI-0.5.16-Linux-App.tar.gz",
+  "sha256": "814006bbae006f2077e5cc53313ea6493c1a905f1d2f71b06496bdd0a69626e2",
+  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.16/ITACHI-0.5.16-x86_64.AppImage",
+  "appimage_sha256": "0c35a782b6a5b7a7a9699b4bab8ad48a8b23bcda63d1a1548f5c470a560b10dd",
+  "android_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.16/ITACHI-0.5.16-Android-Standalone.apk",
+  "android_sha256": "3d79ebb712781f52aacac42fbf37db80a324679a5b5c970deb6880fda79a176e",
+  "remote_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.16/ITACHI-0.5.16-Android-Remote.apk",
+  "remote_sha256": "605e6b9a38a2802f65ca3b440c88c00e179914f2138d309f34bb31a7328703e6"
 }
