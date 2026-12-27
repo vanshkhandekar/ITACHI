@@ -1,12 +1,12 @@
 {
-  "version": "0.5.11",
-  "notes": "ITACHI 0.5.11 \u2014 Authenticated Bug Bounty Mode: scope import, login/session import (encrypted), A/B test accounts, logic tests + CVSS report. Lab-validated. Keys/settings preserved.",
-  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.11/ITACHI-0.5.11-Linux-App.tar.gz",
-  "sha256": "8ad1834f14ef982eaa7a6c27839633eafd45dabc6c5166e031f612845b6e6e2d",
-  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.11/ITACHI-0.5.11-x86_64.AppImage",
-  "appimage_sha256": "6845db5a14ae860fbfe560dec2bec782c6843f4f9a6b2599be1c51ffb250a029",
-  "android_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.11/ITACHI-0.5.11-Android-Standalone.apk",
-  "android_sha256": "b908a66b3b29e6a55cf5bc08dfbdf2b59341ef416d8f15bce6a527b0a8754a9f",
-  "remote_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.11/ITACHI-0.5.11-Android-Remote.apk",
-  "remote_sha256": "985fd1ad4bf869082cfec6ebaa5a043b13b0ac3b9a97be503866393f703e4634"
+  "version": "0.5.12",
+  "notes": "ITACHI 0.5.12 \u2014 Pentesting Technique Library + self-learning: lab learnings as techniques, engine gap probes (command injection, LFI, SSTI, directory discovery, enumeration), learned ranking, bug-bounty + lab reports. Authorized scope only. Keys/settings preserved.",
+  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.12/ITACHI-0.5.12-Linux-App.tar.gz",
+  "sha256": "0ec0276f3b053d7e9cb28d344e5d42cc0b7fc45016f7e00ccd1a85175e672d49",
+  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.12/ITACHI-0.5.12-x86_64.AppImage",
+  "appimage_sha256": "98f1b14b9aa571411598fa0f1a5d768787d23838e69278ceb50b87a5b04a2c15",
+  "android_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.12/ITACHI-0.5.12-Android-Standalone.apk",
+  "android_sha256": "681d07d0ba5dd10a27fbe092198be81ec26b443f889ef29dcbe265eaf0f1b076",
+  "remote_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.12/ITACHI-0.5.12-Android-Remote.apk",
+  "remote_sha256": "108c362683e3dc555d6993ca41c64d7dd9e170b53a88874a0ef1f4f2ad7c99c0"
 }
