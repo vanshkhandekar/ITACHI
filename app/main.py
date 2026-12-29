@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 from . import (__version__, agents as agent_mod, automation, browser_agent,
                computer_use, config, crypto, cyber, db, doctor, gateway,
                orchestration, permissions, personal, planner, presets,
-               pentest, bugbounty, pentest_pro, thm_gaps, thm_gaps2, lab_gaps3, techniques, labops, providers, reports, resources, skills,
+               pentest, bugbounty, pentest_pro, thm_gaps, thm_gaps2, lab_gaps3, lab_gaps4, techniques, labops, providers, reports, resources, skills,
                supabase_adapter,
                tools, vision, voice, voice_cloud, backend040, features045,
                eye_commands, voice_commands, persona)
@@ -2403,6 +2403,29 @@ async def pp_lab_ocr(file: UploadFile = File(...)):
 def pp_lab_llm(body: dict):
     return lab_gaps3.assess_prompt_injection_response(
         body.get("response", ""), body.get("canary", ""))
+
+# --------------------------------- 0.5.17 lab gaps round 4
+@app.post("/api/pentest-pro/lab/session-fixation")
+def pp_lab_fixation(body: dict):
+    return _cyber_err(lambda: lab_gaps4.session_fixation(
+        _thm_client(body), body["base_url"], body.get("login_path", "/login"),
+        body.get("username", ""), body.get("password", "")))
+
+@app.post("/api/pentest-pro/lab/hpp")
+def pp_lab_hpp(body: dict):
+    return _cyber_err(lambda: lab_gaps4.hpp_role_pollution(
+        _thm_client(body), body["url"], body.get("param", "role")))
+
+@app.post("/api/pentest-pro/lab/ldap")
+def pp_lab_ldap(body: dict):
+    return _cyber_err(lambda: lab_gaps4.ldap_injection(
+        _thm_client(body), body["base_url"], body.get("login_path", "/login"),
+        body.get("username", "admin")))
+
+@app.post("/api/pentest-pro/lab/otp")
+def pp_lab_otp(body: dict):
+    return _cyber_err(lambda: lab_gaps4.otp_logic(
+        _thm_client(body), body["url"], body.get("field", "otp")))
 
 # --------------------------------- 0.5.12 technique library + learning
 @app.get("/api/techniques")

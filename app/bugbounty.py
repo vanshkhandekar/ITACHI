@@ -28,6 +28,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 import time
 import uuid
 from html.parser import HTMLParser
@@ -76,12 +77,23 @@ def parse_scope(text: str) -> dict:
     Extracts allowed/excluded domains + rate limit; user reviews before save."""
     text = (text or "").strip()
     allowed, excluded, rate = [], [], None
+    options = {"exact_hosts": False, "custom_headers": {},
+               "excluded_paths": [], "safe_mode": False, "use_env_proxy": False,
+               "user_agent": "ITACHI-BugBounty/0.5.17 intigriti"}
     try:
         obj = json.loads(text)
         if isinstance(obj, dict):
             allowed = [_host(x) for x in obj.get("allowed", [])]
             excluded = [_host(x) for x in obj.get("excluded", [])]
             rate = obj.get("rate_limit_rps") or obj.get("rate_limit")
+            options["exact_hosts"] = bool(obj.get("exact_hosts"))
+            options["safe_mode"] = bool(obj.get("safe_mode"))
+            options["use_env_proxy"] = bool(obj.get("use_env_proxy"))
+            options["excluded_paths"] = [str(x).lower() for x in obj.get("excluded_paths", [])]
+            if isinstance(obj.get("custom_headers"), dict):
+                options["custom_headers"] = {str(k): str(v) for k, v in obj["custom_headers"].items()}
+            if obj.get("user_agent"):
+                options["user_agent"] = str(obj["user_agent"])
     except Exception:
         for line in text.splitlines():
             low = line.lower()
@@ -97,7 +109,8 @@ def parse_scope(text: str) -> dict:
     allowed = sorted({d for d in allowed if d and d not in excluded})
     excluded = sorted(set(excluded))
     return {"allowed": allowed, "excluded": excluded,
-            "rate_limit_rps": min(float(rate), 5.0) if rate else 2.0}
+            "rate_limit_rps": min(float(rate), 5.0) if rate else 2.0,
+            **options}
 
 
 def save_program(name: str, scope_text: str, confirm_authorized: bool) -> dict:
@@ -122,6 +135,10 @@ def in_scope(program: dict, url: str) -> bool:
     host = _host(url)
     if not host:
         return False
+    path = (urlparse(url).path or "/").lower() if "://" in (url or "") else "/"
+    for blocked in program.get("excluded_paths", []):
+        if blocked and blocked in path:
+            return False
     for e in program["excluded"]:
         ip_match = lab_gaps3.ip_in_scope_entry(host, e)
         if ip_match or host == e or host.endswith("." + e):
@@ -132,7 +149,10 @@ def in_scope(program: dict, url: str) -> bool:
             if ip_match:
                 return True
             continue
-        if host == a or host.endswith("." + a):
+        if program.get("exact_hosts"):
+            if host == a:
+                return True
+        elif host == a or host.endswith("." + a):
             return True
     return False
 
@@ -322,23 +342,44 @@ class _Links(HTMLParser):
             self._form = None
 
 
+class _RateLimiter:
+    """One limiter shared by A/B/anon clients: program rate is global,
+    not per-client (3 clients x 2rps would break a 2rps program rule)."""
+    def __init__(self, rate):
+        self.rate, self.last, self.lock = max(float(rate), 0.2), 0.0, threading.Lock()
+    def wait(self):
+        with self.lock:
+            now = time.time()
+            start = max(now, self.last + 1.0 / self.rate)
+            self.last = start
+        delay = start - now
+        if delay > 0:
+            time.sleep(delay)
+    def halve(self):
+        with self.lock:
+            self.rate = max(self.rate / 2, 0.2)
+
+
 class _Client:
-    def __init__(self, program, secret, rate):
+    def __init__(self, program, secret, rate, limiter=None):
         self.program, self.rate, self.last = program, max(rate, 0.2), 0.0
+        self.limiter = limiter or _RateLimiter(rate)
         # pentest traffic goes direct: env proxies break IP-only/VPN
         # targets and would leak scope traffic to a third party
-        self.http = sync_client(timeout=15, follow_redirects=False, trust_env=False,
+        self.http = sync_client(timeout=15, follow_redirects=False,
+                                 trust_env=bool(program.get("use_env_proxy")),
                                  cookies=secret.get("cookies", {}),
-                                 headers={"User-Agent": "ITACHI-BugBounty/0.5.12",
-                                          **secret.get("headers", {})})
+                                 headers={"User-Agent": program.get(
+                                              "user_agent", "ITACHI-BugBounty/0.5.17 intigriti"),
+                                          **secret.get("headers", {}),
+                                          # program-required headers always win
+                                          **program.get("custom_headers", {})})
         self.requests = 0
 
     def request(self, method, url, **kw):
         if not in_scope(self.program, url):
             return None  # scope enforced before every request
-        wait = 1.0 / self.rate - (time.time() - self.last)
-        if wait > 0:
-            time.sleep(wait)
+        self.limiter.wait()
         self.last = time.time()
         resp = None
         for attempt in range(4):
@@ -356,6 +397,7 @@ class _Client:
                     default=0.3 * (attempt + 1))
                 self.retries = getattr(self, "retries", 0) + 1
                 time.sleep(wait_s)
+                self.limiter.wait()
                 continue
             break
         if resp is None:
@@ -365,6 +407,8 @@ class _Client:
             wait_s = min(float(retry), 30) if retry.replace(".", "").isdigit() else 2.0
             time.sleep(wait_s)
             self.rate = max(self.rate / 2, 0.2)  # halve rate for rest of scan
+            self.limiter.halve()
+            self.limiter.wait()
             self.requests += 1
             try:
                 return self.http.request(method, url, **kw)
@@ -372,8 +416,17 @@ class _Client:
                 return resp
         return resp
 
-    def get(self, url, **kw):
-        return self.request("GET", url, **kw)
+    def get(self, url, follow_in_scope=False, **kw):
+        resp = self.request("GET", url, **kw)
+        hops = 0
+        while follow_in_scope and resp is not None and \
+                resp.status_code in (301, 302, 303, 307, 308) and hops < 3:
+            nxt = urljoin(url, resp.headers.get("location", ""))
+            if not in_scope(self.program, nxt):
+                break  # never follow to third-party/out-of-scope
+            url, hops = nxt, hops + 1
+            resp = self.request("GET", url, **kw)
+        return resp
 
 
 def _is_login(resp) -> bool:
@@ -382,7 +435,14 @@ def _is_login(resp) -> bool:
     if resp.status_code in (401, 403):
         return True
     loc = resp.headers.get("location", "").lower()
-    return resp.status_code in (301, 302, 303) and "login" in loc
+    if resp.status_code in (301, 302, 303) and "login" in loc:
+        return True
+    # after following an in-scope redirect, landing on a login page
+    # means the imported session is expired, even though status is 200
+    try:
+        return "login" in resp.url.path.lower()
+    except Exception:
+        return False
 
 
 def _jwt_findings(secret, base):
@@ -435,17 +495,26 @@ def run_scan(program_id: str, base_url: str, confirm_state_changing: bool = Fals
         raise ValueError("No session for account A. Log in in your browser and "
                          "import the session first (Step 2).")
     rate = program["rate_limit_rps"]
+    safe = bool(program.get("safe_mode"))
+    limiter = _RateLimiter(rate)
     sec_a, sec_b = _session_secret(program_id, "A"), _session_secret(program_id, "B")
-    a = _Client(program, sec_a, rate)
-    b = _Client(program, sec_b, rate) if status["B"]["configured"] else None
-    anon = _Client(program, {"cookies": {}, "headers": {}}, rate)
+    a = _Client(program, sec_a, rate, limiter)
+    b = _Client(program, sec_b, rate, limiter) if status["B"]["configured"] else None
+    anon = _Client(program, {"cookies": {}, "headers": {}}, rate, limiter)
+    if safe:
+        notes_safe = ("Safe program mode: exact-host scope, shared global rate "
+                      "limiter, required program headers on every request, "
+                      "no port scan / directory brute / login attempts / "
+                      "metadata SSRF / timing probes.")
     findings, notes = [], []
+    if safe:
+        notes.append(notes_safe)
     if not b:
         notes.append("Account B not configured — IDOR/role comparison skipped. "
                      "Add a second test account for logic testing.")
 
     # session validity / expiry
-    home = a.get(base_url)
+    home = a.get(base_url, follow_in_scope=True)
     if home is None:
         raise ValueError("Could not reach target in scope.")
     if _is_login(home):
@@ -465,6 +534,15 @@ def run_scan(program_id: str, base_url: str, confirm_state_changing: bool = Fals
         seen.add(url)
         resp = a.get(url)
         if resp is None or resp.status_code >= 400:
+            continue
+        if resp.status_code in (301, 302, 303, 307, 308):
+            # record redirect page itself (open-redirect checks need it),
+            # queue the in-scope target, never follow out of scope
+            pages[url] = {"status": resp.status_code, "body": resp.text[:200000],
+                          "headers": dict(resp.headers)}
+            nxt = urljoin(url, resp.headers.get("location", ""))
+            if in_scope(program, nxt) and nxt not in seen:
+                queue.append(nxt)
             continue
         body = resp.text[:200000]
         pages[url] = {"status": resp.status_code, "body": body,
@@ -632,7 +710,7 @@ def run_scan(program_id: str, base_url: str, confirm_state_changing: bool = Fals
                         sev, cvss, url, f"GET {turl} -> marker reflected unencoded in HTML",
                         "Script execution in victim browser.",
                         "Context-encode output; strict CSP."))
-            if re.search(r"url|uri|fetch|redirect|callback|image", param, re.I):
+            if not safe and re.search(r"url|uri|fetch|redirect|callback|image", param, re.I):
                 test_qs = dict(qs); test_qs[param] = "http://127.0.0.1:9/itachi-ssrf-probe"
                 turl = parsed._replace(query=urlencode(test_qs)).geturl()
                 r = a.get(turl)
@@ -680,10 +758,12 @@ def run_scan(program_id: str, base_url: str, confirm_state_changing: bool = Fals
                  "file-upload","price-tamper","mass-assignment"]
     # directory discovery: curated paths vs soft-404 baseline
     attempted.append("dir-discovery")
+    if safe:
+        notes.append("Directory discovery skipped in safe program mode.")
     base_resp = a.get(urljoin(base_url, "/itachi-nonexistent-baseline-404"))
     baseline_len = len(base_resp.text) if base_resp is not None else -1
-    for path in ("/admin","/backup","/dev","/development","/.git/config",
-                 "/api/docs","/swagger","/robots.txt","/.env","/config"):
+    for path in (() if safe else ("/admin","/backup","/dev","/development","/.git/config",
+                 "/api/docs","/swagger","/robots.txt","/.env","/config")):
         url = urljoin(base_url, path)
         if url in pages or not in_scope(program, url):
             continue
@@ -727,7 +807,11 @@ def run_scan(program_id: str, base_url: str, confirm_state_changing: bool = Fals
                         "Avoid shell; allowlist file ids; sandbox templates; validate input."))
     # service enumeration (banner only, in-scope host, common ports)
     attempted.append("open-service")
+    if safe:
+        notes.append("Port/service enumeration skipped in safe program mode.")
     try:
+        if safe:
+            raise RuntimeError("safe-mode skip")
         import socket as _sock
         host = _host(base_url)
         for port, svc in [(21,"ftp"),(22,"ssh"),(23,"telnet"),(445,"smb"),
@@ -844,7 +928,7 @@ def run_scan(program_id: str, base_url: str, confirm_state_changing: bool = Fals
         parsed = urlparse(url)
         qs = dict(parse_qsl(parsed.query))
         for param in list(qs)[:4]:
-            if re.search(r"url|uri|fetch|callback|image|import", param, re.I):
+            if not safe and re.search(r"url|uri|fetch|callback|image|import", param, re.I):
                 tq = dict(qs)
                 tq[param] = "http://169.254.169.254/latest/meta-data/"
                 turl = parsed._replace(query=urlencode(tq)).geturl()
@@ -872,7 +956,7 @@ def run_scan(program_id: str, base_url: str, confirm_state_changing: bool = Fals
                         "Template injection commonly chains to RCE.",
                         "Never render user input as template; sandbox + autoescape."))
             # blind SQLi timing (safe 2s, baseline compared)
-            if re.search(r"id|user|search|q|name", param, re.I):
+            if not safe and re.search(r"id|user|search|q|name", param, re.I):
                 import time as _t
                 t0 = _t.time(); a.get(url); base_t = _t.time() - t0
                 tq = dict(qs)
@@ -999,7 +1083,7 @@ def run_scan(program_id: str, base_url: str, confirm_state_changing: bool = Fals
                   "cache-deception", "account-enumeration", "http-methods",
                   "error-disclosure", "oauth-redirect", "dom-xss-surface",
                   "websocket-surface"]
-    for url in list(pages)[:20]:
+    for url in ([] if safe else list(pages)[:20]):
         parsed = urlparse(url)
         qs = dict(parse_qsl(parsed.query))
         for param in list(qs)[:4]:
@@ -1028,7 +1112,7 @@ def run_scan(program_id: str, base_url: str, confirm_state_changing: bool = Fals
                     status="LIKELY"))
                 break
     # host header injection (password-reset poisoning surface)
-    r = a.request("GET", base_url, headers={"Host": "evil.example",
+    r = None if safe else a.request("GET", base_url, headers={"Host": "evil.example",
                                             "X-Forwarded-Host": "evil.example"})
     if r is not None and "evil.example" in r.text:
         findings.append(_finding(
@@ -1038,7 +1122,7 @@ def run_scan(program_id: str, base_url: str, confirm_state_changing: bool = Fals
             "Password-reset poisoning / cache poisoning via Host header.",
             "Allowlist Host values; build absolute URLs from config."))
     # HTTP methods: TRACE enabled
-    r = a.request("TRACE", base_url)
+    r = None if safe else a.request("TRACE", base_url)
     if r is not None and r.status_code == 200 and "TRACE" in r.text.upper():
         findings.append(_finding(
             "http-methods", "HTTP TRACE method enabled", "LOW", 3.7, base_url,
@@ -1055,7 +1139,7 @@ def run_scan(program_id: str, base_url: str, confirm_state_changing: bool = Fals
             "Internal paths/framework details aid targeted attacks.",
             "Generic error pages in production; log server-side only."))
     # account enumeration: login error differential (observation, 2 requests)
-    for f in forms_all:
+    for f in ([] if safe else forms_all):
         names = [i.get("name", "") for i in f["inputs"]]
         user_field = next((n for n in names if re.search(r"user|email|login", n, re.I)), None)
         pass_field = next((n for n in names if re.search(r"pass", n, re.I)), None)
@@ -1120,7 +1204,7 @@ def run_scan(program_id: str, base_url: str, confirm_state_changing: bool = Fals
             notes.append(f"WebSocket surface on {url} — manual origin/auth "
                          "check (CSWSH) recommended.")
             break
-    # ---- 0.5.16 lab gaps round 3: archive/config, OCR OSINT, LLM canary
+    # ---- 0.5.17 lab gaps round 3: archive/config, OCR OSINT, LLM canary
     attempted += ["archive-config", "ocr-osint", "llm-prompt-injection"]
     extra_flags = []
     for url in list(pages):

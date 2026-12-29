@@ -1,4 +1,4 @@
-"""0.5.16: ITACHI engine vs local lab — archive/config, OCR OSINT,
+"""0.5.17: ITACHI engine vs local lab — archive/config, OCR OSINT,
 LLM canary, reverse-proxy retry, VPN IP/CIDR scope. Lab only."""
 import io, json, shutil, threading, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
