@@ -1,6 +1,8 @@
-// Unified UI 0.8.0: premium Mangekyou Sharingan identity.
-// Artwork asset: /static/assets/mangekyou.png (original generated emblem,
-// intricate symmetrical 3-blade pattern, layered iris/rings/pupil).
+// Unified UI 0.8.1: clean-geometry Mangekyou Sharingan identity.
+// Artwork: /static/assets/mangekyou.png rendered by scripts/make_mangekyou.py
+// from exact vector geometry (static/assets/mangekyou.svg): one connected
+// black three-blade pinwheel (exact 120-degree rotations), flat crimson
+// disc, thin inner ring, small red centre dot. No texture/rim/glow baked in.
 // Animation is LAYER-wise, never whole-eye spinner rotation:
 //  idle      breathing glow + micro sway
 //  listening crimson pulse rings + dilation

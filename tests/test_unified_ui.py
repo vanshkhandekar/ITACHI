@@ -29,3 +29,12 @@ def test_mangekyou_redesign_artwork():
  assert 'micro sway' in js and 'tick ring' in js
  go=(R/'companion-go/floating_eye_linux.go').read_text()
  assert 'go:embed assets/mangekyou.png' in go and 'hover' in go
+
+def test_mangekyou_clean_vector_geometry():
+ # user-approved reference direction: connected pinwheel, flat, exact 120s
+ svg=(R/'static/assets/mangekyou.svg').read_text()
+ gen=(R/'scripts/make_mangekyou.py').read_text()
+ assert svg.count('<path')==3 and '#E50922' in svg
+ assert '(0, 120, 240)' in gen and 'blade_points' in gen
+ # dashboard/sidebar/favicon/floating eye all use identical artwork bytes
+ assert (R/'static/assets/mangekyou.png').read_bytes()==(R/'companion-go/assets/mangekyou.png').read_bytes()

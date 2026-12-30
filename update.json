@@ -1,10 +1,10 @@
 {
-  "version": "0.8.0",
-  "notes": "ITACHI 0.8.0 \u2014 Unified UI + premium Mangekyou Sharingan redesign, native floating eye same artwork, layer-wise animation. Linux AppImage/tar/deb; Windows/Android not built this release (tooling).",
-  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.8.0/ITACHI-0.8.0-Linux-App.tar.gz",
-  "sha256": "94a1dc2aa5df260778d4cc4e2887491a7227d55ca85dec305765dce7e68cf67e",
-  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.8.0/ITACHI-0.8.0-x86_64.AppImage",
-  "appimage_sha256": "eeabe921432624d7b53bd2ebe591c3f3bbf46961339fc72bdadfd298a67e902e",
+  "version": "0.8.1",
+  "notes": "ITACHI 0.8.1",
+  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.8.1/ITACHI-0.8.1-Linux-App.tar.gz",
+  "sha256": "59b23111f3cc4ed0926882045425fe51aef3405df3314092587ce6ecf1e9f524",
+  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.8.1/ITACHI-0.8.1-x86_64.AppImage",
+  "appimage_sha256": "07e2a37ce7d03acc04cad898feb5a59fa25215722756c46c36733c5486beb204",
   "android_url": "",
   "android_sha256": ""
 }
