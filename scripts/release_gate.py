@@ -25,7 +25,7 @@ def check(root=ROOT):
 def generate(root=ROOT, tests="see CI / release notes (not hand-edited here)"):
     v, errs = check(root)
     rows = [
-        ("Linux x86_64 (.deb/tar.gz; AppImage NOT built — appimagetool unavailable)", v, "built in release env", "automated suite", "NOT TESTED (physical laptop/mic/Wayland)"),
+        ("Linux x86_64 (AppImage/.deb/tar.gz)", v, "built in release env", "automated suite", "NOT TESTED (physical laptop/mic/Wayland)"),
         ("Windows Setup.exe", "0.5.8 (older)", "NOT built for "+v+" (no makensis)", "—", "NOT TESTED"),
         ("macOS zip", "0.5.8 (older)", "NOT built for "+v, "—", "NOT TESTED, unsigned"),
         ("Android Standalone APK", "0.5.15 (older)", "NOT built for "+v+" (no SDK)", "—", "NOT TESTED (physical phone)"),

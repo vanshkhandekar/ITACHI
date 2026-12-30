@@ -165,7 +165,7 @@ artifacts below are **not current** and are labelled with their real version.
 
 | Platform | Latest artifact | Status |
 |---|---|---|
-| Linux x86_64 | [.deb](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.7.1/itachi_0.7.1_amd64.deb) · [tar.gz](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.7.1/ITACHI-0.7.1-Linux-App.tar.gz) | Current (.deb/tar.gz; AppImage NOT built for 0.7.1 — appimagetool unavailable in build env); automated tests PASS, physical laptop NOT TESTED |
+| Linux x86_64 | [.deb](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.7.1/itachi_0.7.1_amd64.deb) · [tar.gz](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.7.1/ITACHI-0.7.1-Linux-App.tar.gz) | Current (AppImage/.deb/tar.gz built 0.7.1); automated tests PASS, physical laptop NOT TESTED |
 | Windows | [0.5.8 Setup.exe (older)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.8/ITACHI-0.5.8-Setup.exe) | NOT built for 0.7.1 (no makensis in build env); physical NOT TESTED |
 | macOS | [0.5.8 zip (older)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.8/ITACHI-0.5.8-macOS.zip) | NOT built for 0.7.1; unsigned; physical NOT TESTED |
 | Android Standalone | [0.5.15 APK (older)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.15/ITACHI-0.5.15-Android-Standalone.apk) | NOT built for 0.7.1 (no Android SDK); physical phone NOT TESTED |
@@ -182,7 +182,7 @@ artifacts below are **not current** and are labelled with their real version.
 ### Linux (Arch / Ubuntu / Debian / Fedora)
 1. Download `ITACHI-0.7.1-Linux-App.tar.gz` (or the `.deb`) from
    [Releases](https://github.com/vanshkhandekar/ITACHI/releases/latest).
-   AppImage is not built for 0.7.1 (build tool unavailable); existing
+   AppImage ITACHI-0.7.1-x86_64.AppImage also in release; existing
    installs update in-tool from the tar package.
 2. Extract and run the installer once:
    ```bash

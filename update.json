@@ -1,9 +1,9 @@
 {
   "version": "0.7.1",
-  "notes": "ITACHI 0.7.1 \u2014 feature completion: lab round 7 XSS/WS, wake gate, agent verify, backup checksum. Linux tar/deb; AppImage/Windows/Android not built this release (tooling).",
+  "notes": "ITACHI 0.7.1 \u2014 Final Master Mission: hardcore lab mode hypotheses/hints/evidence, FINAL docs. Linux AppImage/tar/deb; Windows/Android not built this release (tooling).",
   "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.7.1/ITACHI-0.7.1-Linux-App.tar.gz",
   "sha256": "78ad62d1860f6f55a3d96db63d0fe168d084904ad384e8a25f128484817f0f2b",
-  "appimage_url": "",
+  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.7.1/ITACHI-0.7.1-x86_64.AppImage",
   "appimage_sha256": "",
   "android_url": "",
   "android_sha256": ""
