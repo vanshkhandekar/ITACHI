@@ -29,7 +29,7 @@ from . import (__version__, agents as agent_mod, automation, browser_agent,
                pentest, bugbounty, pentest_pro, thm_gaps, thm_gaps2, lab_gaps3, lab_gaps4, lab_gaps5, lab_gaps6, lab_gaps7, techniques, labops, providers, reports, resources, skills,
                supabase_adapter,
                tools, vision, voice, voice_cloud, backend040, features045,
-               eye_commands, voice_commands, persona, professional)
+               eye_commands, voice_commands, persona, professional, lab_mode)
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -2508,6 +2508,23 @@ def pp_lab_blind_xss(body: dict):
 def pp_lab_ws(body: dict):
     return _cyber_err(lambda: lab_gaps7.websocket_authz(
         _thm_client(body), body["url"]))
+
+# --------------------------------- 0.7.1 hardcore lab mode
+@app.post("/api/lab-mode/surface")
+def lab_surface(body: dict):
+    return lab_mode.attack_surface(body.get("observations") or [])
+
+@app.post("/api/lab-mode/hypotheses")
+def lab_hypotheses(body: dict):
+    return lab_mode.hypotheses(body.get("observations") or [], body.get("tried"))
+
+@app.post("/api/lab-mode/hint")
+def lab_hint(body: dict):
+    return lab_mode.hint(str(body.get("area") or ""), body.get("level", 0))
+
+@app.post("/api/lab-mode/verify")
+def lab_verify(body: dict):
+    return lab_mode.verify_finding(str(body.get("claim") or ""), body.get("evidence"))
 
 # --------------------------------- 0.5.12 technique library + learning
 @app.get("/api/techniques")
