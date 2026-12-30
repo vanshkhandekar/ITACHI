@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 from . import (__version__, agents as agent_mod, automation, browser_agent,
                computer_use, config, crypto, cyber, db, doctor, gateway,
                orchestration, permissions, personal, planner, presets,
-               pentest, bugbounty, pentest_pro, thm_gaps, thm_gaps2, lab_gaps3, lab_gaps4, lab_gaps5, techniques, labops, providers, reports, resources, skills,
+               pentest, bugbounty, pentest_pro, thm_gaps, thm_gaps2, lab_gaps3, lab_gaps4, lab_gaps5, lab_gaps6, techniques, labops, providers, reports, resources, skills,
                supabase_adapter,
                tools, vision, voice, voice_cloud, backend040, features045,
                eye_commands, voice_commands, persona, professional)
@@ -2471,6 +2471,23 @@ def pp_lab_reset(body: dict):
 @app.post("/api/pentest-pro/lab/cache-poisoning")
 def pp_lab_cache(body: dict):
     return _cyber_err(lambda: lab_gaps5.cache_poisoning(
+        _thm_client(body), body["url"]))
+
+# --------------------------------- 0.6.5 lab gaps round 6
+@app.post("/api/pentest-pro/lab/csv-injection")
+def pp_lab_csv(body: dict):
+    return _cyber_err(lambda: lab_gaps6.csv_injection(
+        _thm_client(body), body["submit_url"], body["export_url"],
+        body.get("field", "name")))
+
+@app.post("/api/pentest-pro/lab/mfa-logic")
+def pp_lab_mfa(body: dict):
+    return _cyber_err(lambda: lab_gaps6.mfa_logic(
+        _thm_client(body), body["url"], body.get("field", "code")))
+
+@app.post("/api/pentest-pro/lab/subdomain-takeover")
+def pp_lab_takeover(body: dict):
+    return _cyber_err(lambda: lab_gaps6.subdomain_takeover(
         _thm_client(body), body["url"]))
 
 # --------------------------------- 0.5.12 technique library + learning
