@@ -35,9 +35,17 @@ func main() {
 		applyDir     = flag.String("apply-update", "", "apply update from release dir (checksum-verified, .bak kept)")
 		rollback     = flag.Bool("rollback", false, "roll back to previous binary (.bak) and exit")
 		enableInput  = flag.Bool("enable-input", false, "enable input module (ui_click/type/key, mouse, clipboard); default OFF, independent of terminal")
+		floatingEye  = flag.Bool("floating-eye", false, "run native floating Sharingan eye (X11/XWayland) and exit on restore/exit")
+		eyeDataDir   = flag.String("eye-data-dir", "", "data dir for floating eye flags/position")
 		enableTerm   = flag.Bool("enable-terminal", false, "enable terminal module (tier-gated term_*); default OFF, independent of input")
 	)
 	flag.Parse()
+	if *floatingEye {
+		dir := *eyeDataDir
+		if dir == "" { dir = "." }
+		if err := RunFloatingEye(dir); err != nil { log.Fatal("floating eye: ", err) }
+		return
+	}
 	if *showVersion {
 		fmt.Println("itachi-companion-go", Version)
 		return

@@ -119,10 +119,20 @@ print(size[0],size[1],pos)' 2>/dev/null || echo "200 250 bottom-right")"
     center) MINI_X=$(((SCREEN_W-MINI_W)/2)); MINI_Y=$(((SCREEN_H-MINI_H)/2));;
     *) MINI_X=$((SCREEN_W-MINI_W-20)); MINI_Y=$((SCREEN_H-MINI_H-60));;
   esac
-  "$BROWSER" --app="$URL/mini" --class=ITACHI-mini \
-    --user-data-dir="$APP_HOME/browser-profile-mini" \
-    --window-size="$MINI_W,$MINI_H" --window-position="$MINI_X,$MINI_Y" \
-    --no-first-run --disable-extensions >/dev/null 2>&1
+  # Native floating eye (Go companion, X11/XWayland) preferred;
+  # browser mini is only a fallback when no companion binary exists.
+  COMPANION=""
+  for c in "$APP_HOME/itachi-companion-go" "$(command -v itachi-companion-go 2>/dev/null)" "./companion-go/itachi-companion-go"; do
+    [ -n "$c" ] && [ -x "$c" ] && COMPANION="$c" && break
+  done
+  if [ -n "$COMPANION" ]; then
+    "$COMPANION" -floating-eye -eye-data-dir "$DATA_DIR" >/dev/null 2>&1
+  else
+    "$BROWSER" --app="$URL/mini" --class=ITACHI-mini \
+      --user-data-dir="$APP_HOME/browser-profile-mini" \
+      --window-size="$MINI_W,$MINI_H" --window-position="$MINI_X,$MINI_Y" \
+      --no-first-run --disable-extensions >/dev/null 2>&1
+  fi
   if [ -f "$DATA_DIR/mini_quitall.flag" ]; then
     rm -f "$DATA_DIR/mini_quitall.flag"
     [ -f "$PID_FILE" ] && kill "$(cat "$PID_FILE")" 2>/dev/null; rm -f "$PID_FILE"
