@@ -187,6 +187,12 @@ async def security_middleware(request: Request, call_next):
                         {"detail": "Unauthorized - set Authorization: "
                                    "Bearer <VENOM_AUTH_TOKEN>"},
                         status_code=401)
+        # 0.6.4 resource-exhaustion guard: reject oversized bodies before
+        # any handler reads them into memory (uploads were unbounded).
+        if request.method not in ("GET","HEAD","OPTIONS"):
+            cl=request.headers.get("content-length")
+            if cl and cl.isdigit() and int(cl)>25_000_000:
+                return JSONResponse({"detail":"Request body too large (max 25 MB)"},status_code=413)
         if _rate_limited(ip, path):
             return JSONResponse(
                 {"detail": "Rate limit exceeded — wait a minute and "
