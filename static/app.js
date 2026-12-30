@@ -2688,17 +2688,15 @@ setInterval(() => {
       && performance.now() - orbLastFrameAt > 2500) restartOrbLoop();
 }, 2000);
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && eyeAnimOn
-      && (!orbRaf || performance.now() - orbLastFrameAt > 2500))
-    restartOrbLoop();
+  if (document.hidden) { if (orbRaf) cancelAnimationFrame(orbRaf); orbRaf = null; return; }
+  if (eyeAnimOn && !orbRaf) startOrbLoop();  // resume exactly one loop
 });
 let orbFrameAcc = 0, fpsCount = 0, fpsWindowStart = 0;
 window.__itachiFps = 0;  // measured, for perf verification
 function orbLoop(ts) {
-  if (!eyeAnimOn) { orbRaf = null; return; }
+  if (!eyeAnimOn || document.hidden) { orbRaf = null; return; }  // hidden: loop stops
   orbLastFrameAt = performance.now();
   orbRaf = requestAnimationFrame(orbLoop);
-  if (document.hidden) { orbLast = ts; return; }  // pause work, no time jump
   const rawDt = (ts - orbLast) / 1000 || .016;
   const state0 = document.body.dataset.orb || "idle";
   // Smooth 60fps (0.4.8 quality bar); less/lite lower. Frame accumulator

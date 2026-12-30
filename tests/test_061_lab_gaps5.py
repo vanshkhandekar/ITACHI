@@ -1,4 +1,4 @@
-"""0.6.1 lab gaps round 5: ITACHI engine vs local 127.0.0.1 labs.
+"""0.6.2 lab gaps round 5: ITACHI engine vs local 127.0.0.1 labs.
 Vulnerable lab must be caught, clean lab zero false positive."""
 import json
 import threading

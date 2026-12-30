@@ -1,4 +1,4 @@
-"""Lab gaps round 5 (0.6.1): XPath injection differential, JSON type
+"""Lab gaps round 5 (0.6.2): XPath injection differential, JSON type
 juggling / magic-hash, password-reset logic (host-header injection +
 token leak), web cache poisoning (unkeyed header).
 

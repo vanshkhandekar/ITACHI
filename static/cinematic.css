@@ -1,5 +1,8 @@
 /* ITACHI 0.6.0 cinematic design system — additive layer, real state only */
-:root{--cine-bg:#050203;--cine-panel:rgba(18,8,10,.82);--cine-line:rgba(255,45,70,.28);--cine-red:#e8112d;--cine-red2:#ff3355;--cine-violet:#8b5cf6;--cine-text:#f5ecec;--cine-muted:#b8a3a6}
+:root{color-scheme:dark;--itachi-bg:#070709;--itachi-surface:#101014;--itachi-raised:#18181e;--itachi-border:rgba(255,70,82,.20);--itachi-red:#e3293b;--itachi-red-hot:#ff4354;--itachi-violet:#8b65e8;--itachi-text:#f4f1f2;--itachi-muted:#a5a0a5;--itachi-radius:16px;--itachi-shadow:0 18px 55px rgba(0,0,0,.42);--itachi-glow:0 0 28px rgba(227,41,59,.16);--motion-fast:140ms;--motion-normal:240ms;--motion-slow:420ms;--cine-bg:var(--itachi-bg);--cine-panel:var(--itachi-surface);--cine-line:var(--itachi-border);--cine-red:var(--itachi-red);--cine-red2:var(--itachi-red-hot);--cine-violet:var(--itachi-violet);--cine-text:var(--itachi-text);--cine-muted:var(--itachi-muted)}
+body[data-eye-style="rinnegan"],[data-eye-mode="rinnegan"]{--itachi-red:var(--itachi-violet);--itachi-red-hot:#b49aff;--itachi-border:rgba(139,101,232,.24);--itachi-glow:0 0 30px rgba(139,101,232,.18)}
+.itachi-panel{background:linear-gradient(145deg,rgba(255,255,255,.035),rgba(255,255,255,.008)),var(--itachi-surface);border:1px solid var(--itachi-border);border-radius:var(--itachi-radius);box-shadow:var(--itachi-shadow)}
+:focus-visible{outline:2px solid var(--itachi-red-hot);outline-offset:2px}
 body{background:radial-gradient(1200px 600px at 70% -10%,rgba(232,17,45,.16),transparent 60%),var(--cine-bg)}
 #commandCenter{position:relative;border:1px solid var(--cine-line);border-radius:20px;padding:22px;margin:14px 0;background:linear-gradient(160deg,rgba(40,6,12,.9),rgba(8,3,5,.94));overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.06)}
 #commandCenter:before{content:"";position:absolute;inset:0;background:radial-gradient(560px 300px at 82% 20%,rgba(232,17,45,.22),transparent 65%);pointer-events:none}
@@ -24,4 +27,4 @@ body[data-eye-style="rinnegan"] #orbCanvas{filter:drop-shadow(0 18px 44px rgba(1
 .bb-flow span{font-size:11px;letter-spacing:.12em;padding:7px 10px;border:1px solid var(--cine-line);border-radius:999px;color:var(--cine-muted)}
 .bb-flow span.on{color:#fff;border-color:var(--cine-red2);background:rgba(232,17,45,.18)}
 @media(max-width:900px){.cc-grid{grid-template-columns:1fr}}
-@media(prefers-reduced-motion:reduce){#orbCanvas{transition:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}#orbCanvas{transition:none}}

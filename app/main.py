@@ -29,7 +29,7 @@ from . import (__version__, agents as agent_mod, automation, browser_agent,
                pentest, bugbounty, pentest_pro, thm_gaps, thm_gaps2, lab_gaps3, lab_gaps4, lab_gaps5, techniques, labops, providers, reports, resources, skills,
                supabase_adapter,
                tools, vision, voice, voice_cloud, backend040, features045,
-               eye_commands, voice_commands, persona)
+               eye_commands, voice_commands, persona, professional)
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -454,6 +454,24 @@ def status():
 def get_presets():
     return {"providers": presets.PROVIDER_PRESETS, "voices": presets.VOICE_PRESETS}
 
+
+@app.get("/api/feature-status")
+def feature_status():
+    provs=db.rows("SELECT id,name,enabled,health FROM providers")
+    keys=db.row("SELECT COUNT(*) c FROM provider_keys")["c"]
+    cal=personal.integration_status("calendar"); em=personal.integration_status("email")
+    def integ(name,v):
+        st=str((v or {}).get("status") or "").lower()
+        state=(professional.FeatureState.CONNECTED if st=="connected" else
+               professional.FeatureState.CONFIGURATION_REQUIRED if st in ("not_configured","configuration_required","") else
+               professional.FeatureState.DISCONNECTED)
+        return professional.health(name,state,st or "not configured")
+    return {"version":__version__,"features":[
+      professional.health("chat_providers",professional.FeatureState.CONNECTED if keys else professional.FeatureState.CONFIGURATION_REQUIRED,f"{keys} key(s), {sum(1 for x in provs if x['enabled'])} provider(s) enabled"),
+      professional.health("voice_fish",professional.FeatureState.NOT_TESTED,"key scope/preview not probed by this endpoint"),
+      integ("calendar",cal),integ("email",em),
+      professional.health("mini_eye",professional.FeatureState.NOT_TESTED,"physical compositor always-on-top not proven here"),
+      professional.health("bug_bounty",professional.FeatureState.CONNECTED,"scope engine loaded; no target contacted")]}
 
 @app.get("/api/providers")
 def list_providers():
@@ -2427,7 +2445,7 @@ def pp_lab_otp(body: dict):
     return _cyber_err(lambda: lab_gaps4.otp_logic(
         _thm_client(body), body["url"], body.get("field", "otp")))
 
-# --------------------------------- 0.6.1 lab gaps round 5
+# --------------------------------- 0.6.2 lab gaps round 5
 @app.post("/api/pentest-pro/lab/xpath")
 def pp_lab_xpath(body: dict):
     return _cyber_err(lambda: lab_gaps5.xpath_injection(
@@ -3246,19 +3264,19 @@ def mini_page():
 @app.post("/api/mini/reopen")
 def mini_reopen():
     _mini_flag_path("mini_reopen.flag").write_text(str(time.time()))
-    return {"ok": True, "action": "reopen"}
+    return {"ok": True, "action": "reopen", "window_state": professional.window_transition("mini","click"), "backend_alive": True}
 
 
 @app.post("/api/mini/close")
 def mini_close():
     _mini_flag_path("mini_reopen.flag").unlink(missing_ok=True)
-    return {"ok": True, "action": "close"}
+    return {"ok": True, "action": "close", "window_state": professional.window_transition("mini","hide"), "backend_alive": True}
 
 
 @app.post("/api/mini/quit-all")
 def mini_quit_all():
     _mini_flag_path("mini_quitall.flag").write_text(str(time.time()))
-    return {"ok": True, "action": "quit-all"}
+    return {"ok": True, "action": "quit-all", "window_state": professional.window_transition("mini","exit"), "backend_alive": False}
 
 
 # ---------------------------------------------------------------- PWA static

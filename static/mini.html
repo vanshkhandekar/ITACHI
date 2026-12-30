@@ -178,7 +178,8 @@ function draw(angle, t) {
 // 0.4.5: backend-served settings (mini runs in a different browser
 // profile, so localStorage from the main window never reached here).
 // Poll /api/settings/ui; localStorage only as offline fallback.
-let miniAnimOn = true;
+const WINDOW_STATE=Object.freeze({MAIN:"main",MINI:"mini",HIDDEN:"hidden",EXITING:"exiting"}); // minimize!=mini; close main->mini; hide keeps backend; exit stops all
+let miniAnimOn = !matchMedia("(prefers-reduced-motion: reduce)").matches;
 try { miniAnimOn = localStorage.getItem("itachi_mini_anim") !== "off"; }
 catch (e) { miniAnimOn = true; }
 addEventListener("storage", (e) => {
