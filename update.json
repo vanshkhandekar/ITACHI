@@ -2,9 +2,9 @@
   "version": "0.6.4",
   "notes": "ITACHI 0.6.4",
   "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.6.4/ITACHI-0.6.4-Linux-App.tar.gz",
-  "sha256": "ee8fa0c11ca62e622d065f70eaa8698c42484812ed671dc91406a55ba05f285d",
+  "sha256": "74925d13e0052e7f043c97ed68bc5ea8fdde09ac0996c0e33cdbaace2a67fbc6",
   "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.6.4/ITACHI-0.6.4-x86_64.AppImage",
-  "appimage_sha256": "c51e52c8d627ef1112f7ab4eb4d07c5a8928bf4f880ae7dfed0b4ddb931a96b2",
+  "appimage_sha256": "62fe98397ced278d6a3a00337794a6a0c0fb40998173fac11c6dfb60f031754d",
   "android_url": "",
   "android_sha256": ""
 }
