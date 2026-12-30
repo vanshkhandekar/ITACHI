@@ -46,3 +46,24 @@ body[data-orb="error"] #mangekyouCanvas{filter:drop-shadow(0 0 30px rgba(255,170
 @media(max-width:1100px){.unified-hero{grid-template-columns:1fr}#mangekyouCanvas{margin:auto}}
 @media(prefers-reduced-motion:reduce){#mangekyouCanvas{filter:none}}
 nav#tabs button[data-page]{display:flex!important;width:100%}
+
+/* 0.8.0 Phase 1 (dev branch): artwork hero, eye states, overflow fixes */
+.unified-hero{position:relative;overflow:hidden;min-height:340px}
+.hero-art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:72% 38%;opacity:.92;pointer-events:none}
+.unified-hero:before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(7,7,7,.94) 0%,rgba(7,7,7,.78) 38%,rgba(7,7,7,.18) 68%,rgba(7,7,7,.55) 100%),linear-gradient(0deg,rgba(7,7,7,.88),transparent 45%);pointer-events:none}
+.unified-hero>*{position:relative;z-index:1}
+.hero-copy{text-shadow:0 2px 18px rgba(0,0,0,.9)}
+.unified-hero .unified-right .card{background:rgba(13,11,12,.82);backdrop-filter:blur(6px)}
+.hero-eye{display:grid;justify-items:center;gap:2px}
+.eye-state{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--itachi-muted)}
+body[data-orb="listening"] .eye-state{color:var(--itachi-red-hot)}
+body[data-orb="speaking"] #mangekyouCanvas{filter:drop-shadow(0 0 34px rgba(255,38,63,.65))}
+#sidebar{overflow-y:auto;max-height:100vh}
+#telemetryStrip{flex-wrap:wrap}
+@media(max-width:1100px){.hero-art{object-position:78% 30%}}
+
+.unified-hero{grid-template-columns:minmax(260px,1fr) 300px 280px}
+.hero-copy{grid-column:1}.hero-eye{grid-column:2}.unified-right{grid-column:3}
+.unified-hero:before{background:linear-gradient(90deg,rgba(7,7,7,.92) 0%,rgba(7,7,7,.62) 36%,rgba(7,7,7,.10) 66%,rgba(7,7,7,.42) 100%),linear-gradient(0deg,rgba(7,7,7,.82),transparent 42%)}
+@media(max-width:1100px){.unified-hero{grid-template-columns:1fr}.hero-copy,.hero-eye,.unified-right{grid-column:1}}
+.unified-hero>img.hero-art{position:absolute;inset:0;z-index:0}

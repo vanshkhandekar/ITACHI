@@ -102,12 +102,13 @@
   <div class="card" id="briefingCard" style="display:none"><h3>Opening briefing</h3>
     <div id="briefingOut" class="muted">Loading…</div></div>
   <div class="unified-hero" aria-label="ITACHI hero">
-<div><div class="eyebrow">PERSONAL AI &amp; CYBERSECURITY OS</div><h2>ITACHI</h2>
+<img class="hero-art" src="/static/assets/itachi-hero.webp" alt="" aria-hidden="true">
+<div class="hero-copy"><div class="eyebrow">PERSONAL AI &amp; CYBERSECURITY OS</div><h2>ITACHI</h2>
 <p class="sub">Personal AI &amp; Cybersecurity OS<br>Your Intelligence. Your Control. No Limits.</p>
 <p id="unifiedStatus" class="muted">Assistant status: checking real backend…</p>
 <div class="btnrow"><button class="act" onclick="showPage('chat')">Quick Chat</button>
 <button onclick="toggleMic()">Voice</button><button onclick="showPage('cyber')">Cybersecurity</button></div></div>
-<canvas id="mangekyouCanvas" width="520" height="520" aria-label="Animated Mangekyou Sharingan"></canvas>
+<div class="hero-eye"><canvas id="mangekyouCanvas" width="520" height="520" aria-label="Animated Mangekyou Sharingan"></canvas><div id="eyeStateLabel" class="eye-state" role="status">Idle — ready</div></div>
 <div class="unified-right">
 <div class="card"><h3>System Monitor</h3><div id="unifiedSystem" class="muted">Loading real CPU/RAM…</div></div>
 <div class="card"><h3>Provider</h3><div id="unifiedProvider" class="muted">Checking configured providers…</div></div>
