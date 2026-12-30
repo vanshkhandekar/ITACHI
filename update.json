@@ -1,10 +1,10 @@
 {
-  "version": "0.7.1",
-  "notes": "ITACHI 0.7.1 \u2014 Final Master Mission: hardcore lab mode hypotheses/hints/evidence, FINAL docs. Linux AppImage/tar/deb; Windows/Android not built this release (tooling).",
-  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.7.1/ITACHI-0.7.1-Linux-App.tar.gz",
-  "sha256": "6eedee348f5fe10790f31f6f4563abf678be708d4328a3e8222e18166de5f7bb",
-  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.7.1/ITACHI-0.7.1-x86_64.AppImage",
-  "appimage_sha256": "f27e84ffcb97cbf3bab2448a3ed08bc5f58bac3f87e154b8d039f53586876275",
+  "version": "0.7.2",
+  "notes": "ITACHI 0.7.2 \u2014 Final Production: provider-failure classification, DB backup restore verification, lab benchmark tiers. Linux AppImage/tar/deb; Windows/Android not built this release (tooling).",
+  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.7.2/ITACHI-0.7.2-Linux-App.tar.gz",
+  "sha256": "0c633802296d16fea519246b310c34e6967296fc0bdc520470213eb73a6578fd",
+  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.7.2/ITACHI-0.7.2-x86_64.AppImage",
+  "appimage_sha256": "0790a145cc31b7f026352c83d826acfe3d3d3fa3fa95ff7f9c095a8849d03182",
   "android_url": "",
   "android_sha256": ""
 }
