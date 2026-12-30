@@ -1,10 +1,10 @@
 {
-  "version": "0.6.5",
-  "notes": "ITACHI 0.6.5",
-  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.6.5/ITACHI-0.6.5-Linux-App.tar.gz",
-  "sha256": "e65dd27679c38fa58661c2a244af5fb794059d21ccca8cadb639981f8c9459fa",
-  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.6.5/ITACHI-0.6.5-x86_64.AppImage",
-  "appimage_sha256": "d1d789b0dff227e42d8a6cf1bb04ee8f5c28a4476f00e0b9cd4da13a7ae50fb0",
+  "version": "0.7.0",
+  "notes": "ITACHI 0.7.0 \u2014 feature completion: lab round 7 XSS/WS, wake gate, agent verify, backup checksum. Linux tar/deb; AppImage/Windows/Android not built this release (tooling).",
+  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.7.0/ITACHI-0.7.0-Linux-App.tar.gz",
+  "sha256": "c5ed3c8ea2de639e830d7870e70f49d2df2d1b5c61e2ddefb8abe1fd48c726b0",
+  "appimage_url": "",
+  "appimage_sha256": "",
   "android_url": "",
   "android_sha256": ""
 }

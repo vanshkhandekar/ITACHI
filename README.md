@@ -165,7 +165,7 @@ artifacts below are **not current** and are labelled with their real version.
 
 | Platform | Latest artifact | Status |
 |---|---|---|
-| Linux x86_64 | [0.7.0 AppImage](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.7.0/ITACHI-0.7.0-x86_64.AppImage) · [.deb](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.7.0/itachi_0.7.0_amd64.deb) · [tar.gz](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.7.0/ITACHI-0.7.0-Linux-App.tar.gz) | Current; automated tests PASS, physical laptop NOT TESTED |
+| Linux x86_64 | [.deb](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.7.0/itachi_0.7.0_amd64.deb) · [tar.gz](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.7.0/ITACHI-0.7.0-Linux-App.tar.gz) | Current (.deb/tar.gz; AppImage NOT built for 0.7.0 — appimagetool unavailable in build env); automated tests PASS, physical laptop NOT TESTED |
 | Windows | [0.5.8 Setup.exe (older)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.8/ITACHI-0.5.8-Setup.exe) | NOT built for 0.7.0 (no makensis in build env); physical NOT TESTED |
 | macOS | [0.5.8 zip (older)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.8/ITACHI-0.5.8-macOS.zip) | NOT built for 0.7.0; unsigned; physical NOT TESTED |
 | Android Standalone | [0.5.15 APK (older)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.15/ITACHI-0.5.15-Android-Standalone.apk) | NOT built for 0.7.0 (no Android SDK); physical phone NOT TESTED |
@@ -180,14 +180,17 @@ artifacts below are **not current** and are labelled with their real version.
 > desktop needs Python 3.10+ and internet for one-time setup.
 
 ### Linux (Arch / Ubuntu / Debian / Fedora)
-1. Download `ITACHI-0.7.0-x86_64.AppImage` from
-   [Releases](https://github.com/vanshkhandekar/ITACHI/releases/latest)
-2. One-time permission, then double-click:
+1. Download `ITACHI-0.7.0-Linux-App.tar.gz` (or the `.deb`) from
+   [Releases](https://github.com/vanshkhandekar/ITACHI/releases/latest).
+   AppImage is not built for 0.7.0 (build tool unavailable); existing
+   installs update in-tool from the tar package.
+2. Extract and run the installer once:
    ```bash
-   chmod +x ITACHI-0.7.0-x86_64.AppImage
+   tar -xzf ITACHI-0.7.0-Linux-App.tar.gz
+   cd ITACHI-0.7.0-Linux-App && ./install.sh
    ```
-3. Double-click the file — it installs itself, creates a desktop icon,
-   and opens its own app window (no browser URL needed).
+3. It creates a desktop icon and opens its own app window
+   (no browser URL needed).
 4. Add your keys: Model Manager (Groq / Gemini) and Voice Studio
    (Fish Audio). Keys stay on your machine, encrypted at rest.
 
