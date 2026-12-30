@@ -4,13 +4,13 @@
 <h3 align="center">Created by Cyber Franky</h3>
 <p align="center"><b>Your Intelligence. Your Control. No Limits.</b></p>
 <p align="center">A voice-first personal AI operating system for your PC and Android phone — talk to it, and it does the work.</p>
-<p align="center"><b>New in 0.6.2: professional design tokens, eye animation lifecycle (hidden stops loop), mini-window state contract, truthful feature-status API, deny-by-default scope authorization. Linux desktop release; Android/Windows packages lag older versions (see release notes). Earlier 0.5.16: lab gaps round 3 — downloadable archive unzip + JSON/config parse (in-memory, zip-slip flagged, secrets redacted), image OCR OSINT in scan, LLM prompt-injection canary check, reverse-proxy 502/503/504 retry with session preserved, VPN IP/CIDR scope + direct (no env-proxy) pentest traffic. ITACHI engine itself run via API against local lab: archive/OCR/LLM findings + flags captured. Plus 0.5.15: TryHackMe lab gaps round 2 — IDOR id enumeration + data extraction, case-variant registration bypass, SIEM log parsing (brute-force burst, SQLi/XSS/traversal in logs), API TRACE/debug-endpoint misconfig, dependency-confusion scan, token/secret leak scan (redacted), User-Agent access bypass, lab lifecycle state save/resume (secrets scrubbed). Local-lab equivalents all solved. Plus 0.5.14: Pentest Pro — 22-phase methodology, exploit verification (no proof = not confirmed), browser DAST (Playwright login crawl), SAST secrets/taint, wildcard subdomain enum, optional nmap/nuclei/ffuf/sqlmap orchestration, CVE lookup, resumable scans, chat during scan, severity filter, branded PDF, hard-lab benchmark scorecard. Plus TryHackMe gaps: form auto-discovery, JS endpoint extraction, register→login→cookie flow, Jinja cycler SSTI + pickle payload generators, weak-key response-length brute, isadmin priv-param fuzz, flag regex. OWASP Insecure Data + Broken Access lab equivalents solved 100%. Research/gap matrix: docs/RESEARCH_PENTEST_0514.md. Plus 0.5.13: HTB lab-ops gaps fixed — cookie jar persist per target + POST JSON reuse, CRUD API PUT/DELETE workflow, MySQL client session + query parsing, interactive telnet/SSH prompt handling, SQLi specific-user verify, target spawn/expiry lifecycle, flag extraction (lab-validated). Plus 0.5.12: Pentesting Technique Library + self-learning — lab learnings (TryHackMe/Hack The Box) as reusable techniques (OSINT, enumeration, SMB/SSH, directory discovery, command injection, LFI/SSTI, priv-esc checklist, weak-crypto, IDOR/access control), engine gap probes added after running ITACHI itself against local labs, scan outcomes recorded so useful techniques rank higher next time, bug-bounty + lab report formats. Authorized scope only. Plus 0.5.11: Authenticated Bug Bounty Mode — program scope import, login/session import (Cookie/HAR/Burp, encrypted, never in reports), two test accounts A/B, authenticated crawl and logic tests (IDOR, access control, CSRF, JWT, CORS, GraphQL, SQLi/XSS, price tamper) with bug-bounty-style CVSS report. Lab-validated, see docs/BUG_BOUNTY_LAB_MATRIX.md. Plus updater redirect fix — Download & install follows GitHub 302 redirects safely. On 0.5.9 or older download 0.5.10 once manually, then in-app updates work. Plus simple navigation — only Home, Chat, Voice, Tools, Settings in the sidebar; everything advanced lives in Tools, Settings has API Keys / Voice / Appearance / Phone-PC / About & Updates / Advanced tabs with search. No feature, customization or eye style was removed. Plus Fish Audio scope fix</b> — voice preview/self-test no longer call a scope-limited Fish key invalid. Preview uses the TTS endpoint (reference_id + s3-pro-free); a 403 now explains the missing permission. <b>Fish key setup:</b> create/edit the key on <b>fish.audio</b> (not fish.ai) and enable <b>Text to Speech (tts:write)</b> + <b>Voice Models read (models:read)</b>, or use a Classic key. billing:read is optional (warning only). Plus every platform on one version, Calendar/Email connect, Colab Auto brain. Android Standalone full ITACHI on your phone, no PC needed. <a href="docs/ANDROID.md">Android guide</a></p>
+<p align="center"><b>New in 0.6.3: release-truth gate — canonical VERSION source, generated RELEASE_STATUS.md, honest platform table, scope expiry/metadata tests. Earlier 0.6.2: professional design tokens, eye animation lifecycle (hidden stops loop), mini-window state contract, truthful feature-status API, deny-by-default scope authorization. Linux desktop release; Android/Windows packages lag older versions (see release notes). Earlier 0.5.16: lab gaps round 3 — downloadable archive unzip + JSON/config parse (in-memory, zip-slip flagged, secrets redacted), image OCR OSINT in scan, LLM prompt-injection canary check, reverse-proxy 502/503/504 retry with session preserved, VPN IP/CIDR scope + direct (no env-proxy) pentest traffic. ITACHI engine itself run via API against local lab: archive/OCR/LLM findings + flags captured. Plus 0.5.15: TryHackMe lab gaps round 2 — IDOR id enumeration + data extraction, case-variant registration bypass, SIEM log parsing (brute-force burst, SQLi/XSS/traversal in logs), API TRACE/debug-endpoint misconfig, dependency-confusion scan, token/secret leak scan (redacted), User-Agent access bypass, lab lifecycle state save/resume (secrets scrubbed). Local-lab equivalents all solved. Plus 0.5.14: Pentest Pro — 22-phase methodology, exploit verification (no proof = not confirmed), browser DAST (Playwright login crawl), SAST secrets/taint, wildcard subdomain enum, optional nmap/nuclei/ffuf/sqlmap orchestration, CVE lookup, resumable scans, chat during scan, severity filter, branded PDF, hard-lab benchmark scorecard. Plus TryHackMe gaps: form auto-discovery, JS endpoint extraction, register→login→cookie flow, Jinja cycler SSTI + pickle payload generators, weak-key response-length brute, isadmin priv-param fuzz, flag regex. OWASP Insecure Data + Broken Access lab equivalents solved 100%. Research/gap matrix: docs/RESEARCH_PENTEST_0514.md. Plus 0.5.13: HTB lab-ops gaps fixed — cookie jar persist per target + POST JSON reuse, CRUD API PUT/DELETE workflow, MySQL client session + query parsing, interactive telnet/SSH prompt handling, SQLi specific-user verify, target spawn/expiry lifecycle, flag extraction (lab-validated). Plus 0.5.12: Pentesting Technique Library + self-learning — lab learnings (TryHackMe/Hack The Box) as reusable techniques (OSINT, enumeration, SMB/SSH, directory discovery, command injection, LFI/SSTI, priv-esc checklist, weak-crypto, IDOR/access control), engine gap probes added after running ITACHI itself against local labs, scan outcomes recorded so useful techniques rank higher next time, bug-bounty + lab report formats. Authorized scope only. Plus 0.5.11: Authenticated Bug Bounty Mode — program scope import, login/session import (Cookie/HAR/Burp, encrypted, never in reports), two test accounts A/B, authenticated crawl and logic tests (IDOR, access control, CSRF, JWT, CORS, GraphQL, SQLi/XSS, price tamper) with bug-bounty-style CVSS report. Lab-validated, see docs/BUG_BOUNTY_LAB_MATRIX.md. Plus updater redirect fix — Download & install follows GitHub 302 redirects safely. On 0.5.9 or older download 0.5.10 once manually, then in-app updates work. Plus simple navigation — only Home, Chat, Voice, Tools, Settings in the sidebar; everything advanced lives in Tools, Settings has API Keys / Voice / Appearance / Phone-PC / About & Updates / Advanced tabs with search. No feature, customization or eye style was removed. Plus Fish Audio scope fix</b> — voice preview/self-test no longer call a scope-limited Fish key invalid. Preview uses the TTS endpoint (reference_id + s3-pro-free); a 403 now explains the missing permission. <b>Fish key setup:</b> create/edit the key on <b>fish.audio</b> (not fish.ai) and enable <b>Text to Speech (tts:write)</b> + <b>Voice Models read (models:read)</b>, or use a Classic key. billing:read is optional (warning only). Plus every platform on one version, Calendar/Email connect, Colab Auto brain. Android Standalone full ITACHI on your phone, no PC needed. <a href="docs/ANDROID.md">Android guide</a></p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.6.2-crimson">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.6.3-crimson">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Android-black">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-purple">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-~400%20passing-brightgreen">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-see%20RELEASE_STATUS.md-brightgreen">
 </p>
 
 <p align="center"><img src="docs/assets/demo.gif" alt="ITACHI demo" width="640"></p>
@@ -91,7 +91,7 @@ with your approval), shopping comparison, code writing and running,
 course help, expense tracking, health reminders — and multi-command
 sentences ("open VS Code and play music").
 
-### Android Standalone (0.5.4) — full ITACHI on the phone
+### Android Standalone (older 0.5.15 APK; features since 0.5.4) — full ITACHI on the phone
 - **No PC, no server, no local LLM:** chat via your Groq/Gemini keys,
   vision via Gemini, voice via Fish Audio (Android voice fallback) —
   cloud by design, keys added once and stored encrypted on the phone
@@ -159,20 +159,17 @@ sentences ("open VS Code and play music").
 
 ## Install
 
-One-click downloads (latest release):
+Current release: **0.6.3 (Linux only)**. See [RELEASE_STATUS.md](RELEASE_STATUS.md)
+for the generated, honest platform table. Older Windows/macOS/Android
+artifacts below are **not current** and are labelled with their real version.
 
-| Platform | Download | Install |
+| Platform | Latest artifact | Status |
 |---|---|---|
-| **Android (Standalone) 0.5.15** | [**APK**](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.15/ITACHI-0.5.15-Android-Standalone.apk) | Tap to install (future updates happen inside the app) — full ITACHI on the phone, no PC needed ([guide](docs/ANDROID.md)) |
-| Linux 0.5.15 | [AppImage](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.15/ITACHI-0.5.15-x86_64.AppImage) | `chmod +x` once, double-click |
-| Windows 0.5.8 Setup / 0.5.11 Portable zip below | [Setup.exe](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.8/ITACHI-0.5.8-Setup.exe) | Double-click, desktop icon appears |
-| macOS 0.5.8 (0.5.11 build pending) | [ITACHI.app zip](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.8/ITACHI-0.5.8-macOS.zip) | Unzip, drag to Applications, right-click → Open |
-| Android (Remote) 0.5.15 | [APK](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.15/ITACHI-0.5.15-Android-Remote.apk) | Tap to install — control your laptop from the phone |
-
-Portable/alternate builds: [Windows zip](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.15/ITACHI-0.5.15-Windows-Portable.zip) ·
-[Linux .deb](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.15/itachi_0.5.15_amd64.deb) ·
-[Android PWA guide](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.11/ITACHI-0.5.11-Android-PWA.zip) ·
-[SHA-256 checksums (0.5.11)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.11/ITACHI-0.5.11-SHA256SUMS.txt)
+| Linux x86_64 | [0.6.3 AppImage](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.6.3/ITACHI-0.6.3-x86_64.AppImage) · [.deb](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.6.3/itachi_0.6.3_amd64.deb) · [tar.gz](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.6.3/ITACHI-0.6.3-Linux-App.tar.gz) | Current; automated tests PASS, physical laptop NOT TESTED |
+| Windows | [0.5.8 Setup.exe (older)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.8/ITACHI-0.5.8-Setup.exe) | NOT built for 0.6.3 (no makensis in build env); physical NOT TESTED |
+| macOS | [0.5.8 zip (older)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.8/ITACHI-0.5.8-macOS.zip) | NOT built for 0.6.3; unsigned; physical NOT TESTED |
+| Android Standalone | [0.5.15 APK (older)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.15/ITACHI-0.5.15-Android-Standalone.apk) | NOT built for 0.6.3 (no Android SDK); physical phone NOT TESTED |
+| Android Remote | [0.5.15 APK (older)](https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.15/ITACHI-0.5.15-Android-Remote.apk) | NOT built for 0.6.3; physical phone NOT TESTED |
 
 > Never install ITACHI APKs from third-party sites — only from
 > [Releases](https://github.com/vanshkhandekar/ITACHI/releases) here.
@@ -183,11 +180,11 @@ Portable/alternate builds: [Windows zip](https://github.com/vanshkhandekar/ITACH
 > desktop needs Python 3.10+ and internet for one-time setup.
 
 ### Linux (Arch / Ubuntu / Debian / Fedora)
-1. Download `ITACHI-0.5.10-x86_64.AppImage` from
+1. Download `ITACHI-0.6.3-x86_64.AppImage` from
    [Releases](https://github.com/vanshkhandekar/ITACHI/releases/latest)
 2. One-time permission, then double-click:
    ```bash
-   chmod +x ITACHI-0.5.10-x86_64.AppImage
+   chmod +x ITACHI-0.6.3-x86_64.AppImage
    ```
 3. Double-click the file — it installs itself, creates a desktop icon,
    and opens its own app window (no browser URL needed).
@@ -197,14 +194,14 @@ Portable/alternate builds: [Windows zip](https://github.com/vanshkhandekar/ITACH
 A `.deb` package and a Linux tarball are also attached to each release.
 
 ### Windows
-Download `ITACHI-0.5.10-Setup.exe` and double-click. It installs to your
+Download the older `ITACHI-0.5.8-Setup.exe` (Windows not built for 0.6.3) and double-click. It installs to your
 user folder, creates Desktop and Start Menu icons, registers an
 uninstaller, and launches ITACHI. Your data and API keys are preserved
 on reinstall. Unsigned build: SmartScreen may warn — *More info → Run
 anyway*. A portable zip is also attached to the release.
 
 ### macOS
-Download `ITACHI-0.5.10-macOS.zip`, unzip, drag `ITACHI.app` to
+Download the older `ITACHI-0.5.8-macOS.zip` (macOS not built for 0.6.3), unzip, drag `ITACHI.app` to
 Applications, then right-click → *Open* the first time (unsigned app,
 Gatekeeper). Intel and Apple Silicon companion binaries are included.
 
@@ -213,7 +210,7 @@ Gatekeeper). Intel and Apple Silicon companion binaries are included.
 Two APKs, both installable side by side. Full Standalone guide:
 **[docs/ANDROID.md](docs/ANDROID.md)**.
 
-- **ITACHI Standalone 0.5.10** (`ITACHI-0.5.10-Android-Standalone.apk`) —
+- **ITACHI Standalone 0.5.15 (older)** (`ITACHI-0.5.15-Android-Standalone.apk`) —
   the full ITACHI on your phone, no PC needed, **no local LLM** (cloud
   Groq/Gemini chat, Gemini vision, Fish Audio voice by design):
   futuristic minimalist HUD, Sharingan/Rinnegan eye, photo vision
@@ -223,14 +220,14 @@ Two APKs, both installable side by side. Full Standalone guide:
   recall, floating mini eye, customize/presets, and a light security
   check. Keys are stored encrypted in the Android Keystore.
   **NOT TESTED on a physical phone yet.**
-- **ITACHI Remote** (`ITACHI-0.5.10-Android-Remote.apk`) — control your
+- **ITACHI Remote** (`ITACHI-0.5.15-Android-Remote.apk`) — control your
   laptop from the phone: connect with your PC's ITACHI address + token
   (same Wi-Fi), then voice commands, eye switch, apps/files/system,
   screenshot, pentest and emergency stop, all from the phone.
 
 **Standalone setup, step by step:**
 
-1. Download `ITACHI-0.5.10-Android-Standalone.apk` from the table above
+1. Download `ITACHI-0.5.15-Android-Standalone.apk` from the table above
    (on the phone, or copy it over by USB/Drive/message).
 2. Tap the APK. If Android blocks it, tap **Settings** on the prompt and
    allow **Install unknown apps** for that browser/file manager, then

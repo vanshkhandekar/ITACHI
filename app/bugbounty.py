@@ -144,6 +144,7 @@ def in_scope(program: dict, url: str) -> bool:
         if ip_match or host == e or host.endswith("." + e):
             return False
     for a in program["allowed"]:
+        a = a[2:] if a.startswith("*.") else a
         ip_match = lab_gaps3.ip_in_scope_entry(host, a)
         if ip_match is not None:
             if ip_match:

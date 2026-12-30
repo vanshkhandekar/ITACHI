@@ -107,6 +107,7 @@ manifest = {
     "sha256": sha(f"ITACHI-{v}-Linux-App.tar.gz"),
     "appimage_url": f"https://github.com/vanshkhandekar/ITACHI/releases/download/v{v}/ITACHI-{v}-x86_64.AppImage",
     "appimage_sha256": sha(f"ITACHI-{v}-x86_64.AppImage"),
+    "android_url": "", "android_sha256": "",
 }
 (rel / "update.json").write_text(json.dumps(manifest, indent=2))
 print("update.json OK")

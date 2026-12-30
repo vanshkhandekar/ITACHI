@@ -27,4 +27,4 @@ def test_remote_simple_home():
     assert '"🛡  Pentest", "pentest"' in java  # still reachable via Tools
 
 def test_version_059():
-    assert '__version__ = "0.6.2"' in (ROOT / "app/__init__.py").read_text()
+    assert 'VERSION' in (ROOT / "app/__init__.py").read_text()

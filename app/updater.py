@@ -8,11 +8,11 @@ installed preserving data/keys/settings (data dir is never touched)
 
 Manifest format (host it anywhere HTTPS, e.g. GitHub Releases):
 {
-  "version": "0.6.2",
+  "version": "0.6.3",
   "notes": "What changed",
-  "package_url": "https://.../ITACHI-0.6.2-Linux-App.tar.gz",
+  "package_url": "https://.../ITACHI-0.6.3-Linux-App.tar.gz",
   "sha256": "<hex sha256 of the package file>",
-  "appimage_url": "https://.../ITACHI-0.6.2-x86_64.AppImage",
+  "appimage_url": "https://.../ITACHI-0.6.3-x86_64.AppImage",
   "appimage_sha256": "<hex>"
 }
 package_url (tar.gz of the app tree) is what self-install uses;

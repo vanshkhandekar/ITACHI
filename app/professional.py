@@ -11,6 +11,7 @@ from . import bugbounty
 class FeatureState(str, Enum):
     CONNECTED="connected"; CONFIGURATION_REQUIRED="configuration_required"
     DISCONNECTED="disconnected"; NOT_TESTED="not_tested"
+    NEEDS_PERMISSION="needs_permission"; UNSUPPORTED="unsupported"; ERROR="error"
 class FeatureHealth(BaseModel):
     feature:str; state:FeatureState; detail:str|None=None; checked_at:str|None=None
 def health(feature,state,detail=None):
@@ -42,6 +43,8 @@ def clamp_position(x,y,width,height,screen_width,screen_height,scale=1.0):
 def authorize_target(target:str,program:dict|None,operation:str="scan",allow_local_lab:bool=False):
     """Deny-by-default before any network access. Existing in_scope()
     remains authority for allowed/excluded/exact-host/path rules."""
+    if program and program.get("expires_at") and float(program["expires_at"]) < time.time():
+        raise PermissionError("scope expired: denied")
     if not program or not program.get("allowed"):
         raise PermissionError("scope missing or ambiguous: denied")
     if not target or "://" not in target:
@@ -53,7 +56,7 @@ def authorize_target(target:str,program:dict|None,operation:str="scan",allow_loc
     if host=="localhost": private=True
     else:
         try:
-            ip=ipaddress.ip_address(host); private=ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+            ip=ipaddress.ip_address(host); private=ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified or host in ("169.254.169.254","fd00:ec2::254")
         except ValueError: pass
     if private and not allow_local_lab:
         raise PermissionError("private/loopback target requires explicit local-lab permission")

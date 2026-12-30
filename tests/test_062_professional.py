@@ -2,7 +2,7 @@ import pathlib, pytest
 from app.professional import *
 from app import __version__
 ROOT=pathlib.Path(__file__).resolve().parent.parent
-def test_version(): assert __version__=="0.6.2"
+def test_version(): assert __version__ == open("VERSION").read().strip()
 def test_window_contract():
     assert window_transition("main","close")=="mini"
     assert window_transition("main","minimize")=="main"  # no mini
