@@ -20,3 +20,12 @@ def test_phase1_artwork_and_eye_states():
  for st in ['idle','listening','thinking','speaking','error']:
   assert st in js
  assert 'hero-art' in css and 'overflow-y:auto' in css
+def test_mangekyou_redesign_artwork():
+ html=(R/'static/index.html').read_text(); js=(R/'static/unified.js').read_text()
+ for f in ['static/assets/mangekyou.png','static/assets/mangekyou.webp','companion-go/assets/mangekyou.png']:
+  p=R/f; assert p.exists() and p.stat().st_size>50000, f
+ assert '/static/assets/mangekyou.png' in html and 'mangekyou.png' in js
+ # layer-wise animation, not whole-eye spinner
+ assert 'micro sway' in js and 'tick ring' in js
+ go=(R/'companion-go/floating_eye_linux.go').read_text()
+ assert 'go:embed assets/mangekyou.png' in go and 'hover' in go

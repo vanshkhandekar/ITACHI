@@ -10,7 +10,11 @@ package main
 // it but always-on-top is compositor-dependent (NOT TESTED physical).
 
 import (
+	"bytes"
+	_ "embed"
 	"fmt"
+	"image"
+	_ "image/png"
 	"math"
 	"os"
 	"syscall"
@@ -32,38 +36,63 @@ func processAlive(pid int) bool {
 const eyeSize = 132
 const menuW, menuItemH = 196, 30
 
-func renderEye(angle float64) []byte {
+// Same redesigned Mangekyou artwork as the dashboard hero
+// (static/assets/mangekyou.png), embedded so the floating eye and
+// the app share one visual identity at small size too.
+//
+//go:embed assets/mangekyou.png
+var mangekyouPNG []byte
+
+var mangekyouImg image.Image
+
+func init() {
+	img, _, err := image.Decode(bytes.NewReader(mangekyouPNG))
+	if err == nil {
+		mangekyouImg = img
+	}
+}
+
+// renderEye draws the artwork with a gentle micro-sway (never a
+// spinner rotation) and a hover glow ring. angle is elapsed phase.
+func renderEye(angle float64, hover bool) []byte {
 	buf := make([]byte, eyeSize*eyeSize*4)
 	c := float64(eyeSize) / 2
+	sway := math.Sin(angle) * 0.03
+	cosS, sinS := math.Cos(sway), math.Sin(sway)
 	for y := 0; y < eyeSize; y++ {
 		for x := 0; x < eyeSize; x++ {
 			dx, dy := float64(x)-c, float64(y)-c
 			r := math.Hypot(dx, dy) / c
 			i := (y*eyeSize + x) * 4
-			if r > 0.98 {
-				continue // transparent
+			if r > 0.99 {
+				continue // transparent outside circle
 			}
-			th := math.Atan2(dy, dx) - angle
-			// crimson iris with radial falloff
+			// hover glow ring at rim
+			if hover && r > 0.93 {
+				buf[i], buf[i+1], buf[i+2], buf[i+3] = 63, 38, 255, 255
+				continue
+			}
+			if mangekyouImg != nil {
+				// inverse-rotate sample point for micro-sway
+				sx := (dx*cosS + dy*sinS)/c*0.5 + 0.5
+				sy := (-dx*sinS + dy*cosS)/c*0.5 + 0.5
+				b := mangekyouImg.Bounds()
+				px := b.Min.X + int(sx*float64(b.Dx()))
+				py := b.Min.Y + int(sy*float64(b.Dy()))
+				if px < b.Min.X { px = b.Min.X }
+				if py < b.Min.Y { py = b.Min.Y }
+				if px >= b.Max.X { px = b.Max.X - 1 }
+				if py >= b.Max.Y { py = b.Max.Y - 1 }
+				rr, gg, bb, aa := mangekyouImg.At(px, py).RGBA()
+				buf[i], buf[i+1], buf[i+2], buf[i+3] = byte(bb>>8), byte(gg>>8), byte(rr>>8), byte(aa>>8)
+				continue
+			}
+			// Fallback if artwork decode failed: plain crimson iris.
 			red := uint8(165 + 80*(1-r))
-			green, blue := uint8(8), uint8(18)
-			// three curved Mangekyou blades
-			blade := math.Mod(th*3/(2*math.Pi)+r*0.55, 1)
-			if blade < 0 { blade += 1 }
-			if r > 0.18 && r < 0.92 && blade < 0.16 {
-				red, green, blue = 12, 4, 6
+			if r < 0.20 {
+				red = 5
 			}
-			if r < 0.20 { // pupil
-				red, green, blue = 5, 2, 3
-			}
-			if r > 0.90 { // rim
-				red, green, blue = 20, 5, 8
-			}
-			// specular highlight
-			if math.Hypot(dx+22, dy+26) < 9 {
-				red, green, blue = 255, 210, 215
-			}
-			buf[i], buf[i+1], buf[i+2], buf[i+3] = blue, green, red, 255
+			buf[i], buf[i+1], buf[i+2], buf[i+3] = 18, 8, red, 255
 		}
 	}
 	return buf
@@ -82,6 +111,7 @@ type nativeEye struct {
 	dragOffX   int
 	dragOffY   int
 	angle      float64
+	hover      bool
 	done       bool
 	transparent bool
 }
@@ -111,7 +141,8 @@ func RunFloatingEye(dataDir string) error {
 	e.win = win
 	mask := uint32(xproto.CwBackPixel | xproto.CwBorderPixel | xproto.CwOverrideRedirect | xproto.CwEventMask)
 	vals := []uint32{0, 0, 1, xproto.EventMaskButtonPress | xproto.EventMaskButtonRelease |
-		xproto.EventMaskButtonMotion | xproto.EventMaskExposure}
+		xproto.EventMaskButtonMotion | xproto.EventMaskExposure |
+		xproto.EventMaskEnterWindow | xproto.EventMaskLeaveWindow}
 	if e.transparent {
 		cmap, _ := xproto.NewColormapId(conn)
 		xproto.CreateColormap(conn, xproto.ColormapAllocNone, cmap, screen.Root, visual)
@@ -157,7 +188,7 @@ func RunFloatingEye(dataDir string) error {
 	for !e.done {
 		select {
 		case <-ticker.C:
-			e.angle += 0.03
+			e.angle += 0.04 // sway phase, not spinner rotation
 			e.draw()
 		case ev, ok := <-events:
 			if !ok {
@@ -173,11 +204,17 @@ func RunFloatingEye(dataDir string) error {
 
 func (e *nativeEye) draw() {
 	xproto.PutImage(e.conn, xproto.ImageFormatZPixmap, xproto.Drawable(e.win), e.gc,
-		eyeSize, eyeSize, 0, 0, 0, e.depth, renderEye(e.angle))
+		eyeSize, eyeSize, 0, 0, 0, e.depth, renderEye(e.angle, e.hover))
 }
 
 func (e *nativeEye) handle(ev xgb.Event) {
 	switch t := ev.(type) {
+	case xproto.EnterNotifyEvent:
+		e.hover = true
+		e.draw()
+	case xproto.LeaveNotifyEvent:
+		e.hover = false
+		e.draw()
 	case xproto.ExposeEvent:
 		e.draw()
 		if e.menuOpen {
