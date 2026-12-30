@@ -1021,3 +1021,27 @@ def parse_voice_command(text: str):
                 return _cmd("open_page", f"Opening {label}.",
                             f"{label} khol raha hoon.", page=page)
     return None
+
+
+_WAKE_PHRASES = ("hey itachi", "hi itachi", "ok itachi", "itachi activate",
+                 "itachi jaag jao", "itachi uth jao", "itachi wake up",
+                 "jaag jao itachi", "activate itachi")
+
+
+def detect_wake_phrase(text: str) -> dict:
+    """0.7.0 wake-word gate (backend, transcript-level): woke only when
+    a wake phrase STARTS the utterance (after normalization incl.
+    Devanagari). Mentioning Itachi mid-sentence or asking about
+    Itachi never wakes. Returns the remaining command text so the
+    caller can route it without re-listening. Physical mic/wake
+    reliability is NOT proven by this — transcript logic only."""
+    norm = _normalize(text)
+    if not norm:
+        return {"woke": False, "phrase": None, "command": ""}
+    for phrase in _WAKE_PHRASES:
+        if norm == phrase:
+            return {"woke": True, "phrase": phrase, "command": ""}
+        if norm.startswith(phrase + " "):
+            return {"woke": True, "phrase": phrase,
+                    "command": norm[len(phrase):].strip()}
+    return {"woke": False, "phrase": None, "command": norm}

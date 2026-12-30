@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 from . import (__version__, agents as agent_mod, automation, browser_agent,
                computer_use, config, crypto, cyber, db, doctor, gateway,
                orchestration, permissions, personal, planner, presets,
-               pentest, bugbounty, pentest_pro, thm_gaps, thm_gaps2, lab_gaps3, lab_gaps4, lab_gaps5, lab_gaps6, techniques, labops, providers, reports, resources, skills,
+               pentest, bugbounty, pentest_pro, thm_gaps, thm_gaps2, lab_gaps3, lab_gaps4, lab_gaps5, lab_gaps6, lab_gaps7, techniques, labops, providers, reports, resources, skills,
                supabase_adapter,
                tools, vision, voice, voice_cloud, backend040, features045,
                eye_commands, voice_commands, persona, professional)
@@ -2490,6 +2490,25 @@ def pp_lab_takeover(body: dict):
     return _cyber_err(lambda: lab_gaps6.subdomain_takeover(
         _thm_client(body), body["url"]))
 
+# --------------------------------- 0.7.0 lab gaps round 7
+@app.post("/api/pentest-pro/lab/xss-distinction")
+def pp_lab_xss(body: dict):
+    return _cyber_err(lambda: lab_gaps7.xss_distinction(
+        _thm_client(body), body["submit_url"], body["view_url"],
+        body.get("reflect_url"), body.get("field", "comment"),
+        body.get("param", "q")))
+
+@app.post("/api/pentest-pro/lab/blind-xss")
+def pp_lab_blind_xss(body: dict):
+    return _cyber_err(lambda: lab_gaps7.blind_xss(
+        _thm_client(body), body["submit_url"],
+        body["callback_check_url"], body.get("field", "comment")))
+
+@app.post("/api/pentest-pro/lab/websocket-authz")
+def pp_lab_ws(body: dict):
+    return _cyber_err(lambda: lab_gaps7.websocket_authz(
+        _thm_client(body), body["url"]))
+
 # --------------------------------- 0.5.12 technique library + learning
 @app.get("/api/techniques")
 def techniques_list():
@@ -2626,6 +2645,11 @@ def orch_hybrid_audit(body: dict):
 @app.get("/api/orchestration/runs/{rid}")
 def orch_get_run(rid: str):
     return _cyber_err(lambda: orchestration.get_run(rid))
+
+
+@app.get("/api/orchestration/runs/{rid}/verify")
+def orch_verify_run(rid: str):
+    return _cyber_err(lambda: orchestration.verify_run(rid))
 
 
 @app.post("/api/orchestration/runs/{rid}/cancel")
@@ -2791,6 +2815,14 @@ def voice_eye_command(body: dict):
     settings = features045.put_ui_settings(
         {"eye_style": parsed["eye_style"]})
     return {"matched": True, **parsed, "settings": settings}
+
+
+@app.post("/api/voice/wake-check")
+def voice_wake_check(body: dict):
+    """0.7.0 wake-phrase gate on a transcript (logic only; physical
+    mic reliability NOT TESTED). Sleep mode sends transcripts here;
+    only woke=True may route the command onward."""
+    return voice_commands.detect_wake_phrase(str(body.get("text") or ""))
 
 
 @app.post("/api/voice/command")
@@ -3187,17 +3219,39 @@ def routines_list():
     return persona.routines()
 
 
+def _bundle_checksum(settings, memory):
+    canon = json.dumps({"settings": settings, "memory": memory},
+                       sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(canon.encode()).hexdigest()
+
+
 @app.get("/api/backup/bundle")
 def backup_bundle():
-    """Settings + memory export bundle (restore source)."""
-    return {"settings": features045.get_ui_settings(),
-            "memory": db.rows("SELECT kind,title,content,tags FROM memory"),
-            "exported_at": db.now()}
+    """Settings + memory export bundle (restore source), with a
+    SHA-256 integrity checksum over the payload (0.7.0)."""
+    settings = features045.get_ui_settings()
+    memory = db.rows("SELECT kind,title,content,tags FROM memory")
+    return {"settings": settings, "memory": memory,
+            "exported_at": db.now(),
+            "checksum": _bundle_checksum(settings, memory)}
 
 
 @app.post("/api/backup/restore-bundle")
 def restore_bundle(body: dict):
-    """Restore settings + memory from a bundle (confirmation in UI)."""
+    """Restore settings + memory from a bundle (confirmation in UI).
+    If the bundle carries a checksum it MUST verify — a tampered or
+    corrupted bundle is rejected untouched (0.7.0). Legacy bundles
+    without a checksum still restore, labelled unverified."""
+    checksum = body.get("checksum")
+    verified = False
+    if checksum:
+        expected = _bundle_checksum(body.get("settings") or {},
+                                    body.get("memory") or [])
+        if not hmac.compare_digest(str(checksum), expected):
+            raise HTTPException(400, "Backup checksum mismatch — bundle "
+                                     "tampered or corrupted, restore "
+                                     "refused, nothing changed.")
+        verified = True
     if body.get("settings"):
         features045.put_ui_settings(
             {k: v for k, v in body["settings"].items()
@@ -3212,7 +3266,7 @@ def restore_bundle(body: dict):
                         item.get("tags", ""), db.now(), db.now()))
             count += 1
     features045.append_audit("backup_restore", f"memory={count}")
-    return {"restored_memory": count,
+    return {"restored_memory": count, "checksum_verified": verified,
             "settings": features045.get_ui_settings()}
 
 

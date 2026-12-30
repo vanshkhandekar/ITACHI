@@ -492,3 +492,35 @@ def activity() -> dict:
             "parallel_cap": resources.caps()["max_concurrent_agents"],
             "resource_mode": resources.current_mode(),
             "peak_parallel": _peak_parallel}
+
+
+def verify_run(rid: str) -> dict:
+    """0.7.0 independent run verification: re-read persisted state and
+    check the run's claimed status against step evidence. A 'done'
+    step without a result, a 'done' run containing failed/cancelled
+    steps, or progress that disagrees with step states is reported
+    as inconsistent — agent success is never taken on assertion."""
+    run = get_run(rid)
+    steps = run["steps"]
+    problems = []
+    for s in steps:
+        if s["status"] == "done" and not s.get("result"):
+            problems.append(f"step {s['idx']} done without result/evidence")
+    if run["status"] == "done":
+        bad = [s["idx"] for s in steps
+               if s["status"] in ("failed", "cancelled", "pending",
+                                  "running", "waiting_approval")]
+        if bad:
+            problems.append(f"run done but steps not done/skipped: {bad}")
+    done_like = sum(1 for s in steps if s["status"] in
+                    ("done", "skipped", "failed", "cancelled"))
+    expected = round(done_like / max(len(steps), 1), 3)
+    if abs(float(run.get("progress") or 0) - expected) > 0.01:
+        problems.append(f"progress {run.get('progress')} != step-derived "
+                        f"{expected}")
+    return {"run_id": rid, "run_status": run["status"],
+            "steps": len(steps), "consistent": not problems,
+            "problems": problems,
+            "verdict": ("VERIFIED" if not problems and
+                        run["status"] == "done" else
+                        "INCONSISTENT" if problems else "INCOMPLETE")}
