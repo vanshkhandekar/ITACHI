@@ -1,10 +1,10 @@
 {
-  "version": "0.7.2",
-  "notes": "ITACHI 0.7.2 \u2014 Final Production: provider-failure classification, DB backup restore verification, lab benchmark tiers. Linux AppImage/tar/deb; Windows/Android not built this release (tooling).",
-  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.7.2/ITACHI-0.7.2-Linux-App.tar.gz",
-  "sha256": "0c633802296d16fea519246b310c34e6967296fc0bdc520470213eb73a6578fd",
-  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.7.2/ITACHI-0.7.2-x86_64.AppImage",
-  "appimage_sha256": "0790a145cc31b7f026352c83d826acfe3d3d3fa3fa95ff7f9c095a8849d03182",
+  "version": "0.8.0",
+  "notes": "ITACHI 0.8.0 \u2014 Unified UI + premium Mangekyou Sharingan redesign, native floating eye same artwork, layer-wise animation. Linux AppImage/tar/deb; Windows/Android not built this release (tooling).",
+  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.8.0/ITACHI-0.8.0-Linux-App.tar.gz",
+  "sha256": "94a1dc2aa5df260778d4cc4e2887491a7227d55ca85dec305765dce7e68cf67e",
+  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.8.0/ITACHI-0.8.0-x86_64.AppImage",
+  "appimage_sha256": "eeabe921432624d7b53bd2ebe591c3f3bbf46961339fc72bdadfd298a67e902e",
   "android_url": "",
   "android_sha256": ""
 }
