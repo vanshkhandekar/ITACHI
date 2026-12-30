@@ -29,7 +29,8 @@ from . import (__version__, agents as agent_mod, automation, browser_agent,
                pentest, bugbounty, pentest_pro, thm_gaps, thm_gaps2, lab_gaps3, lab_gaps4, lab_gaps5, lab_gaps6, lab_gaps7, techniques, labops, providers, reports, resources, skills,
                supabase_adapter,
                tools, vision, voice, voice_cloud, backend040, features045,
-               eye_commands, voice_commands, persona, professional, lab_mode)
+               eye_commands, voice_commands, persona, professional, lab_mode,
+               production072)
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -2525,6 +2526,22 @@ def lab_hint(body: dict):
 @app.post("/api/lab-mode/verify")
 def lab_verify(body: dict):
     return lab_mode.verify_finding(str(body.get("claim") or ""), body.get("evidence"))
+
+# --------------------------------- 0.7.2 final production
+@app.post("/api/production/provider-failure")
+def prod_provider_failure(body: dict):
+    return production072.classify_provider_failure(
+        body.get("status"), str(body.get("message") or ""))
+
+@app.get("/api/lab-mode/benchmark")
+def lab_benchmark_route():
+    return production072.lab_benchmark()
+
+@app.post("/api/backup/verify-db")
+def backup_verify_db(body: dict):
+    # Only files inside the backup dir may be verified (no arbitrary read).
+    name = Path(str(body.get("file") or "")).name
+    return production072.verify_db_backup(features045.backup_dir() / name)
 
 # --------------------------------- 0.5.12 technique library + learning
 @app.get("/api/techniques")
