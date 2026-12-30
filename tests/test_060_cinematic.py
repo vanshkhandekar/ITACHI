@@ -13,4 +13,4 @@ def test_mini_context_menu():
         assert label in mini
     assert 'contextmenu' in mini
 def test_version_060():
-    assert '__version__ = "0.6.0"' in (ROOT/'app/__init__.py').read_text()
+    assert '__version__ = "0.6.1"' in (ROOT/'app/__init__.py').read_text()
