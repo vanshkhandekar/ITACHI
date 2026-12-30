@@ -3,7 +3,7 @@
 (function(){
 "use strict";
 const $=id=>document.getElementById(id);
-const NAMES={dashboard:"Home",chat:"Chat",voice:"Voice",tools:"Tools",settings:"Settings",
+const NAMES={dashboard:"Dashboard",chat:"AI Chat",voice:"Voice Assistant",tools:"Tools",settings:"Settings",
 focus:"Deep Focus",vision:"Vision",agents:"Agents",models:"API Keys — AI Providers",
 studio:"Voice Studio",memory:"Memory",automation:"Reminders & Automation",pc:"PC Control",
 "computer-use":"Computer Use",browser:"Browser",files:"Files",system:"System",
@@ -13,17 +13,11 @@ const TABS=[["api","API Keys"],["voice","Voice"],["appearance","Appearance"],
 ["phone","Phone / PC"],["about","About & Updates"],["advanced","Advanced"]];
 let currentTab="api";
 function renameNav(){
-  const map={dashboard:"Home",chat:"Chat",voice:"Voice",settings:"Settings"};
+  const map={};
   document.querySelectorAll("nav#tabs button").forEach(b=>{
     const l=b.querySelector(".nav-label");
     if(l&&map[b.dataset.page])l.textContent=map[b.dataset.page];
   });
-  const nav=$("tabs"),set=nav.querySelector('[data-page="settings"]');
-  if(nav&&set&&!nav.querySelector('[data-page="tools"]')){
-    const t=document.createElement("button");t.dataset.page="tools";
-    t.innerHTML='<span class="nav-label">Tools</span>';
-    t.onclick=()=>showPage("tools");nav.insertBefore(t,set);
-  }
   const h=document.querySelector("#page-settings .pagehead h2");
   if(h)h.textContent="Settings";
   const p=document.querySelector("#page-settings .pagehead p");
@@ -38,7 +32,7 @@ function breadcrumb(page){
     ?"Home &nbsp;›&nbsp; <b>Settings</b> &nbsp;›&nbsp; <b>"+(TABS.find(t=>t[0]===currentTab)||[])[1]+"</b>"
     :"Home"+(page==="dashboard"?"":" &nbsp;›&nbsp; <b>"+name+"</b>");
   document.querySelectorAll("nav#tabs button").forEach(x=>{
-    const main=["dashboard","chat","voice","tools","settings"].includes(page)?page:"tools";
+    const main=page;
     x.classList.toggle("active",x.dataset.page===main);});
 }
 function cardTab(card){

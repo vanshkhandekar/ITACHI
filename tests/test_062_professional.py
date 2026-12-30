@@ -32,7 +32,7 @@ def test_feature_status_no_fake_green():
         assert "sk-" not in r.text
 def test_tokens_and_eye_lifecycle():
     css=(ROOT/"static/cinematic.css").read_text(); js=(ROOT/"static/app.js").read_text(); mini=(ROOT/"static/mini.html").read_text()
-    for t in ["--itachi-bg:#070709","--itachi-red:#e3293b","--itachi-violet:#8b65e8",":focus-visible","prefers-reduced-motion"]: assert t in css
+    for t in ["--itachi-bg:#070707","--itachi-red:#e50922","--itachi-violet:#8b65e8",":focus-visible","prefers-reduced-motion"]: assert t in css
     assert "hidden: loop stops" in js and "resume exactly one loop" in js
     assert "WINDOW_STATE" in mini and "prefers-reduced-motion" in mini
 def test_incomplete_scan_not_clean_and_confirmed_needs_proof():

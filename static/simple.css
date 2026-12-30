@@ -1,5 +1,4 @@
 /* ITACHI 0.5.9 simple IA: same black/crimson eye, fewer choices up front */
-nav#tabs button[data-page]:not([data-page="dashboard"]):not([data-page="chat"]):not([data-page="voice"]):not([data-page="settings"]):not([data-page="tools"]){display:none!important}
 #sideFoot .legend,#sideFoot>div.small{display:none}
 #breadcrumb{padding:10px 18px 0;color:#ffb3ba;font-size:14px}
 #breadcrumb b{color:#fff}

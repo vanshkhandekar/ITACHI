@@ -1,5 +1,5 @@
 /* ITACHI 0.6.0 cinematic design system — additive layer, real state only */
-:root{color-scheme:dark;--itachi-bg:#070709;--itachi-surface:#101014;--itachi-raised:#18181e;--itachi-border:rgba(255,70,82,.20);--itachi-red:#e3293b;--itachi-red-hot:#ff4354;--itachi-violet:#8b65e8;--itachi-text:#f4f1f2;--itachi-muted:#a5a0a5;--itachi-radius:16px;--itachi-shadow:0 18px 55px rgba(0,0,0,.42);--itachi-glow:0 0 28px rgba(227,41,59,.16);--motion-fast:140ms;--motion-normal:240ms;--motion-slow:420ms;--cine-bg:var(--itachi-bg);--cine-panel:var(--itachi-surface);--cine-line:var(--itachi-border);--cine-red:var(--itachi-red);--cine-red2:var(--itachi-red-hot);--cine-violet:var(--itachi-violet);--cine-text:var(--itachi-text);--cine-muted:var(--itachi-muted)}
+:root{color-scheme:dark;--itachi-bg:#070707;--itachi-panel:#0d0b0c;--itachi-surface:#0d0b0c;--itachi-panel-raised:#141012;--itachi-raised:#141012;--itachi-border:#4a111b;--itachi-red:#e50922;--itachi-red-hot:#ff263f;--itachi-burgundy:#650a18;--itachi-violet:#8b65e8;--itachi-text:#f4f0f0;--itachi-muted:#a49a9d;--itachi-success:#23c46e;--itachi-radius:10px;--itachi-sidebar-width:176px;--itachi-shadow:0 18px 55px rgba(0,0,0,.42);--itachi-glow:0 0 28px rgba(227,41,59,.16);--motion-fast:140ms;--motion-normal:240ms;--motion-slow:420ms;--cine-bg:var(--itachi-bg);--cine-panel:var(--itachi-surface);--cine-line:var(--itachi-border);--cine-red:var(--itachi-red);--cine-red2:var(--itachi-red-hot);--cine-violet:var(--itachi-violet);--cine-text:var(--itachi-text);--cine-muted:var(--itachi-muted)}
 body[data-eye-style="rinnegan"],[data-eye-mode="rinnegan"]{--itachi-red:var(--itachi-violet);--itachi-red-hot:#b49aff;--itachi-border:rgba(139,101,232,.24);--itachi-glow:0 0 30px rgba(139,101,232,.18)}
 .itachi-panel{background:linear-gradient(145deg,rgba(255,255,255,.035),rgba(255,255,255,.008)),var(--itachi-surface);border:1px solid var(--itachi-border);border-radius:var(--itachi-radius);box-shadow:var(--itachi-shadow)}
 :focus-visible{outline:2px solid var(--itachi-red-hot);outline-offset:2px}
@@ -28,3 +28,21 @@ body[data-eye-style="rinnegan"] #orbCanvas{filter:drop-shadow(0 18px 44px rgba(1
 .bb-flow span.on{color:#fff;border-color:var(--cine-red2);background:rgba(232,17,45,.18)}
 @media(max-width:900px){.cc-grid{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}#orbCanvas{transition:none}}
+
+/* Unified UI 0.7.3-candidate (not published) */
+body{background:var(--itachi-bg);color:var(--itachi-text)}
+#sidebar{width:var(--itachi-sidebar-width);background:var(--itachi-panel);border-right:1px solid var(--itachi-border)}
+#tabs button{border-radius:var(--itachi-radius)} #tabs button.active{background:linear-gradient(90deg,var(--itachi-burgundy),transparent);color:#fff;box-shadow:inset 3px 0 var(--itachi-red-hot)}
+.card,.hud-panel{background:var(--itachi-panel);border:1px solid var(--itachi-border);border-radius:var(--itachi-radius)}
+.unified-hero{display:grid;grid-template-columns:1fr 300px 280px;gap:16px;align-items:center;background:radial-gradient(600px 300px at 50% 40%,rgba(229,9,34,.22),transparent),var(--itachi-panel);border:1px solid var(--itachi-border);border-radius:14px;padding:18px;margin:12px 0}
+.unified-hero h2{font-size:44px;letter-spacing:.18em;margin:0}.unified-hero .sub{color:var(--itachi-muted)}
+#mangekyouCanvas{width:280px;height:280px;filter:drop-shadow(0 0 28px rgba(255,38,63,.45))}
+body[data-orb="listening"] #mangekyouCanvas{filter:drop-shadow(0 0 42px rgba(255,38,63,.85))}
+body[data-orb="thinking"] #mangekyouCanvas,body[data-orb="executing"] #mangekyouCanvas{filter:drop-shadow(0 0 36px rgba(255,38,63,.7)) brightness(1.15)}
+body[data-orb="error"] #mangekyouCanvas{filter:drop-shadow(0 0 30px rgba(255,170,0,.8)) saturate(.6)}
+.unified-right{display:grid;gap:10px}.unified-right .card{padding:12px}
+.bottom-chat{position:sticky;bottom:0;display:flex;gap:8px;background:var(--itachi-panel-raised);border:1px solid var(--itachi-border);border-radius:12px;padding:10px;margin-top:12px;z-index:5}
+.bottom-chat input{flex:1}
+@media(max-width:1100px){.unified-hero{grid-template-columns:1fr}#mangekyouCanvas{margin:auto}}
+@media(prefers-reduced-motion:reduce){#mangekyouCanvas{filter:none}}
+nav#tabs button[data-page]{display:flex!important;width:100%}
