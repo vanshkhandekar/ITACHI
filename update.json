@@ -1,8 +1,8 @@
 {
-  "version": "0.5.17",
-  "notes": "ITACHI 0.5.17",
-  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.17/ITACHI-0.5.17-Linux-App.tar.gz",
-  "sha256": "757666b2d430d99ec584623eae0d848681167a9d58b23e9dfac11e2adbb5cbb7",
-  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.5.17/ITACHI-0.5.17-x86_64.AppImage",
-  "appimage_sha256": "fd05f7760311680f1d88ced187ddc51ff3228bce441cff31e0f139af0cbe43bc"
+  "version": "0.6.0",
+  "notes": "ITACHI 0.6.0 cinematic command center",
+  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.6.0/ITACHI-0.6.0-Linux-App.tar.gz",
+  "sha256": "63675406d4a155a3006f341a9efe69bd194dfd06772608e66b7c7176055eff89",
+  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.6.0/ITACHI-0.6.0-x86_64.AppImage",
+  "appimage_sha256": "14e1c85d972cf5e9bc27d5526f099cebd8a03885a5c2300ab9d74b87c8fb047f"
 }
