@@ -1,10 +1,8 @@
 {
   "version": "0.6.2",
-  "notes": "ITACHI 0.6.2 lab gaps round 5: XPath injection, type juggling, password-reset logic, cache poisoning checks",
+  "notes": "ITACHI 0.6.2",
   "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.6.2/ITACHI-0.6.2-Linux-App.tar.gz",
-  "sha256": "c46ce9004f8c24410552634a668f0b0696dd12211175bdd593f32323bda1ad2b",
+  "sha256": "a769ee4f7a6fb5c40d00202f4b789df5b66f50a84bceeff1b76d5df440ca88f6",
   "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.6.2/ITACHI-0.6.2-x86_64.AppImage",
-  "appimage_sha256": "31c4044a0dfa41d404b9d287b53fdc4135d3e0ca3897ec971bda3dac74bcbd32",
-  "android_url": "",
-  "android_sha256": ""
+  "appimage_sha256": "fb9008c11d9378e31063d0cd70febb7c560a63d8b1196caf6f71d48f2c2a7dfc"
 }
