@@ -1,4 +1,4 @@
-/* ITACHI 0.6.4 command center — every value from real backend APIs, dash = unavailable */
+/* ITACHI 0.6.5 command center — every value from real backend APIs, dash = unavailable */
 (function(){
 "use strict";
 function esc(s){return String(s==null?"—":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
@@ -13,7 +13,7 @@ async function loadCC(){
   var taskList=Array.isArray(tasks)?tasks:((tasks&&tasks.tasks)||[]);
   var pending=taskList.filter(function(t){return t&&!t.done&&t.status!=="done"&&t.status!=="completed"}).length;
   var name=(st&&st.user_name)||"Cyber Franky";
-  el.innerHTML='<div class="cc-grid"><div><div class="cc-eyebrow">ITACHI Command Center · v'+esc((st&&st.version)||"0.6.4")+'</div>'+
+  el.innerHTML='<div class="cc-grid"><div><div class="cc-eyebrow">ITACHI Command Center · v'+esc((st&&st.version)||"0.6.5")+'</div>'+
   '<h2 class="cc-title">'+esc(greeting())+', '+esc(name)+'</h2>'+
   '<p class="cc-sub">Your Intelligence. Your Control. No Limits. Personal AI and authorized bug-bounty workstation — live values below come from this machine, nothing is invented.</p>'+
   '<div class="cc-actions"><button onclick="showPage(\'chat\')">Start Chat</button><button onclick="showPage(\'voice\')">Voice Mode</button>'+
