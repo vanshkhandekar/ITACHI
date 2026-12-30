@@ -169,7 +169,7 @@ def test_expired_session_prompts_relogin():
 def test_version_and_ui():
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent
-    assert '__version__ = "0.5.17"' in (root / "app/__init__.py").read_text()
+    assert '__version__ = "0.6.0"' in (root / "app/__init__.py").read_text()
     html = (root / "static/index.html").read_text()
     for needle in ("Bug Bounty Mode", "Step 1", "Step 2", "Step 3", "Step 4",
                    "RUN BUG BOUNTY SCAN"):

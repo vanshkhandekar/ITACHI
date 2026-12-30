@@ -39,6 +39,12 @@
 <p id="miniStatus">Tap the eye — ITACHI will reopen</p>
 <button id="micBtn" type="button" title="Speak a command">🎤 Speak a command</button>
 <button id="quitBtn" type="button" title="Quit ITACHI completely">⏻ Quit completely</button>
+<nav id="miniMenu" hidden style="position:fixed;z-index:9;background:#16070c;border:1px solid #8a1a2b;border-radius:12px;padding:6px;min-width:190px;box-shadow:0 18px 44px rgba(0,0,0,.6)">
+<button data-act="open" style="display:block;width:100%;text-align:left;background:none;border:0;color:#f3e9ec;padding:9px 11px;cursor:pointer">Open ITACHI</button>
+<button data-act="voice" style="display:block;width:100%;text-align:left;background:none;border:0;color:#f3e9ec;padding:9px 11px;cursor:pointer">Start Voice</button>
+<button data-act="eye" style="display:block;width:100%;text-align:left;background:none;border:0;color:#f3e9ec;padding:9px 11px;cursor:pointer">Switch Sharingan / Rinnegan</button>
+<button data-act="pause" style="display:block;width:100%;text-align:left;background:none;border:0;color:#f3e9ec;padding:9px 11px;cursor:pointer">Pause Assistant</button>
+<button data-act="exit" style="display:block;width:100%;text-align:left;background:none;border:0;color:#ff8b96;padding:9px 11px;cursor:pointer">Exit</button></nav>
 <script>
 "use strict";
 // Standalone mini popup: rotating 3-tomoe Sharingan (same geometry as the
@@ -255,6 +261,22 @@ document.getElementById("micBtn").addEventListener("click", () => {
 });
 document.getElementById("quitBtn").addEventListener("click",
   () => act("/api/mini/quit-all"));
+
+const miniMenu=document.getElementById("miniMenu");
+document.addEventListener("contextmenu",e=>{e.preventDefault();miniMenu.hidden=false;
+  miniMenu.style.left=Math.min(e.clientX,innerWidth-205)+"px";
+  miniMenu.style.top=Math.min(e.clientY,innerHeight-235)+"px";});
+document.addEventListener("click",e=>{if(!miniMenu.contains(e.target))miniMenu.hidden=true});
+miniMenu.addEventListener("click",async e=>{const a=e.target.dataset&&e.target.dataset.act;if(!a)return;miniMenu.hidden=true;
+  if(a==="open")act("/api/mini/reopen");
+  else if(a==="voice"){try{localStorage.setItem("itachi_mini_voice","1")}catch(_){}act("/api/mini/reopen");}
+  else if(a==="exit")act("/api/mini/quit-all");
+  else if(a==="eye"){try{await fetch("/api/voice/eye-command",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:eyeStyle==="rinnegan"?"activate sharingan":"activate rinnegan"})});pollUiSettings();}catch(_){}}
+  else if(a==="pause"){miniAnimOn=false;draw(angle,animT);document.getElementById("miniStatus").textContent="Assistant paused — right-click to resume via Open ITACHI";}
+});
+let pressT=null;
+cv.addEventListener("pointerdown",()=>{pressT=setTimeout(()=>{try{localStorage.setItem("itachi_mini_voice","1")}catch(_){}act("/api/mini/reopen")},650)});
+["pointerup","pointerleave"].forEach(ev=>cv.addEventListener(ev,()=>clearTimeout(pressT)));
 </script>
 </body>
 </html>
