@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 from . import (__version__, agents as agent_mod, automation, browser_agent,
                computer_use, config, crypto, cyber, db, doctor, gateway,
                orchestration, permissions, personal, planner, presets,
-               pentest, bugbounty, pentest_pro, thm_gaps, thm_gaps2, lab_gaps3, lab_gaps4, lab_gaps5, lab_gaps6, lab_gaps7, techniques, labops, providers, reports, resources, skills,
+               pentest, bugbounty, pentest_pro, thm_gaps, thm_gaps2, lab_gaps3, lab_gaps4, lab_gaps5, lab_gaps6, lab_gaps7, lab_gaps8, techniques, labops, providers, reports, resources, skills,
                supabase_adapter,
                tools, vision, voice, voice_cloud, backend040, features045,
                eye_commands, voice_commands, persona, professional, lab_mode,
@@ -2509,6 +2509,17 @@ def pp_lab_blind_xss(body: dict):
 def pp_lab_ws(body: dict):
     return _cyber_err(lambda: lab_gaps7.websocket_authz(
         _thm_client(body), body["url"]))
+
+# --------------------------------- 0.8.3 lab gaps round 8
+@app.post("/api/pentest-pro/lab/jwt-kid-injection")
+def pp_lab_jwt_kid(body: dict):
+    return _cyber_err(lambda: lab_gaps8.jwt_kid_injection(
+        _thm_client(body), body["url"]))
+
+@app.post("/api/pentest-pro/lab/crlf-header-injection")
+def pp_lab_crlf(body: dict):
+    return _cyber_err(lambda: lab_gaps8.crlf_header_injection(
+        _thm_client(body), body["url"], body.get("param", "next")))
 
 # --------------------------------- 0.7.1 hardcore lab mode
 @app.post("/api/lab-mode/surface")
