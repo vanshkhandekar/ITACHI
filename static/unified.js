@@ -1,4 +1,4 @@
-// Unified UI 0.8.1: clean-geometry Mangekyou Sharingan identity.
+// Unified UI 0.8.2: clean-geometry Mangekyou Sharingan identity.
 // Artwork: /static/assets/mangekyou.png rendered by scripts/make_mangekyou.py
 // from exact vector geometry (static/assets/mangekyou.svg): one connected
 // black three-blade pinwheel (exact 120-degree rotations), flat crimson
