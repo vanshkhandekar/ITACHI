@@ -1,10 +1,10 @@
 {
-  "version": "0.8.3",
-  "notes": "ITACHI 0.8.3",
-  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.8.3/ITACHI-0.8.3-Linux-App.tar.gz",
-  "sha256": "55473bfb77f7835d0a387b87d13248d1c950218c3309d908b9e12fcc9f6457cc",
-  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.8.3/ITACHI-0.8.3-x86_64.AppImage",
-  "appimage_sha256": "438aa12622d2e23538eb944c5ec1d83eca357502d3fd9e427de80807e1fa0028",
+  "version": "0.8.4",
+  "notes": "ITACHI 0.8.4",
+  "package_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.8.4/ITACHI-0.8.4-Linux-App.tar.gz",
+  "sha256": "9ffdfab901f27f61cf162ed034ba9fff9abca61571b3ed4c35bb77f748d1a631",
+  "appimage_url": "https://github.com/vanshkhandekar/ITACHI/releases/download/v0.8.4/ITACHI-0.8.4-x86_64.AppImage",
+  "appimage_sha256": "308536e054d0396facd99efaa794a0476332cddcab532614ca5319d63e2a9a61",
   "android_url": "",
   "android_sha256": ""
 }
