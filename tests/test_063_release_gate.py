@@ -4,16 +4,16 @@ from pathlib import Path
 from app import __version__, professional
 ROOT = Path(__file__).resolve().parent.parent
 def test_canonical_version():
-    assert __version__ == (ROOT/"VERSION").read_text().strip() == "0.8.3"
+    assert __version__ == (ROOT/"VERSION").read_text().strip() == "0.8.4"
 def test_readme_truth():
     r=(ROOT/"README.md").read_text()
-    assert "version-0.8.3-" in r and "Current release: **0.8.3" in r
-    assert "NOT built for 0.8.3" in r and "One-click downloads (latest release)" not in r
+    assert "version-0.8.4-" in r and "Current release: **0.8.4" in r
+    assert "NOT built for 0.8.4" in r and "One-click downloads (latest release)" not in r
 def test_gate_passes_and_status_generated():
     import importlib.util
     spec=importlib.util.spec_from_file_location("gate",ROOT/"scripts/release_gate.py")
     g=importlib.util.module_from_spec(spec); spec.loader.exec_module(g)
-    v,errs=g.check(); assert v=="0.8.3" and errs==[], errs
+    v,errs=g.check(); assert v=="0.8.4" and errs==[], errs
     assert "NOT TESTED" in (ROOT/"RELEASE_STATUS.md").read_text()
 def test_feature_states_no_fake_ready():
     vals={s.value for s in professional.FeatureState}
